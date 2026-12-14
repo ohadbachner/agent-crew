@@ -190,7 +190,17 @@ fn apply(st: &mut ParseState, v: &Value) {
     }
 }
 
-/// Codex calls tools through a JS `exec` – a Linear tool call shows up inside its code.
+#[test]
+fn editing_linear_code_is_not_a_linear_tool_call() {
+    use serde_json::json;
+    assert!(raw_has_linear(&json!({"input": "await tools.mcp__codex_apps__linear_get_issue({id:'ENG-1'})"})));
+    assert!(raw_has_linear(&json!({"arguments": "tools.mcp__linear__get_issue({id:'ENG-1'})"})));
+    assert!(!raw_has_linear(&json!({"input": "rg ENG-1 tests/linear.test.mjs"})));
+}
+
+/// Recognize wrapped Linear tools without promoting ordinary commands that mention "linear".
 fn raw_has_linear(p: &Value) -> bool {
-    p["input"].as_str().or(p["arguments"].as_str()).map(|s| s.contains("linear")).unwrap_or(false)
+    p["input"].as_str().or(p["arguments"].as_str()).is_some_and(|s| {
+        s.contains("__linear_") || s.contains("tools.linear_") || s.contains("tools.linear.")
+    })
 }

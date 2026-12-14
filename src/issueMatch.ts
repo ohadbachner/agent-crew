@@ -5,9 +5,10 @@ const otherLabels = new Set(["FEAT", "FIX", "CHORE", "PR", "GPT", "OPUS", "SONNE
   "UTF", "SHA", "ISO", "HTTP", "HTTPS", "RFC", "CVE", "MIT", "OAUTH", "API", "MD", "UUID", "HMAC", "AES"]);
 
 function firstId(text?: string | null) {
-  for (const match of (text ?? "").matchAll(/\b([A-Za-z][A-Za-z0-9]{1,5})-(\d{1,5})\b/g)) {
-    const team = match[1].toUpperCase();
-    if (!otherLabels.has(team)) return team + "-" + match[2];
+  // Consume the entire project ID so its suffix cannot match an unrelated issue.
+  for (const [, project, key, number] of (text ?? "").matchAll(/\b([Pp]-)?([A-Za-z][A-Za-z0-9]{1,5})-(\d{1,5})\b/g)) {
+    const team = key.toUpperCase();
+    if (!project && !otherLabels.has(team)) return team + "-" + number;
   }
 }
 

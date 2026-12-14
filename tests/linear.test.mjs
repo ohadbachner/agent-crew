@@ -15,6 +15,13 @@ test("the current branch and latest prompt take precedence over old session refe
   assert.equal(issueIdOf({ title: "UTF-8 • SHA-256 • PR-123" }), null);
 });
 
+test("project identifiers never become issue matches or hide a real issue", () => {
+  assert.equal(issueIdOf({ title: "Open P-ENG-15" }), null);
+  assert.equal(issueIdOf({ branch: "codex/p-eng-15", lastPrompt: "See P-ENG-15, then ENG-166" }), "ENG-166");
+  assert.equal(issueIdOf({ lastPrompt: "Update P-ENG-15", issueIds: ["ENG-165"] }), "ENG-165");
+  assert.equal(issueIdOf({ branch: "codex/app-eng-15" }), "ENG-15");
+});
+
 test("a session can contribute a PR, an issue and edits across multiple areas without duplicate output counts", () => {
   const agent = { id: "a", title: "Multiple files", source: "codex", repo: "/sample", updatedAt: 100,
     files: ["app/a.ts", "lib/b.ts"], prNumber: 14, children: [] };

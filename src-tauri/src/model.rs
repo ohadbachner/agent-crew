@@ -75,8 +75,10 @@ pub struct ParseState {
     pub mtime_ms: i64,
 }
 
-static ISSUE_RE: once_cell::sync::Lazy<regex::Regex> =
-    once_cell::sync::Lazy::new(|| regex::Regex::new(r"\b([A-Z][A-Z0-9]{1,5})-(\d{1,5})\b").unwrap());
+// Consume the P- prefix too. A Linear project and an unrelated issue can share a suffix.
+static ISSUE_RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+    regex::Regex::new(r"\b(?P<project>[Pp]-)?(?P<team>[A-Z][A-Z0-9]{1,5})-\d{1,5}\b").unwrap()
+});
 const NOT_ISSUES: &[&str] = &[
     "UTF", "SHA", "ISO", "GPT", "RFC", "CVE", "HTTP", "TLS", "SSL", "PEP", "ES", "IE", "AES", "RSA", "MD", "COVID", "ID",
     "PR", "OS", "V", "X", "K", "AM", "PM", "UTC", "GMT", "Q", "H", "P", "T", "W", "XL", "XS", "S", "M", "L", "CO", "A", "B",
@@ -86,8 +88,8 @@ const NOT_ISSUES: &[&str] = &[
 pub fn issue_ids_in(text: &str) -> Vec<String> {
     ISSUE_RE
         .captures_iter(&redact(text))
-        .filter(|c| !NOT_ISSUES.contains(&&c[1]) && c[1].chars().any(|ch| ch.is_ascii_alphabetic()))
-        .map(|c| format!("{}-{}", &c[1], &c[2]))
+        .filter(|c| c.name("project").is_none() && !NOT_ISSUES.contains(&&c["team"]))
+        .map(|c| c[0].to_owned())
         .collect()
 }
 
@@ -301,6 +303,16 @@ pub fn finish(a: &mut Agent) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn linear_projects_never_override_issue_references() {
+        let mut st = ParseState::default();
+        st.note_linear_call(&json!({"issueId": "ENG-166"}));
+        st.note_linear_call(&json!({"projectId": "P-ENG-15"}));
+        st.note_text("See P-ENG-15 for ENG-165");
+        assert_eq!(st.issue_ids(), ["ENG-166", "ENG-165"]);
+        assert_eq!(issue_ids_in("app-ENG-15"), ["ENG-15"]);
+    }
 
     #[test]
     fn masks_before_clipping_even_when_only_part_of_a_key_would_fit() {
