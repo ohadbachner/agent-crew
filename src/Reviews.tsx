@@ -8,11 +8,10 @@ type Request = {
   session: string;
   provider: "claude" | "codex";
   cwd: string;
-  command: string | null;
-  preview: string | null;
+  command: string;
   remainingMs: number;
 };
-type Choice = "allow" | "deny" | "original" | "reply";
+type Choice = "allow" | "deny" | "original";
 
 // No decisions from logs, saved state or development snapshots.
 function useLive<T>(cmd: string, empty: T) {
@@ -90,7 +89,7 @@ export function Reviews() {
           <button key={p.id} className="review-line" onClick={() => { setNotice(""); setSelected(p.id); }}>
             {harnessLogo(p.provider, 18)}
             <span>{HARNESS[p.provider].name} · {p.cwd.split("/").pop() || p.cwd} · {p.session.slice(-6)}</span>
-            <b>{p.command ? "Review command" : "Reply"}</b>
+            <b>Review command</b>
           </button>
         ))}
     </section>
@@ -120,47 +119,41 @@ export function Review({ request: r, onSend, onBack }: {
     </div>
     <div className="review-identity">Session {r.session}</div>
     <code dir="ltr">{r.cwd}</code>
-    {r.command ? <>
-      <strong>Allow this shell command once?</strong>
-      <pre dir="ltr">{r.command}</pre>
-      {r.provider === "codex" && <p>Codex may run this outside its sandbox. Check the full command and folder.</p>}
-    </> : <p>{r.preview || "The agent finished this turn."}</p>}
-    <textarea aria-label={r.command ? "Feedback on rejection" : "Follow-up message"}
-      placeholder={r.command ? "Optional feedback if you reject" : "Reply to this session…"}
+    <strong>Allow this shell command once?</strong>
+    <pre dir="ltr">{r.command}</pre>
+    {r.provider === "codex" && <p>Codex may run this outside its sandbox. Check the full command and folder.</p>}
+    <textarea aria-label="Feedback on rejection"
+      placeholder="Optional feedback if you reject"
       value={text} disabled={busy} onChange={e => setText(e.target.value)} rows={2} />
     {sending && <div role="status">Sending…</div>}
     <div className="review-actions">
-      {r.command ? <>
-        <Button size="sm" variant="primary" disabled={busy || !!text.trim()} onClick={() => void send("allow")}>Approve once</Button>
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void send("deny")}>
-          {text.trim() ? "Reject and send" : "Reject"}
-        </Button>
-      </> : <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send("reply")}>Send reply</Button>}
+      <Button size="sm" variant="primary" disabled={busy || !!text.trim()} onClick={() => void send("allow")}>Approve once</Button>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => void send("deny")}>
+        {text.trim() ? "Reject and send" : "Reject"}
+      </Button>
       <button disabled={busy || !!text.trim()} onClick={() => void send("original")}>
-        {r.command ? "Use original tool" : "Finish"}
+        Use original tool
       </button>
     </div>
   </div>;
 }
 
 // This configuration is displayed for the user to merge. Never write to a
-// provider's settings, change its trust state, or enable replies implicitly.
-export function hookConfig(command: string, replies: boolean) {
+// provider's settings or change its trust state.
+export function hookConfig(command: string) {
   const hooks = [{ type: "command", command, timeout: 55 }];
   return JSON.stringify({ hooks: {
     PermissionRequest: [{ matcher: "Bash", hooks }],
-    ...(replies ? { Stop: [{ hooks }] } : {}),
   } }, null, 2);
 }
 
 export function ReviewSetup({ onClose }: { onClose: () => void }) {
   const [command, setCommand] = useState<string | null>();
-  const [replies, setReplies] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
     void call<string | null>("review_command").then(setCommand, () => setCommand(null));
   }, []);
-  const config = command && hookConfig(command, replies);
+  const config = command && hookConfig(command);
   const field = useRef<HTMLTextAreaElement>(null);
   async function copy() {
     if (!config) return;
@@ -173,20 +166,15 @@ export function ReviewSetup({ onClose }: { onClose: () => void }) {
       setCopyStatus("Press ⌘C to copy");
     }
   }
-  return <section className="review-setup" aria-label="Set up approvals and replies">
-    <div className="review-head"><strong>Approvals and replies</strong>
+  return <section className="review-setup" aria-label="Set up approvals">
+    <div className="review-head"><strong>Approvals and messages</strong>
       <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
     </div>
     {config ? <>
       <p>Merge this JSON into your CLI settings. Keep existing hooks and permissions.</p>
       <p>Claude Code · <code>~/.claude/settings.json</code><br />
         Codex · <code>~/.codex/hooks.json</code></p>
-      <label><input type="checkbox" checked={replies} onChange={e => {
-        setReplies(e.target.checked);
-        setCopyStatus("");
-      }} /> Include end-of-turn replies</label>
-      <p>{replies ? "Each turn can pause for up to 45 seconds for your reply. Choose Finish to skip." :
-        "Review individual shell commands and send feedback when rejecting."}</p>
+      <p>Use the message button beside a mission at any time. No Stop hook is needed. Remove old Agent Crew Stop entries to avoid extra hook calls.</p>
       <textarea ref={field} rows={5} readOnly aria-label="Hook configuration" value={config} />
       <Button size="sm" variant="secondary" onClick={() => void copy()}>{copyStatus || "Copy configuration"}</Button>
       <p>Start a new session. Review the command in <code>/hooks</code> and trust it only if the app path is correct. Remove these entries to disconnect.</p>

@@ -31,20 +31,31 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 
 The dashboard, side panel and menu bar count each session and subagent once in the selected time window. In the menu bar, ▶ means working, ! means needs you and × means failed.
 
-### Optional approvals and replies on macOS
+### Message a session from the side panel
 
-Open the side panel and click the speech bubble with a check mark. **Set up approvals and replies** generates a configuration for your installed copy of Agent Crew. Log-only sessions stay read-only.
+Click the speech bubble beside a mission, or use **Find session** to search saved conversations by title, tool, folder or ID across all dates. Check the folder and session suffix before sending. Drafts stay in memory per session while Agent Crew runs. There is no reply deadline.
+
+- **Send** submits text to an open [Claude Code inbox](https://code.claude.com/docs/en/cross-session-messaging#the-sessions-inbox-socket). Claude can hold incoming messages for review.
+- **Queue message** adds text to the specific open [Codex thread’s queue](https://learn.chatgpt.com/docs/cli/reference#codex-queue). Codex may wait until the current turn finishes or you reopen the thread.
+- **Resume & send** starts a turn in the saved session’s original folder using the local CLI. This can use model quota. If the session closes while you type, the panel keeps your draft and requires a separate click to resume.
+
+The panel supports locally saved, independent Claude Code and Codex sessions with a verifiable ID and folder. Use the original tool for missing folders, untrusted Claude workspaces, unavailable inboxes, or unsupported CLI versions. Check there for the result before retrying an unconfirmed message. A message cannot approve a command.
+
+If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` entries. Messaging works without them. Keep the `PermissionRequest` entries for approvals.
+
+### Optional approvals on macOS
+
+Open the side panel and click the speech bubble with a check mark. **Set up approvals** generates a configuration for your installed copy of Agent Crew. Only live permission requests can be approved or rejected.
 
 1. Run a single installed copy. Agent Crew recognizes native Claude Code and Codex executables under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, including symlinks. It also recognizes the vendor-signed binaries bundled with desktop apps. The provider must launch the hook directly. Development servers and wrappers that change its parent process are unsupported.
 2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Keep existing settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.
 3. For a live **Review command** request, check the session, folder and entire command. **Approve once** grants that command once. **Reject** can include feedback. **Use original tool** hands control back to the CLI. A sent response means the helper wrote it to the provider's pipe. Check the session for execution results.
-4. For direct messages, optionally check **Include end-of-turn replies** before copying. This adds a `Stop` hook that can pause each turn for up to 45 seconds. **Send reply** continues that session with your text. **Finish** ends the wait early. Idle or disconnected sessions have no reply channel.
 
 Remove the Agent Crew hook entries and restart your CLI to disconnect. The menu bar's **Show / hide edge button** hides the tab.
 
 The app checks the local user, helper executable and immediate parent over a private Mac socket. Outside the trusted CLI installation paths, it checks the running parent's Apple Developer ID signature, provider team and executable identifier. Requests stay in memory and are tied to one connection.
 
-The command hook handles explicit, single-line Bash permission requests with printable ASCII and no recognized credentials or extra permission fields. Both tools support default mode. Claude Code can also ask in Auto mode. Actions the provider handles automatically produce no approval prompt. For unsupported requests, expiry, an unavailable app or cancellation, the CLI retains its usual behavior. Multiple hooks or tool policies can affect the final outcome.
+The command hook handles explicit, single-line Bash permission requests with printable ASCII and no recognized credentials or extra permission fields. Both tools support default mode. Claude Code can also ask in Auto mode. Actions the provider handles automatically produce no approval prompt. The 45-second countdown applies only to a pending approval. For unsupported requests, expiry, an unavailable app or cancellation, the CLI retains its usual behavior. Multiple hooks or tool policies can affect the final outcome.
 
 ## Same code
 
@@ -64,7 +75,7 @@ Agent Crew checks this repo's Releases when it starts and every 6 hours. When th
 
 ## Privacy
 
-Agent Crew reads these sources locally. Monitoring alone never changes sessions. If you opt into hooks, your decisions and messages go to the connected CLI, which may share them with its model provider.
+Agent Crew reads these sources locally. Monitoring alone never changes sessions. If you send a message or respond to an approval, the selected tool receives your input and may share it with its model provider.
 
 - `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex) and Cursor's local database
 - `ps` to see which agents are running
@@ -93,7 +104,7 @@ To preview the UI with synthetic data, put a snapshot in `dev/mock-crew.json` an
 
 Run `npm test` for the snapshot and build checks and `cargo test --manifest-path src-tauri/Cargo.toml` for the native checks.
 
-With both command-line tools installed, `npm run test:providers` tests their hook contracts using temporary profiles and a loopback model. It checks a harmless file creation, rejection feedback and a follow-up in each CLI. The tests use a fixture hook. Test the packaged app separately by selecting those actions in the panel.
+With both command-line tools installed, `npm run test:providers` tests their hook contracts using temporary profiles and a loopback model. It checks a harmless file creation and rejection feedback in each CLI. The tests use a fixture hook. Test the packaged panel separately with disposable sessions. Send during a turn, after at least 45 idle seconds, and after closing each tool. Verify that the same session ID receives the text once in each case.
 
 ## Releasing (maintainers)
 

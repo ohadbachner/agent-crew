@@ -1,6 +1,6 @@
 //! Approval traffic is independent of log parsing. A provider owns one waiting
 //! hook process and one private stream for each decision. Nothing is persisted.
-mod peer;
+pub(crate) mod peer;
 #[cfg(test)]
 mod tests;
 
@@ -26,8 +26,7 @@ pub struct Request {
     provider: String,
     session: String,
     cwd: String,
-    command: Option<String>,
-    preview: Option<String>,
+    command: String,
     remaining_ms: u64,
 }
 
@@ -53,42 +52,32 @@ impl Request {
         {
             return None;
         }
-        let (command, preview) = match v["hook_event_name"].as_str()? {
-            "PermissionRequest" => {
-                let input = v["tool_input"].as_object()?;
-                let command = input.get("command")?.as_str()?;
-                // Auto mode can still explicitly ask for a particular command.
-                // Never synthesize prompts for actions the provider handles itself.
-                let supported_mode = v["permission_mode"] == "default"
-                    || (provider == "claude" && v["permission_mode"] == "auto");
-                if v["tool_name"] != "Bash"
-                    || !supported_mode
-                    || !v["network_approval_context"].is_null()
-                    || !v["additional_permissions"].is_null()
-                    || input
-                        .keys()
-                        .any(|k| !matches!(k.as_str(), "command" | "description"))
-                    || !visible(command, 1024)
-                {
-                    return None;
-                }
-                (Some(command.to_owned()), None)
-            }
-            "Stop" if v["stop_hook_active"] == false => {
-                let preview = v["last_assistant_message"]
-                    .as_str()
-                    .map(|msg| crate::model::clip(msg, 240));
-                (None, preview)
-            }
-            _ => return None,
-        };
+        if v["hook_event_name"] != "PermissionRequest" {
+            return None;
+        }
+        let input = v["tool_input"].as_object()?;
+        let command = input.get("command")?.as_str()?;
+        // Auto mode can still explicitly ask for a particular command.
+        // Never synthesize prompts for actions the provider handles itself.
+        let supported_mode = v["permission_mode"] == "default"
+            || (provider == "claude" && v["permission_mode"] == "auto");
+        if v["tool_name"] != "Bash"
+            || !supported_mode
+            || !v["network_approval_context"].is_null()
+            || !v["additional_permissions"].is_null()
+            || input
+                .keys()
+                .any(|k| !matches!(k.as_str(), "command" | "description"))
+            || !visible(command, 1024)
+        {
+            return None;
+        }
         Some(Self {
             id: format!("{:032x}", rand::random::<u128>()),
             provider: provider.into(),
             session: session.into(),
             cwd: cwd.into(),
-            command,
-            preview,
+            command: command.to_owned(),
             remaining_ms: TTL.as_millis() as u64,
         })
     }
@@ -99,22 +88,16 @@ impl Request {
 pub enum Decision {
     Allow,
     Deny,
-    Reply,
     Original,
 }
 
-fn response(is_command: bool, decision: Decision, message: &str) -> Option<Value> {
+fn response(decision: Decision, message: &str) -> Option<Value> {
     let text = message.trim();
     if text.len() > 2000 || text.contains('\0') || redact(text) != text {
         return None;
     }
     if matches!(decision, Decision::Original) && text.is_empty() {
         return Some(json!({}));
-    }
-    if !is_command {
-        // Only a typed follow-up continues the turn. Never re-enter a Stop hook.
-        return (matches!(decision, Decision::Reply) && !text.is_empty())
-            .then(|| json!({"decision":"block","reason":text}));
     }
     let body = match decision {
         Decision::Allow if text.is_empty() => json!({"behavior":"allow"}),
@@ -176,7 +159,7 @@ impl Inbox {
                 r.id == id && r.session == session && r.provider == provider
             })
             .ok_or(GONE)?;
-        let value = response(queue[pos].request.command.is_some(), decision, message)
+        let value = response(decision, message)
             .ok_or("Check the action and reply. Avoid secrets and use at most 2,000 bytes.")?;
         Ok((queue.remove(pos), value))
     }
@@ -201,7 +184,7 @@ impl Waiting {
     }
 }
 
-fn trusted_window(window: &WebviewWindow) -> bool {
+pub(crate) fn trusted_window(window: &WebviewWindow) -> bool {
     matches!(window.label(), "main" | "mini")
         && window
             .url()
@@ -309,7 +292,7 @@ fn serve(inbox: Inbox, listener: UnixListener, _lock: std::fs::File) {
     }
 }
 
-// Invoked as an opt-in PermissionRequest or Stop hook. A missing app, invalid
+// Invoked as an opt-in PermissionRequest hook. A missing app, invalid
 // event or closed pipe produces no output and leaves the provider in control.
 pub fn hook() -> io::Result<()> {
     let parent = peer::parent();
@@ -319,6 +302,10 @@ pub fn hook() -> io::Result<()> {
         return Ok(());
     }
     let event: Value = serde_json::from_slice(&input)?;
+    // Old Stop configurations must return immediately, including during upgrade.
+    if event["hook_event_name"] != "PermissionRequest" {
+        return Ok(());
+    }
     let mut socket = UnixStream::connect(socket_path()?)?;
     if !peer::same_app(&socket) {
         return Ok(());

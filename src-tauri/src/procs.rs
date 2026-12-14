@@ -7,6 +7,7 @@ use std::process::Command;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LiveSession {
+    pub pid: Option<u32>,
     pub working_since: Option<i64>,
 }
 
@@ -64,7 +65,9 @@ fn sessions(ps: &str, read: impl Fn(u32) -> Option<Record>) -> HashMap<String, L
                 Some("busy" | "working" | "running" | "active") => r.status_updated_at,
                 _ => None,
             };
-            let live = out.entry(r.session_id).or_insert_with(LiveSession::default);
+            // Duplicate owners are observable, but not valid routing targets.
+            let live = out.entry(r.session_id).and_modify(|live: &mut LiveSession| live.pid = None)
+                .or_insert(LiveSession { pid: Some(pid), working_since: None });
             live.working_since = live.working_since.max(working_since);
             continue;
         }
@@ -124,6 +127,14 @@ mod tests {
         ] {
             assert!(sessions(&wrong, |_| Some(record())).is_empty());
         }
+    }
+
+    #[test]
+    fn two_processes_with_the_same_session_are_not_a_message_target() {
+        let ps = format!("{PS}\n{}", PS.replacen("42", "43", 1));
+        let live = sessions(&ps, |pid| Some(Record { pid, ..record() }));
+        assert_eq!(live[ID].pid, None);
+        assert_eq!(live[ID].working_since, Some(120));
     }
 
     #[test]

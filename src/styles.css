@@ -311,3 +311,39 @@ a { color: var(--accent); cursor: pointer; }
 .review-setup label { display: flex; align-items: center; gap: 5px; font-weight: 500; }
 .review-setup textarea { display: block; width: 100%; resize: vertical; font: 11px/1.5 ui-monospace, monospace; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 7px; margin-bottom: 7px; }
 @media (max-width: 340px) { .mini__bar { gap: 2px; padding-inline: 4px; } }
+.mission-row { display: flex; align-items: center; gap: 3px; }
+.mission-row .mini__row { flex: 1; min-width: 0; }
+.mission-write, .message-box header button {
+  border: 0; background: var(--chip); color: var(--body); border-radius: 9px;
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none; cursor: pointer;
+}
+.mission-write:hover, .mission-write:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.mission-write:disabled { opacity: .45; cursor: default; }
+.message-box {
+  flex: 0 1 auto; min-height: 65px; max-height: 62vh; overflow-y: auto;
+  border-top: 1px solid var(--line); padding: 9px 14px 14px; background: var(--panel);
+  box-shadow: 0 -5px 20px #00000008; line-height: 1.4; overflow-wrap: anywhere;
+}
+.message-box header, .message-box footer { display: flex; gap: 7px; align-items: center; }
+.message-box header button { margin-left: auto; font-size: 18px; height: 25px; width: 25px; }
+.message-box header span, .message-box footer span, .message-path { font-size: 11px; color: var(--muted); }
+.message-box footer span { flex: 1; }
+.message-box footer button { flex-shrink: 0; }
+.message-title { margin-top: 4px; font-weight: 550; }
+.message-path { margin-top: 2px; }
+.message-box textarea {
+  width: 100%; margin: 10px 0 6px; padding: 9px 10px; font: inherit; color: inherit;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; resize: vertical;
+}
+.message-box textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.message-box p { margin: 1px 0 8px; font-size: 12px; }
+.message-box [role=alert] { color: var(--hot); }
+.mission-heading { display: flex; align-items: center; justify-content: space-between; }
+.mission-heading button { background: none; border: none; color: var(--accent); font-size: 12px; padding: 7px; cursor: pointer; }
+.message-box input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; width: 100%; padding: 8px; margin: 8px 0; color: inherit; font: inherit; }
+.session-results { max-height: 38vh; overflow-y: auto; }
+.session-results button { display: flex; gap: 9px; align-items: center; text-align: left; font: inherit; color: inherit; background: none; border: none; width: 100%; padding: 8px 5px; border-radius: 8px; cursor: pointer; }
+.session-results button:hover, .session-results button:focus-visible { background: var(--chip); }
+.session-results span { flex: 1; min-width: 0; }
+.session-results strong, .session-results small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-results small { color: var(--muted); font-size: 11px; }

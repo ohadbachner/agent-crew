@@ -7,6 +7,7 @@ use crate::tail;
 use chrono::{Datelike, Duration, Local};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 
 pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, days: i64) -> Vec<Agent> {
@@ -27,11 +28,20 @@ pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, d
             if mtime < since_ms {
                 continue;
             }
+            // Large rollouts are tailed on first read. Keep the identity and
+            // parentage from the first line even when it falls outside that tail.
+            if !store.contains_key(&path) && path.metadata().is_ok_and(|m| m.len() > tail::MAX_INITIAL_BYTES) {
+                if let Some(header) = session_header(&path) {
+                    apply(store.entry(path.clone()).or_default(), &header);
+                }
+            }
             let st = refresh(store, &path, mtime, apply);
             let mut a = st.agent.clone();
             a.issue_ids = st.issue_ids();
             a.source = "codex".into();
-            a.kind = "session".into();
+            if a.kind.is_empty() {
+                a.kind = "session".into();
+            }
             if a.id.is_empty() {
                 a.id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             }
@@ -49,6 +59,14 @@ pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, d
         }
     }
     out
+}
+
+fn session_header(path: &std::path::Path) -> Option<Value> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut line = String::new();
+    BufReader::new(file.take(256 * 1024)).read_line(&mut line).ok()?;
+    let v: Value = serde_json::from_str(&line).ok()?;
+    (v["type"] == "session_meta").then_some(v)
 }
 
 fn git_branch(cwd: &str) -> Option<String> {
@@ -94,6 +112,9 @@ fn apply(st: &mut ParseState, v: &Value) {
     }
     match (ty, pty) {
         ("session_meta", _) => {
+            if !p["source"]["subagent"].is_null() {
+                st.agent.kind = "subagent".into();
+            }
             if let Some(id) = p["id"].as_str() {
                 st.agent.id = id.to_string();
             }
