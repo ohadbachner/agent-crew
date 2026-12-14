@@ -17,6 +17,7 @@ import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
 import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, isOpenAgent, selectedHours, type Filter } from "./status";
+import { Reviews } from "./Reviews";
 import { UpdateButton } from "./Updater";
 import { redact } from "./privacy";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
@@ -177,11 +178,6 @@ export default function App() {
                 ]}
               />
             </div>
-            <Tooltip content="Side panel – stays on top while you work (⌥⌘J)">
-              <Button size="sm" variant="secondary" icon={<PanelGlyph />} onClick={() => void call("toggle_mini").catch(() => {})}>
-                Side panel
-              </Button>
-            </Tooltip>
             {linear ? (
               <Tooltip content="Linear is connected. Click to sign out.">
                 <Button
@@ -228,6 +224,7 @@ export default function App() {
           )}
         </nav>
 
+        <Reviews />
         {linearError && <div className="banner">Linear: {linearError}</div>}
         {error && <div className="banner">{error}</div>}
 
@@ -448,15 +445,6 @@ function LoadingGrid() {
         </div>
       ))}
     </div>
-  );
-}
-
-function PanelGlyph() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-      <path d="M10 2.5v11" />
-    </svg>
   );
 }
 

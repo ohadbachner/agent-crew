@@ -6,29 +6,62 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime, WebviewWindo
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const TRAY_ID: &str = "agent-crew";
-const MARGIN: f64 = 12.0;
+// Work in physical pixels so the edge stays on screen on scaled and offset displays.
+fn right_edge(origin: i32, extent: u32, span: u32, inset: u32) -> i32 {
+    origin.saturating_add(extent.saturating_sub(span.saturating_add(inset)) as i32)
+}
 
-/// Dock the panel to the right edge of the screen it is on, just under the menu bar.
-fn dock<R: Runtime>(w: &WebviewWindow<R>) {
-    let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) else { return };
-    let scale = m.scale_factor();
-    let Ok(size) = w.outer_size() else { return };
-    let area = m.size();
-    let origin = m.position();
-    let x = origin.x as f64 + area.width as f64 - size.width as f64 - MARGIN * scale;
-    let y = origin.y as f64 + 38.0 * scale;
-    let _ = w.set_position(PhysicalPosition::new(x as i32, y as i32));
+fn dock<R: Runtime>(w: &WebviewWindow<R>, edge: bool) {
+    let monitor = w.cursor_position().ok().and_then(|pt| w.monitor_from_point(pt.x, pt.y).ok().flatten())
+        .or_else(|| w.current_monitor().ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
+    let Some(m) = monitor else { return };
+    let area = m.work_area();
+    let Ok(mut size) = w.outer_size() else { return };
+    let margin = if edge { 0 } else { (10.0 * m.scale_factor()) as u32 };
+    if !edge {
+        let height = area.size.height.saturating_sub(2 * margin);
+        if height > 0 && size.height > height {
+            size.height = height;
+            let _ = w.set_size(size);
+        }
+    }
+    let x = right_edge(area.position.x, area.size.width, size.width, margin);
+    let y = area.position.y + (area.size.height.saturating_sub(size.height) / 2) as i32;
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+}
+
+fn show_edge<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(edge) = app.get_webview_window("edge") {
+        dock(&edge, true);
+        let _ = edge.show();
+    }
+}
+
+pub fn collapse<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(panel) = app.get_webview_window("mini") {
+        let _ = panel.hide();
+    }
+    show_edge(app);
 }
 
 pub fn toggle_mini<R: Runtime>(app: &AppHandle<R>) {
     let Some(w) = app.get_webview_window("mini") else { return };
     if w.is_visible().unwrap_or(false) {
-        let _ = w.hide();
+        collapse(app);
     } else {
-        dock(&w);
-        let _ = w.show();
-        let _ = w.set_always_on_top(true);
+        dock(&w, false);
+        if w.show().is_ok() {
+            if let Some(edge) = app.get_webview_window("edge") { let _ = edge.hide(); }
+            let _ = w.set_focus();
+        }
     }
+}
+
+#[test]
+fn dock_uses_visible_bounds_on_offset_displays() {
+    assert_eq!(right_edge(-1920, 1920, 38, 0), -38);
+    assert_eq!(right_edge(1080, 2880, 752, 20), 3188);
+    assert_eq!(right_edge(10, 200, 300, 10), 10);
 }
 
 pub fn show_main<R: Runtime>(app: &AppHandle<R>, agent: Option<String>) {
@@ -43,11 +76,13 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>, agent: Option<String>) {
 }
 
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    show_edge(app);
     // Menu bar icon: click toggles the side panel; menu has the rest.
     let panel = MenuItem::with_id(app, "panel", "Show / hide side panel  ⌥⌘J", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open Agent Crew", true, None::<&str>)?;
+    let edge = MenuItem::with_id(app, "edge", "Show / hide edge button", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&panel, &open, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(app, &[&panel, &edge, &open, &PredefinedMenuItem::separator(app)?, &quit])?;
     let icon = app.default_window_icon().cloned();
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Agent Crew")
@@ -56,6 +91,12 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .on_menu_event(|app, e| match e.id.as_ref() {
             "panel" => toggle_mini(app),
             "open" => show_main(app, None),
+            "edge" => {
+                if let Some(edge) = app.get_webview_window("edge") {
+                    if edge.is_visible().unwrap_or(false) { let _ = edge.hide(); }
+                    else { collapse(app); }
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         })

@@ -1,3 +1,4 @@
+mod approvals;
 mod claude;
 mod codex;
 mod cursor;
@@ -10,6 +11,7 @@ mod status;
 mod tail;
 mod windows;
 
+use tauri::Manager;
 use model::{Agent, ParseState, Project};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -166,20 +168,30 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(Shared::default())
+        .manage(approvals::Inbox::default())
         .setup(|app| {
             windows::setup(app.handle())?;
+            approvals::listen(app.handle());
             Ok(())
         })
         // Closing the main window hides it, so the side panel and menu bar icon keep running.
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-                if w.label() == "main" {
+                if w.label() == "mini" {
+                    api.prevent_close();
+                    windows::collapse(w.app_handle());
+                } else if w.label() == "edge" || w.label() == "main" {
                     api.prevent_close();
                     let _ = w.hide();
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_crew, get_sources, app_icon, toggle_mini, open_main, set_tray_status, linear_issue, linear_connected, linear_connect, linear_disconnect])
+        .invoke_handler(tauri::generate_handler![
+            get_crew, get_sources, app_icon, toggle_mini, open_main, set_tray_status,
+            linear_issue, linear_connected, linear_connect, linear_disconnect,
+            approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
+            approvals::review_command
+        ])
         .build(tauri::generate_context!())
         .expect("error while building Agent Crew")
         .run(|app, e| {
@@ -188,4 +200,9 @@ pub fn run() {
                 windows::show_main(app, None);
             }
         });
+}
+
+// No output lets the provider follow its normal prompt or policy.
+pub fn permission_hook() {
+    let _ = approvals::hook();
 }

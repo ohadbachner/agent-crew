@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useMemo, useState } from "react";
+import { Reviews, ReviewSetup } from "./Reviews";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentCrew, type CrewAgent, type CrewHandoff } from "./affect/agent-crew";
 import { watchConnection } from "./linearConnection";
 import { Badge } from "./affect/badge";
@@ -27,6 +27,8 @@ function ago(ms: number) {
 }
 
 export default function Mini() {
+  const [setup, setSetup] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
   const agents = snapshot?.agents;
   const [mode, setMode] = useState<Mode>(() => {
@@ -91,7 +93,7 @@ export default function Mini() {
   }, [snapshot?.hours, working, waiting, failed]);
 
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
-  const hide = () => void (isMock ? undefined : getCurrentWindow().hide());
+  const hide = () => void call("toggle_mini").catch(() => {});
 
   return (
     <div className="mini">
@@ -108,6 +110,18 @@ export default function Mini() {
           ]}
         />
         <span className="mini__spacer" data-tauri-drag-region />
+        <Tooltip content="Set up approvals and replies">
+          <IconButton label="Set up approvals and replies" variant="ghost" size="sm" aria-expanded={setup}
+            onClick={() => {
+              if (!setup) body.current?.scrollTo(0, 0);
+              setSetup(!setup);
+            }} icon={
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                <path d="M3 2h10a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H7l-4 2v-2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z" />
+                <path d="m5 7 2 2 4-4" />
+              </svg>
+            } />
+        </Tooltip>
         <Tooltip content="Open Agent Crew">
           <IconButton label="Open Agent Crew" variant="ghost" size="sm" onClick={() => openAgent()} icon={<ExpandGlyph />} />
         </Tooltip>
@@ -116,7 +130,9 @@ export default function Mini() {
         </Tooltip>
       </header>
 
-      <div className="mini__body">
+      <Reviews />
+      <div className="mini__body" ref={body}>
+        {setup && <ReviewSetup onClose={() => setSetup(false)} />}
         {snapshot && (
           <div className="mini__window">
             <span>{mode === "board" && FILTER_NAMES[filter] + " · "}Last {snapshot.hours} hours</span>
@@ -162,15 +178,16 @@ export default function Mini() {
             onSelect={(a) => a.id !== "you" && openAgent(a.id)}
           />
         )}
-        {mode === "list" && (
-          <>
+        {agents && (
+          <section className="missions" aria-label="All missions">
+            <h3>Missions <span>{flatten(agents ?? []).length}</span></h3>
             <Section title="Needs you" list={groups.waiting} onOpen={openAgent} />
             <Section title="Failed" list={groups.failed} onOpen={openAgent} />
             <Section title="Working" list={groups.active} onOpen={openAgent} />
             <Section title="Idle" list={groups.idle} onOpen={openAgent} quiet />
             <Section title="Open in Claude Code" list={groups.done.filter(isOpenAgent)} onOpen={openAgent} quiet />
-            <Section title="Just finished" list={groups.done.filter((a) => !isOpenAgent(a)).slice(0, 3)} onOpen={openAgent} quiet />
-          </>
+            <Section title="Finished" list={groups.done.filter((a) => !isOpenAgent(a))} onOpen={openAgent} quiet />
+          </section>
         )}
       </div>
     </div>
