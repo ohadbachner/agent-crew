@@ -43,6 +43,7 @@ pub fn scan(
 
             if agent.title.is_empty() {
                 agent.title = read_custom_title(&session_dir)
+                    .or_else(|| st.first_prompt.clone())
                     .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
                     .unwrap_or_else(|| crate::privacy::redact(&id).chars().take(8).collect());
             }
@@ -261,8 +262,12 @@ fn apply(st: &mut ParseState, v: &Value) {
                     st.activity.cancel(ts);
                 } else if !t.trim_start().starts_with('<') {
                     st.note_text(&t);
+                    if st.first_prompt.is_none() && !t.trim().is_empty() && !t.starts_with("This session is being continued") {
+                        st.first_prompt = Some(clip(&t, 120));
+                    }
                     let a = &mut st.agent;
                     a.last_prompt = Some(clip(&t, 400));
+                    a.last_input_at = a.last_input_at.max(ts);
                     st.activity.user_message(ts);
                 }
             }
@@ -348,6 +353,19 @@ mod tests {
         a.running = true;
         st.activity.report(&mut a, 1_000_000, 999_999, finished);
         a
+    }
+
+    #[test]
+    fn task_name_is_stable_after_a_short_reply_and_tool_outputs_are_not_user_input() {
+        let mut st = ParseState::default();
+        apply(&mut st, &json!({"type":"user","timestamp":"2026-12-14T12:00:00Z","message":{"content":"Review navigation"}}));
+        apply(&mut st, &json!({"type":"user","timestamp":"2026-12-14T12:05:00Z","message":{"content":"Yes"}}));
+        let last_input = st.agent.last_input_at;
+        apply(&mut st, &json!({"type":"user","timestamp":"2026-12-14T12:06:00Z","message":{"content":[{"type":"tool_result","content":"ok"}]}}));
+        assert_eq!(st.first_prompt.as_deref(), Some("Review navigation"));
+        assert_eq!(st.agent.last_prompt.as_deref(), Some("Yes"));
+        assert!(last_input > 0);
+        assert_eq!(st.agent.last_input_at, last_input);
     }
 
     #[test]

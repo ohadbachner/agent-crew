@@ -21,6 +21,16 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 | **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
 | **Side panel** | Click the green tab on the right edge, press **⌥⌘J** or click the menu bar icon. Board follows the main filter. Board and Graph include all missions in the time window below the diagram. List jumps straight to the missions. |
 
+## Personal settings and daily reports
+
+Open the sliders next to **Daily report** on the dashboard or side panel. Choose light, dark or Mac appearance, put the task or project first, keep original titles, or show Git branches in the panel. **Rename** in session details or the message composer gives a session a name on this Mac. Search works with both names. Restoring preferences keeps custom names. Use **Use automatic name** to remove one.
+
+- **Break reminders** start after 60 minutes by default. Recent prompts, sent messages and review decisions count as check-ins. A 15-minute gap resets the timer. Snooze for ten minutes, mute for today, change the interval or turn it off.
+- **Flag quick approvals** suggests a pause after three successful approvals within a minute when each took less than three seconds from opening the command. This optional reminder never changes or blocks a decision.
+- **Daily report** shows **Today** or **Yesterday** in local calendar time, independent of the Board filter. It groups saved Claude Code and Codex sessions by project and shows request and tool counts, the latest update and up to three earlier updates per session. Excerpts reflect what the agents recorded. Deleted, incomplete or oversized records can leave gaps. Use **Refresh** for new activity.
+
+Names, preferences and reminder timestamps stay on this Mac. Reports read local logs on demand without sending them to a model or storing a separate copy. These reminders appear inside Agent Crew.
+
 ## Reading agent status
 
 **Needs you** means the local logs show an outstanding question or permission request. Some live prompts never reach the logs. Open **View details** in Timeline to check the reason and respond in the original tool.
@@ -77,7 +87,7 @@ Agent Crew checks this repo's Releases when it starts and every 6 hours. When th
 
 Agent Crew reads these sources locally. Monitoring alone never changes sessions. If you send a message or respond to an approval, the selected tool receives your input and may share it with its model provider.
 
-- `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex) and Cursor's local database
+- `~/.claude/projects` (Claude Code), `~/.codex/sessions` and `~/.codex/session_index.jsonl` (Codex) and Cursor's local database
 - `ps` to see which agents are running
 - `127.0.0.1:11434` and `:1234` for Ollama and LM Studio
 

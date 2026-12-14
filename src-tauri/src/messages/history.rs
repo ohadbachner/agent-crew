@@ -13,22 +13,6 @@ pub(crate) struct Candidate {
     updated_at: i64,
 }
 
-fn files(dir: &Path, depth: usize, visit: &mut impl FnMut(&Path)) {
-    if !owned(dir).is_ok_and(|m| m.is_dir()) {
-        return;
-    }
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if depth > 0 && kind.is_dir() {
-            files(&entry.path(), depth - 1, visit);
-        } else if depth == 0 && kind.is_file() {
-            visit(&entry.path());
-        }
-    }
-}
-
 fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
     if !owned(path).ok()?.is_file() {
         return None;
@@ -109,42 +93,35 @@ fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
 }
 
 pub(super) fn scan(home: &Path, target: Option<&Session>) -> Vec<Candidate> {
-    static ID: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$").unwrap());
     let mut out = HashMap::new();
-    for (provider, root, depth) in [
-        ("claude", ".claude/projects", 1),
-        ("codex", ".codex/sessions", 3),
-    ] {
+    let names = target
+        .is_none()
+        .then(|| crate::session_files::codex_names(home));
+    for provider in ["claude", "codex"] {
         if target.is_some_and(|s| s.provider != provider) {
             continue;
         }
-        files(&home.join(root), depth, &mut |path| {
-            let Some(name) = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_suffix(".jsonl"))
-            else {
-                return;
-            };
-            let id = if provider == "codex" {
-                if !name.starts_with("rollout-") {
-                    return;
-                }
-                let Some(id) = name.get(name.len().saturating_sub(36)..) else {
-                    return;
-                };
-                id
-            } else {
-                name
-            };
-            if target.is_some_and(|s| s.id != id) || !ID.is_match(id) {
+        crate::session_files::visit(home, provider, |path, id| {
+            if target.is_some_and(|s| s.id != id) {
                 return;
             }
             // Refuse ambiguous IDs even if only one file has the expected cwd.
             out.entry((provider, id.to_string()))
                 .and_modify(|v| *v = None)
-                .or_insert_with(|| candidate(path, provider, id));
+                .or_insert_with(|| {
+                    let mut row = candidate(path, provider, id)?;
+                    if let Some(names) = &names {
+                        let title = if provider == "claude" {
+                            crate::session_files::claude_name(path, id)
+                        } else {
+                            names.get(id).cloned()
+                        };
+                        if let Some(title) = title {
+                            row.title = title;
+                        }
+                    }
+                    Some(row)
+                });
         });
     }
     let mut rows: Vec<_> = out.into_values().flatten().collect();

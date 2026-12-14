@@ -1,3 +1,7 @@
+import { PageButtons, Rename, Settings, type Page } from "./Settings";
+import { DailyReport } from "./DailyReport";
+import { BreakNotice, usePromptActivity } from "./Pace";
+import { usePreferences, withNames } from "./personal";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -16,7 +20,7 @@ import { call, isLive, isMock, pollCrew, readCrew } from "./api";
 import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
-import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, isOpenAgent, selectedHours, type Filter } from "./status";
+import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, isOpenAgent, selectedHours, selectedFilter, type Filter } from "./status";
 import { Reviews } from "./Reviews";
 import { UpdateButton } from "./Updater";
 import { redact } from "./privacy";
@@ -50,11 +54,13 @@ function ago(ms: number) {
 const VIEW_KEY = "agentCrew.view";
 
 export default function App() {
+  const [page, setPage] = useState<Page>(null);
+  const prefs = usePreferences();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hours, setHours] = useState(selectedHours);
-  const [filter, setFilter] = useState<Filter>("open");
+  const [filter, setFilter] = useState<Filter>(selectedFilter);
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) as View) || "board");
   const [selected, setSelected] = useState<string | null>(null);
   const [crewLead, setCrewLead] = useState<string | null>(null);
@@ -97,9 +103,10 @@ export default function App() {
   // The side panel asks the main window to show one agent
   useEffect(() => {
     if (!isLive || isMock) return;
-    const off = listen<string>("select-agent", (e) => setSelected(e.payload));
+    const off = listen<string>("select-agent", (e) => { setPage(null); setSelected(e.payload); });
     const offOverlaps = listen("show-overlaps", () => {
       setSelected(null);
+      setPage(null);
       setView("overlaps");
     });
     return () => {
@@ -122,7 +129,8 @@ export default function App() {
     }
   };
 
-  const all = useMemo(() => projects?.flatMap((p) => p.agents) ?? [], [projects]);
+  const all = useMemo(() => withNames(projects?.flatMap((p) => p.agents) ?? [], prefs), [projects, prefs]);
+  usePromptActivity(all);
   const visible = useMemo(() => filterAgents(all, filter), [all, filter]);
   const issues = useIssueMap(visible, linear);
   const report = useMemo(() => findOverlaps(all), [all]);
@@ -206,7 +214,7 @@ export default function App() {
             variant="underline"
             aria-label="View"
             value={view}
-            onChange={setView}
+            onChange={v => { setPage(null); setView(v); }}
             options={[
               { value: "board", label: "Board" },
               { value: "crew", label: "Crew" },
@@ -215,7 +223,8 @@ export default function App() {
               { value: "overlaps", label: "Same code", count: overlaps.length || undefined },
             ]}
           />
-          {overlaps.length > 0 && view !== "overlaps" && (
+          <PageButtons page={page} onPage={next => { setSelected(null); setPage(next); }} />
+          {!page && overlaps.length > 0 && view !== "overlaps" && (
             <button className="overlap-alert" onClick={() => setView("overlaps")}>
               <Badge tone="danger" dot live>
                 {overlaps.length === 1 ? (overlaps[0].kind === "files" ? "2 sessions share files" : "Shared branch") : `${overlaps.length} code overlaps`}
@@ -224,11 +233,14 @@ export default function App() {
           )}
         </nav>
 
-        <Reviews />
+        <Reviews agents={all} />
+        {!page && <BreakNotice />}
         {linearError && <div className="banner">Linear: {linearError}</div>}
         {error && <div className="banner">{error}</div>}
 
-        <main className="crew" data-view={view}>
+        {page ? <main className="crew personal-page" key={page}>
+          {page === "settings" ? <Settings onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
+        </main> : <main className="crew" data-view={view}>
           {!projects && <LoadingGrid />}
           {projects && view !== "overlaps" && visible.length === 0 && (
             <EmptyState
@@ -251,7 +263,7 @@ export default function App() {
               {view === "lanes" && <LanesView {...viewProps} />}
             </>
           )}
-        </main>
+        </main>}
       </div>
 
       {sel && <Details a={sel} linear={linear} onClose={() => setSelected(null)} />}
@@ -332,6 +344,7 @@ function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: (
         <div>
           <StatusBadge s={a.status} />
           <h3>{a.title}</h3>
+          <Rename key={a.source + a.id} agent={a} />
         </div>
         <IconButton label="Close" variant="ghost" size="sm" onClick={onClose} icon={<CloseGlyph />} />
       </div>
@@ -340,6 +353,7 @@ function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: (
         {a.status === "active" && <ThinkingLoader phases={[plain(a.lastActivity) ?? "Working…"]} size="sm" />}
 
         <div className="facts">
+          <Row k="Original name" v={a.originalTitle !== a.title ? a.originalTitle : null} />
           <Row k="Status" v={a.statusReason} />
           <Row k="Tool" v={`${HARNESS[a.source].name} · ${a.kind}`} />
           <Row k="Model" v={a.model} />

@@ -37,6 +37,7 @@ pub struct Agent {
     pub pr_url: Option<String>,
     pub pr_number: Option<u64>,
     pub last_prompt: Option<String>,
+    pub last_input_at: i64,
     pub last_activity: Option<String>,
     pub events: Vec<ToolEvent>,
     pub tokens: Tokens,
@@ -67,6 +68,7 @@ pub struct Project {
 #[derive(Clone, Debug, Default)]
 pub struct ParseState {
     pub agent: Agent,
+    pub first_prompt: Option<String>,
     pub activity: crate::status::Activity,
     pub last_msg_id: String,
     /// Issue ids passed to Linear tools (latest last) and ids mentioned in text, with counts.

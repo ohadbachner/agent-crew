@@ -19,6 +19,8 @@ export interface Agent {
   branch?: string | null;
   prUrl?: string | null;
   prNumber?: number | null;
+  originalTitle?: string;
+  lastInputAt?: number;
   lastPrompt?: string | null;
   lastActivity?: string | null;
   events: ToolEvent[];

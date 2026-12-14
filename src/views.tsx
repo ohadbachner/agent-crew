@@ -203,9 +203,9 @@ export function OverlapView({ report, onSelect }: { report: OverlapReport; onSel
 
 // --- Crew: one session and its sub-agents --------------------------------------
 
-export function toCrew(a: Agent, issues: Map<string, Issue>): CrewAgent {
+export function toCrew(a: Agent, issues: Map<string, Issue>, showBranch = true): CrewAgent {
   const issue = issues.get(a.id);
-  const bits = [shortModel(a.model), a.branch, a.prNumber ? `PR #${a.prNumber}` : null, issue?.identifier].filter(Boolean);
+  const bits = [shortModel(a.model), showBranch && a.branch, a.prNumber ? `PR #${a.prNumber}` : null, issue?.identifier].filter(Boolean);
   const task = [issue ? `${issue.identifier} · ${issue.title}${issue.state ? ` (${issue.state})` : ""}` : null, plain(a.lastPrompt)]
     .filter(Boolean)
     .join("\n\n");
@@ -225,7 +225,7 @@ export function toCrew(a: Agent, issues: Map<string, Issue>): CrewAgent {
     cost: a.costUsd ?? undefined,
     modelLogo: harnessLogo(a.source, 14),
     logo: a.kind === "session" || a.kind === "local model" || a.source === "cursor" ? harnessLogo(a.source, 22) : undefined,
-    children: a.children.map((c) => toCrew(c, issues)),
+    children: a.children.map((c) => toCrew(c, issues, showBranch)),
   };
 }
 

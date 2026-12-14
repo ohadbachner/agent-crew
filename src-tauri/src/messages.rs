@@ -1,7 +1,6 @@
 //! Messages are user-initiated and independent of the short-lived permission inbox.
 use crate::{approvals, privacy::redact, procs};
 use once_cell::sync::Lazy;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
