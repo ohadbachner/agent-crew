@@ -60,3 +60,11 @@ test("branch warnings stay separate and preserve noise exclusions", () => {
   files.push("src/main.rs");
   assert.deepEqual(findOverlaps([a, b]).live.map((o) => o.kind), ["files", "branch"]);
 });
+
+test("an open Claude window with a finished turn does not revive old conflicts", () => {
+  const a = agent("live", ["src/file"], { branch: "feature" });
+  const b = agent("desktop", ["src/file"], { branch: "feature", source: "claude", running: true, status: "done" });
+  const { live, history } = findOverlaps([a, b]);
+  assert.equal(live.length, 0);
+  assert.equal(history.length, 1);
+});

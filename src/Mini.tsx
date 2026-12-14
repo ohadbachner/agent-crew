@@ -10,7 +10,7 @@ import { Tooltip } from "./affect/tooltip";
 import { call, isMock, pollCrew, readCrew } from "./api";
 import { harnessLogo } from "./logos";
 import type { Agent, Status } from "./types";
-import { FILTER_KEY, FILTER_NAMES, filterAgents, selectedFilter, activityText, flatten, groupByStatus, isBusy, selectedHours, trayCounts } from "./status";
+import { FILTER_KEY, FILTER_NAMES, filterAgents, selectedFilter, activityText, flatten, groupByStatus, isBusy, isOpenAgent, selectedHours, trayCounts } from "./status";
 import { useIssueMap } from "./linear";
 import { BoardView, contextLimit, findOverlaps, plain, toCrew } from "./views";
 
@@ -62,7 +62,8 @@ export default function Mini() {
   const overlaps = useMemo(() => findOverlaps(agents ?? []).live, [agents]);
 
   // Keep a single tree per lead even when multiple descendants need attention.
-  const open = useMemo(() => (agents ?? []).filter((a) => flatten([a]).some(isBusy)), [agents]);
+  const open = useMemo(() => (agents ?? []).filter((a) =>
+    (a.source === "claude" && a.running) || flatten([a]).some(isBusy)), [agents]);
   const visible = useMemo(() => filterAgents(agents ?? [], filter), [agents, filter]);
   const issues = useIssueMap(mode === "board" ? visible : open, linear);
   const graph = useMemo(() => {
@@ -166,7 +167,8 @@ export default function Mini() {
             <Section title="Failed" list={groups.failed} onOpen={openAgent} />
             <Section title="Working" list={groups.active} onOpen={openAgent} />
             <Section title="Idle" list={groups.idle} onOpen={openAgent} quiet />
-            <Section title="Just finished" list={groups.done.slice(0, 3)} onOpen={openAgent} quiet />
+            <Section title="Open in Claude Code" list={groups.done.filter(isOpenAgent)} onOpen={openAgent} quiet />
+            <Section title="Just finished" list={groups.done.filter((a) => !isOpenAgent(a)).slice(0, 3)} onOpen={openAgent} quiet />
           </>
         )}
       </div>

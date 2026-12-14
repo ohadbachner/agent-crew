@@ -1,4 +1,4 @@
-import { isOpenSession } from "./status";
+import { hasUnfinishedWork } from "./status";
 import type { Agent } from "./types";
 
 type SharedFile = {
@@ -41,7 +41,7 @@ type FileOwners = { repo: string; path: string; owners: Map<string, Owner> };
 export function findOverlaps(agents: Agent[]): OverlapReport {
   const files = new Map<string, FileOwners>();
   const branches = new Map<string, BranchOverlap>();
-  const open = agents.filter(isOpenSession);
+  const open = agents.filter(hasUnfinishedWork);
   const openIds = new Set(open.map((a) => a.id));
 
   function collect(session: Agent, editor: Agent, inherited?: string) {

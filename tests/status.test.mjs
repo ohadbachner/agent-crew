@@ -34,6 +34,18 @@ test("Open retains a completed lead with a pending child and preserves the crew 
   assert.equal(flatten(sessions).length, 8);
 });
 
+test("Open keeps live Claude sessions between turns without counting them as working", () => {
+  const open = { ...agent("desktop", "done"), running: true, source: "claude" };
+  const closed = { ...open, id: "closed", running: false };
+  const working = { ...open, id: "busy", status: "active" };
+  const other = { ...open, id: "other", source: "codex" };
+  const all = [open, closed, working, other];
+  assert.deepEqual(filterAgents(all, "open"), [open, working]);
+  assert.deepEqual(filterAgents(all, "working"), [working]);
+  assert.deepEqual(trayCounts(groupByStatus(all)), { working: 1, waiting: 0, failed: 0 });
+  assert.deepEqual(filterAgents(all, "needs"), []);
+});
+
 test("age never converts a pending request or idle session into another status", () => {
   const pending = { ...agent("q", "waiting"), statusReason: "Waiting for permission", lastActivity: "Running tests" };
   assert.equal(activityText(pending), "Waiting for permission");
