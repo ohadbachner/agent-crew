@@ -36,6 +36,12 @@ With both native CLIs installed, `npm run test:providers` tests approval and rej
 
 For a masked diagnostic snapshot, run `src-tauri/target/debug/agent-crew --dump 24`. [Review the privacy notes](guide.md#privacy) before sharing the output. To preview the UI with synthetic data, put a snapshot in `dev/mock-crew.json`, run `npm run dev`, and open `http://localhost:1420/?mock` or `http://localhost:1420/?mock&mini`. Only the development server serves the masked snapshot. Production builds exclude `dev/`.
 
+## Product website
+
+The [website](../website/) is a standalone static site. Preview it from the repository root with `python3 -m http.server 4173 --bind 127.0.0.1 --directory website` and open [localhost](http://127.0.0.1:4173/). Only the contents of `website/` are needed for hosting. There is no build step or API key.
+
+Use fictional sessions for all screenshots. The tour uses 1120 × 580 views at 2× resolution. Keep the font licenses beside the self-hosted Space Grotesk and DM Sans files. When the installer changes, update the links and commands in [website/index.html](../website/index.html) and the README together. Run `npm test` and check the Mac downloads, copy buttons and gallery on desktop and mobile.
+
 ## Prepare a release
 
 1. Update the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and both lockfiles. Refresh **What’s new**. Run the tests and verify the merged commit on main.
