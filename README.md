@@ -19,7 +19,7 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 | **Fleet** | Every session side by side, with cost, time and its sub-agent tree |
 | **Timeline** | A lane per agent for the last 2 hours, with handoffs to sub-agents |
 | **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
-| **Side panel** | A small always-on-top window: the live graph or a list. Toggle it with **⌥⌘J** or the menu bar icon |
+| **Side panel** | A compact Board that follows the main filter and time window. Switch to Graph or List in the panel. Toggle it with **⌥⌘J** or the menu bar icon |
 
 ## Reading agent status
 
@@ -36,6 +36,8 @@ The map groups shared files by independent session pair, including edits by nest
 ## Install
 
 Download the latest `.dmg` from [Releases](https://github.com/ohadbachner/agent-crew/releases/latest): `aarch64` is for Apple silicon, `x64` for Intel.
+
+Official downloads include the affectUI Pro views. No affectUI account or key is needed to use the app.
 
 The app is not notarized by Apple yet. The first time, right-click **Agent Crew** in Applications and choose **Open**.
 

@@ -38,7 +38,7 @@ jobs:
       - run: npm ci
 
       # The affectUI Pro components are paid and not in the repo
-      - run: npm run setup
+      - run: npm run setup -- --require-pro
         env:
           AFFECTUI_TOKEN: ${{ secrets.AFFECTUI_TOKEN }}
 
