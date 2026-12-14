@@ -10,14 +10,12 @@ import { Tooltip } from "./affect/tooltip";
 import { call, isMock, pollCrew, readCrew } from "./api";
 import { harnessLogo } from "./logos";
 import type { Agent, Status } from "./types";
-import { activityText, flatten, groupByStatus, isBusy, selectedHours, trayCounts } from "./status";
+import { FILTER_KEY, FILTER_NAMES, filterAgents, selectedFilter, activityText, flatten, groupByStatus, isBusy, selectedHours, trayCounts } from "./status";
 import { useIssueMap } from "./linear";
-import { contextLimit, findOverlaps, plain, toCrew } from "./views";
+import { BoardView, contextLimit, findOverlaps, plain, toCrew } from "./views";
 
-/**
- * The side panel: a small always-on-top window at the edge of the screen.
- * What needs you first, then what works now, then what just finished.
- */
+type Mode = "board" | "graph" | "list";
+const MODE_KEY = "agentCrew.miniView";
 
 function ago(ms: number) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -30,9 +28,20 @@ function ago(ms: number) {
 export default function Mini() {
   const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
   const agents = snapshot?.agents;
-  const [mode, setMode] = useState<"graph" | "list">(() => (localStorage.getItem("agentCrew.mini") as "graph" | "list") || "graph");
+  const [mode, setMode] = useState<Mode>(() => {
+    const saved = localStorage.getItem(MODE_KEY);
+    return saved === "graph" || saved === "list" ? saved : "board";
+  });
+  const [filter, setFilter] = useState(selectedFilter);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === FILTER_KEY) setFilter(selectedFilter());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   const [linear, setLinear] = useState(false);
-  useEffect(() => localStorage.setItem("agentCrew.mini", mode), [mode]);
+  useEffect(() => localStorage.setItem(MODE_KEY, mode), [mode]);
   useEffect(() => {
     void call<boolean>("linear_connected").then((v) => setLinear(!!v)).catch(() => {});
   }, []);
@@ -54,7 +63,8 @@ export default function Mini() {
 
   // Keep a single tree per lead even when multiple descendants need attention.
   const open = useMemo(() => (agents ?? []).filter((a) => flatten([a]).some(isBusy)), [agents]);
-  const issues = useIssueMap(open, linear);
+  const visible = useMemo(() => filterAgents(agents ?? [], filter), [agents, filter]);
+  const issues = useIssueMap(mode === "board" ? visible : open, linear);
   const graph = useMemo(() => {
     const kids = open.map((a) => toCrew(a, issues));
     const root: CrewAgent = {
@@ -84,29 +94,18 @@ export default function Mini() {
   return (
     <div className="mini">
       <header className="mini__bar" data-tauri-drag-region>
-        <SegmentedControl<"graph" | "list">
+        <SegmentedControl<Mode>
           size="sm"
           aria-label="Side panel view"
           value={mode}
           onChange={setMode}
           options={[
+            { value: "board", label: "Board" },
             { value: "graph", label: "Graph" },
             { value: "list", label: "List" },
           ]}
         />
-        <span className="mini__counts" data-tauri-drag-region aria-label={`${working} working, ${waiting} need you, ${failed} failed`}>
-          {working > 0 && (
-            <Badge tone="info" dot live size="sm">
-              {working}
-            </Badge>
-          )}
-          {waiting > 0 && (
-            <Badge tone="warning" dot size="sm">
-              {waiting}
-            </Badge>
-          )}
-          {failed > 0 && <Badge tone="danger" dot size="sm">{failed}</Badge>}
-        </span>
+        <span className="mini__spacer" data-tauri-drag-region />
         <Tooltip content="Open Agent Crew">
           <IconButton label="Open Agent Crew" variant="ghost" size="sm" onClick={() => openAgent()} icon={<ExpandGlyph />} />
         </Tooltip>
@@ -116,7 +115,16 @@ export default function Mini() {
       </header>
 
       <div className="mini__body">
-        {snapshot && <div className="mini__window">Last {snapshot.hours} hours</div>}
+        {snapshot && (
+          <div className="mini__window">
+            <span>{mode === "board" && FILTER_NAMES[filter] + " · "}Last {snapshot.hours} hours</span>
+            <span className="mini__counts" aria-label={`${working} working, ${waiting} need you, ${failed} failed`}>
+              {working > 0 && <Badge tone="info" dot live size="sm">{working}</Badge>}
+              {waiting > 0 && <Badge tone="warning" dot size="sm">{waiting}</Badge>}
+              {failed > 0 && <Badge tone="danger" dot size="sm">{failed}</Badge>}
+            </span>
+          </div>
+        )}
         {overlaps.length > 0 && (
           <button className="mini__alert" onClick={() => {
             openAgent();
@@ -132,7 +140,14 @@ export default function Mini() {
         )}
 
         {!agents && <p className="mini__empty">Reading your agents…</p>}
-        {agents && !waiting && !working && !failed && (
+        {agents && mode === "board" && (visible.length ? (
+          <div className="mini__board">
+            <BoardView agents={visible} issues={issues} onSelect={openAgent} />
+          </div>
+        ) : (
+          <p className="mini__empty">No agents match this filter. <button onClick={() => openAgent()}>Open Agent Crew</button></p>
+        ))}
+        {agents && mode !== "board" && !waiting && !working && !failed && (
           <p className="mini__empty">All quiet. No agent is working or waiting for you.</p>
         )}
 

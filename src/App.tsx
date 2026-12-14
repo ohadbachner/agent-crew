@@ -16,7 +16,7 @@ import { call, isLive, isMock, pollCrew, readCrew } from "./api";
 import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
-import { filterAgents, flatten, groupByStatus, HOURS_KEY, selectedHours, type Filter } from "./status";
+import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, selectedHours, type Filter } from "./status";
 import { UpdateButton } from "./Updater";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, redact, shortModel } from "./views";
 
@@ -89,6 +89,7 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
+  useEffect(() => localStorage.setItem(FILTER_KEY, filter), [filter]);
   useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
 
   // The side panel asks the main window to show one agent
@@ -150,11 +151,11 @@ export default function App() {
               value={filter}
               onChange={setFilter}
               options={[
-                { value: "open", label: "Open" },
-                { value: "working", label: "Working", count: groups.active.length || undefined },
-                { value: "needs", label: "Needs you", count: groups.waiting.length || undefined },
-                { value: "failed", label: "Failed", count: groups.failed.length || undefined },
-                { value: "all", label: "All" },
+                { value: "open", label: FILTER_NAMES.open },
+                { value: "working", label: FILTER_NAMES.working, count: groups.active.length || undefined },
+                { value: "needs", label: FILTER_NAMES.needs, count: groups.waiting.length || undefined },
+                { value: "failed", label: FILTER_NAMES.failed, count: groups.failed.length || undefined },
+                { value: "all", label: FILTER_NAMES.all },
               ]}
             />
             <div style={{ width: 132 }}>

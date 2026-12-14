@@ -15,11 +15,17 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PRO = ["agent-crew", "agent-board", "agent-overlap-map", "agent-fleet", "agent-lanes"];
 const token = process.env.AFFECTUI_TOKEN;
+const requirePro = process.argv.includes("--require-pro");
 const forceFallback = process.argv.includes("--fallback");
 
 const target = (name) => join(root, "src/affect", `${name}.tsx`);
 const fallback = (name) => join(root, "src/fallback", `${name}.tsx`);
 const isFallback = (name) => existsSync(target(name)) && readFileSync(target(name), "utf8").includes("Free fallback for the affectUI Pro");
+
+if (requirePro && forceFallback) {
+  console.error("Official releases require the Pro views.");
+  process.exit(1);
+}
 
 if (forceFallback) {
   for (const name of PRO) copyFileSync(fallback(name), target(name));
@@ -29,6 +35,10 @@ if (forceFallback) {
 
 // Refresh copied fallbacks after an update, leaving installed Pro files intact.
 const wanted = PRO.filter((n) => !existsSync(target(n)) || isFallback(n));
+if (requirePro && wanted.length && !token) {
+  console.error("Release setup needs the AFFECTUI_TOKEN build secret to install missing Pro views.");
+  process.exit(1);
+}
 if (token) {
   for (const name of wanted) {
     const res = await fetch(`https://www.affectui.com/r/${name}.json`, { headers: { Authorization: `Bearer ${token}` } });
@@ -53,6 +63,10 @@ if (token) {
         "Have an affectUI Pro key? AFFECTUI_TOKEN=aui_… npm run setup",
     );
   }
+}
+if (requirePro && PRO.some((n) => !existsSync(target(n)) || isFallback(n))) {
+  console.error("Pro installation incomplete. Check the release setup before packaging.");
+  process.exit(1);
 }
 if (!wanted.length) console.log("✓ Views already installed");
 console.log("\nReady: npm run tauri dev");

@@ -96,7 +96,7 @@ export function BoardView({ agents, issues, onSelect }: ViewProps) {
       return {
         id: name,
         name,
-        source: multiRepo ? { name: "GitHub", logo: githubLogo(14) } : { name: `${list.length} agent${list.length > 1 ? "s" : ""} · ${[...repoNames][0] ?? ""}`, logo: gitLogo(14) },
+        source: multiRepo ? { name: "GitHub", logo: githubLogo(14) } : { name: `${list.length} agent${list.length > 1 ? "s" : ""} · ${repoOf(list[0])}`, logo: gitLogo(14) },
         needs: needs ? { agent: needs.source, text: short(`${needs.statusReason ?? "Input requested"} · ${needs.title}`, 70) } : undefined,
       };
     });

@@ -2,6 +2,15 @@ import type { Agent, Status } from "./types";
 
 export type Filter = "open" | "working" | "needs" | "failed" | "all";
 
+export const FILTER_KEY = "agentCrew.boardFilter";
+export const FILTER_NAMES: Record<Filter, string> = {
+  open: "Open", working: "Working", needs: "Needs you", failed: "Failed", all: "All",
+};
+
+export function selectedFilter(saved = localStorage.getItem(FILTER_KEY)): Filter {
+  return saved && Object.hasOwn(FILTER_NAMES, saved) ? saved as Filter : "open";
+}
+
 export const HOURS_KEY = "agentCrew.hours";
 
 export function selectedHours() {
