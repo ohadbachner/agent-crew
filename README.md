@@ -1,0 +1,69 @@
+# Agent Crew
+
+See every AI coding agent on your Mac, live, in one window and a side panel that stays on top.
+
+Agent Crew reads the local logs of **Claude Code**, **Codex (ChatGPT)** and **Cursor**, finds local models in **Ollama** and **LM Studio**, and shows:
+- who is working, who needs you and who is done;
+- what each agent is doing, its context window, cost, tools, branch and PR;
+- the **Linear** issue each agent works on;
+- where **two agents touch the same code**: the same files or the same branch.
+
+It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https://www.affectui.com) components.
+
+## Views
+
+| View | What it shows |
+|------|---------------|
+| **Board** | Your AI tools → the code areas they work in → pull requests, Linear issues and code changes |
+| **Crew** | One session as a lead, its sub-agents below, with handoffs running along the connectors |
+| **Fleet** | Every session side by side, with cost, time and its sub-agent tree |
+| **Timeline** | A lane per agent for the last 2 hours, with handoffs to sub-agents |
+| **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
+| **Side panel** | A small always-on-top window: the live graph or a list. Toggle it with **⌥⌘J** or the menu bar icon |
+
+## Install
+
+Download the latest `.dmg` from [Releases](https://github.com/ohadbachner/agent-crew/releases/latest): `aarch64` is for Apple silicon, `x64` for Intel.
+
+The app is not notarized by Apple yet. The first time, right-click **Agent Crew** in Applications and choose **Open**.
+
+### Updates
+
+Agent Crew checks this repo's Releases when it starts and every 6 hours. When there is a newer version, an **Update** button appears in the top bar. It installs the signed update and restarts.
+
+## Privacy
+
+Everything is read **locally, read-only**:
+- `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex), Cursor's local database;
+- `ps`, to see which agents are running;
+- `127.0.0.1:11434` and `:1234`, for Ollama and LM Studio.
+
+Nothing is sent anywhere, except Linear lookups after you connect Linear. You sign in to Linear in your browser, and the login is kept in `~/Library/Application Support/com.sizo.agentcrew/` (file mode 600). Keys and tokens are masked before any text is shown.
+
+## Build from source
+
+You need Rust, Node 20+ and an [affectUI Pro](https://www.affectui.com/pricing) access key. A few views are affectUI Pro components, which are paid and not in this repo.
+
+```bash
+npm install
+AFFECTUI_TOKEN=aui_… npm run setup   # downloads the Pro components
+npm run tauri dev                   # run
+npm run tauri build                 # build the .app
+```
+
+Debug what the app sees: `src-tauri/target/debug/agent-crew --dump 24`.
+
+## Releasing (maintainers)
+
+```bash
+# bump the version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml, then:
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The **Release** workflow builds both Mac targets, signs the update, and publishes the release with `latest.json`. Installed apps pick it up. The workflow needs these repo secrets:
+- `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, the updater signing key (`npx tauri signer generate`);
+- `AFFECTUI_TOKEN`, an affectUI Pro access key.
+
+## License
+
+[MIT](LICENSE). The affectUI free components in `src/affect/` are MIT-licensed by affectUI. The affectUI Pro components are not part of this repo. Brand logos come from [simple-icons](https://simpleicons.org) (CC0). Agent app icons are read from the apps installed on your Mac at runtime.

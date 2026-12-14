@@ -1,0 +1,15 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s == "--dump").unwrap_or(false) {
+        let hours = args.get(2).and_then(|h| h.parse().ok()).unwrap_or(24);
+        agent_crew_lib::dump(hours);
+        return;
+    }
+    if args.get(1).map(|s| s == "--linear-test").unwrap_or(false) {
+        agent_crew_lib::linear_test();
+        return;
+    }
+    agent_crew_lib::run()
+}

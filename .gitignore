@@ -1,0 +1,13 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+.DS_Store
+dev/
+
+# affectUI Pro components – paid, downloaded by `npm run setup` with your own key
+src/affect/agent-crew.tsx
+src/affect/agent-board.tsx
+src/affect/agent-overlap-map.tsx
+src/affect/agent-fleet.tsx
+src/affect/agent-lanes.tsx

@@ -1,0 +1,470 @@
+import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Avatar } from "./affect/avatar";
+import { Badge, type BadgeTone } from "./affect/badge";
+import { Button } from "./affect/button";
+import { EmptyState } from "./affect/empty-state";
+import { IconButton } from "./affect/icon-button";
+import { SegmentedControl } from "./affect/segmented-control";
+import { Select } from "./affect/select";
+import { Skeleton } from "./affect/skeleton";
+import { ThinkingLoader } from "./affect/thinking-loader";
+import { ToolCallCard, ToolCallGroup } from "./affect/tool-call-card";
+import { Tooltip } from "./affect/tooltip";
+import { call, isLive, isMock } from "./api";
+import { clearIssueCache, useIssue, useIssueMap } from "./linear";
+import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
+import type { Agent, Project, Source, Status } from "./types";
+import { UpdateButton } from "./Updater";
+import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, redact, shortModel } from "./views";
+
+const REFRESH_MS = 2000;
+
+type View = "board" | "crew" | "fleet" | "lanes" | "overlaps";
+type Filter = "open" | "working" | "needs" | "all";
+const FILTERS: Record<Filter, (s: Status) => boolean> = {
+  open: (s) => s !== "done",
+  working: (s) => s === "active",
+  needs: (s) => s === "waiting" || s === "failed",
+  all: () => true,
+};
+
+const STATUS: Record<Status, { tone: BadgeTone; label: string; live?: boolean }> = {
+  active: { tone: "info", label: "Working", live: true },
+  waiting: { tone: "warning", label: "Needs you" },
+  idle: { tone: "neutral", label: "Idle" },
+  done: { tone: "success", label: "Done" },
+  failed: { tone: "danger", label: "Failed" },
+};
+
+const openLink = (url: string) => void openUrl(url).catch(() => window.open(url, "_blank"));
+
+function fmtTokens(n: number) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
+function ago(ms: number) {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+}
+
+const VIEW_KEY = "agentCrew.view";
+
+export default function App() {
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [hours, setHours] = useState("24");
+  const [filter, setFilter] = useState<Filter>("open");
+  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) as View) || "board");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [crewLead, setCrewLead] = useState<string | null>(null);
+  const [linear, setLinear] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [linearError, setLinearError] = useState<string | null>(null);
+  const [, tick] = useState(0);
+
+  const load = useCallback(async () => {
+    try {
+      setProjects(await call<Project[]>("get_crew", { hours: Number(hours) }));
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [hours]);
+
+  useEffect(() => {
+    if (!isLive) return;
+    load();
+    const t = setInterval(load, REFRESH_MS);
+    return () => clearInterval(t);
+  }, [load]);
+
+  useEffect(() => {
+    if (!isLive) return;
+    call<boolean>("linear_connected").then(setLinear);
+    const src = () => call<Source[]>("get_sources").then((s) => s && setSources(s));
+    src();
+    const t = setInterval(() => {
+      tick((n) => n + 1);
+      src();
+    }, 15_000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
+
+  // The side panel asks the main window to show one agent
+  useEffect(() => {
+    if (!isLive || isMock) return;
+    const off = listen<string>("select-agent", (e) => setSelected(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
+
+  const connectLinear = async () => {
+    setConnecting(true);
+    setLinearError(null);
+    try {
+      await call("linear_connect");
+      clearIssueCache();
+      setLinear(true);
+    } catch (e) {
+      setLinearError(String(e));
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const all = useMemo(() => projects?.flatMap((p) => p.agents) ?? [], [projects]);
+  const visible = useMemo(() => all.filter((a) => FILTERS[filter](a.status)), [all, filter]);
+  const issues = useIssueMap(visible, linear);
+  const overlaps = useMemo(() => findOverlaps(all).filter((o) => o.agents.filter((a) => a.status !== "done").length >= 2), [all]);
+  const counts = useMemo(() => {
+    const c: Record<Status, number> = { active: 0, waiting: 0, idle: 0, done: 0, failed: 0 };
+    for (const a of all) c[a.status]++;
+    return c;
+  }, [all]);
+
+  const sel = useMemo(() => {
+    if (!selected) return undefined;
+    for (const a of all) {
+      if (a.id === selected) return a;
+      const c = a.children.find((x) => x.id === selected);
+      if (c) return c;
+    }
+  }, [all, selected]);
+
+  if (!isLive) {
+    return <EmptyState tall bare title="Open Agent Crew from the app" text="This page only works inside the Agent Crew Mac app." />;
+  }
+
+  const viewProps = { agents: visible, issues, onSelect: setSelected };
+
+  return (
+    <div className="app">
+      <div className="main">
+        <header className="topbar" data-tauri-drag-region>
+          <div className="brand" data-tauri-drag-region>
+            <Avatar kind="agent" name="Agent Crew" seed="agent-crew" size={24} color="#16A34A" working={counts.active > 0} />
+            <span>Agent Crew</span>
+          </div>
+          <Sources sources={sources} agents={all} />
+          <div className="tools">
+            <UpdateButton />
+            <SegmentedControl<Filter>
+              size="sm"
+              aria-label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "open", label: "Open" },
+                { value: "working", label: "Working", count: counts.active || undefined },
+                { value: "needs", label: "Needs you", count: counts.waiting + counts.failed || undefined },
+                { value: "all", label: "All" },
+              ]}
+            />
+            <div style={{ width: 132 }}>
+              <Select
+                size="sm"
+                aria-label="Time window"
+                value={hours}
+                onChange={setHours}
+                options={[
+                  { value: "6", label: "Last 6 hours" },
+                  { value: "24", label: "Last 24 hours" },
+                  { value: "72", label: "Last 3 days" },
+                  { value: "168", label: "Last 7 days" },
+                ]}
+              />
+            </div>
+            <Tooltip content="Side panel – stays on top while you work (⌥⌘J)">
+              <Button size="sm" variant="secondary" icon={<PanelGlyph />} onClick={() => void call("toggle_mini").catch(() => {})}>
+                Side panel
+              </Button>
+            </Tooltip>
+            {linear ? (
+              <Tooltip content="Linear is connected. Click to sign out.">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={linearLogo(14)}
+                  onClick={async () => {
+                    await call("linear_disconnect");
+                    clearIssueCache();
+                    setLinear(false);
+                  }}
+                >
+                  Linear
+                </Button>
+              </Tooltip>
+            ) : (
+              <Button size="sm" variant="primary" icon={linearLogo(14)} loading={connecting} onClick={connectLinear}>
+                {connecting ? "Approve in your browser…" : "Connect Linear"}
+              </Button>
+            )}
+          </div>
+        </header>
+
+        <nav className="viewbar">
+          <SegmentedControl<View>
+            variant="underline"
+            aria-label="View"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "board", label: "Board" },
+              { value: "crew", label: "Crew" },
+              { value: "fleet", label: "Fleet" },
+              { value: "lanes", label: "Timeline" },
+              { value: "overlaps", label: "Same code", count: overlaps.length || undefined },
+            ]}
+          />
+          {overlaps.length > 0 && view !== "overlaps" && (
+            <button className="overlap-alert" onClick={() => setView("overlaps")}>
+              <Badge tone="danger" dot live>
+                {overlaps.length === 1 ? "2 agents touch the same code" : `${overlaps.length} places where agents touch the same code`}
+              </Badge>
+            </button>
+          )}
+        </nav>
+
+        {linearError && <div className="banner">Linear: {linearError}</div>}
+        {error && <div className="banner">{error}</div>}
+
+        <main className="crew" data-view={view}>
+          {!projects && <LoadingGrid />}
+          {projects && visible.length === 0 && (
+            <EmptyState
+              tall
+              title="Nothing here right now"
+              text={`No agents match this filter in the last ${hours} hours.`}
+              action={
+                <Button size="sm" variant="secondary" onClick={() => setFilter("all")}>
+                  Show all
+                </Button>
+              }
+            />
+          )}
+          {projects && visible.length > 0 && (
+            <>
+              {view === "board" && <BoardView {...viewProps} />}
+              {view === "crew" && <CrewView {...viewProps} current={crewLead} onCurrent={setCrewLead} />}
+              {view === "fleet" && <FleetView {...viewProps} />}
+              {view === "lanes" && <LanesView {...viewProps} />}
+              {view === "overlaps" && <OverlapView {...viewProps} agents={all.filter((a) => a.repo)} />}
+            </>
+          )}
+        </main>
+      </div>
+
+      {sel && <Details a={sel} linear={linear} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function Sources({ sources, agents }: { sources: Source[]; agents: Agent[] }) {
+  const shown = sources.filter((s) => s.found);
+  if (!shown.length) return null;
+  return (
+    <div className="sources" aria-label="Connected AI tools">
+      {shown.map((s) => {
+        const n = agents.filter((a) => a.source === s.id && a.status !== "done").length;
+        const live = agents.some((a) => a.source === s.id && a.status === "active");
+        return (
+          <Tooltip key={s.id} content={`${s.name}: ${s.running ? "running" : "not running"} · ${n} open`}>
+            <span className="source" data-live={live || undefined} data-off={!s.running || undefined} tabIndex={0}>
+              {harnessLogo(s.id, 18)}
+              {n > 0 && <span className="source__n">{n}</span>}
+            </span>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+function StatusBadge({ s }: { s: Status }) {
+  const st = STATUS[s];
+  return (
+    <Badge tone={st.tone} dot live={st.live}>
+      {st.label}
+    </Badge>
+  );
+}
+
+function ContextMeter({ a }: { a: Agent }) {
+  const limit = contextLimit(a);
+  const pct = Math.min(100, (a.contextTokens / limit) * 100);
+  return (
+    <div className="meter" data-hot={pct > 85 || undefined}>
+      <div className="meter__row">
+        <span>Context</span>
+        <span>
+          {fmtTokens(a.contextTokens)} / {fmtTokens(limit)}
+        </span>
+      </div>
+      <div className="meter__track">
+        <div style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: ReactNode }) {
+  if (v === null || v === undefined || v === "") return null;
+  return (
+    <div className="row">
+      <span>{k}</span>
+      <span>{v}</span>
+    </div>
+  );
+}
+
+function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: () => void }) {
+  const issue = useIssue(a, linear);
+  const t = a.tokens;
+  const events = [...a.events].reverse();
+  return (
+    <aside className="details">
+      <div className="details__head">
+        <span className="details__logo">{harnessLogo(a.source, 36)}</span>
+        <div>
+          <StatusBadge s={a.status} />
+          <h3>{a.title}</h3>
+        </div>
+        <IconButton label="Close" variant="ghost" size="sm" onClick={onClose} icon={<CloseGlyph />} />
+      </div>
+
+      <div className="details__body">
+        {a.status === "active" && <ThinkingLoader phases={[plain(a.lastActivity) ?? "Working…"]} size="sm" />}
+
+        <div className="facts">
+          <Row k="Tool" v={`${HARNESS[a.source].name} · ${a.kind}`} />
+          <Row k="Model" v={a.model} />
+          <Row k="Repo" v={a.repoName} />
+          <Row k="Folder" v={a.cwd && <code>{a.cwd}</code>} />
+          <Row k="Branch" v={a.branch && <code>{a.branch}</code>} />
+          <Row k="PR" v={a.prUrl && <a onClick={() => openLink(a.prUrl!)}>#{a.prNumber}</a>} />
+          <Row
+            k="Linear"
+            v={
+              issue?.issue ? (
+                <a onClick={() => openLink(issue.issue!.url)}>
+                  {issue.issue.identifier} · {issue.issue.title}
+                  {issue.issue.state && ` (${issue.issue.state})`}
+                </a>
+              ) : !linear ? (
+                <span className="muted">Not connected</span>
+              ) : null
+            }
+          />
+          <Row k="Started" v={a.startedAt ? new Date(a.startedAt).toLocaleString() : null} />
+          <Row k="Updated" v={ago(a.updatedAt)} />
+          <Row k="Cost" v={a.costUsd != null ? `$${a.costUsd.toFixed(2)}` : null} />
+          <Row k="Tokens" v={`${fmtTokens(t.input + t.cacheRead + t.cacheWrite)} in · ${fmtTokens(t.output)} out`} />
+        </div>
+
+        <ContextMeter a={a} />
+
+        {a.error && <p className="error">{a.error}</p>}
+
+        {a.lastPrompt && (
+          <section>
+            <h4>Last request</h4>
+            <p className="quote">{redact(a.lastPrompt)}</p>
+          </section>
+        )}
+
+        {a.files.length > 0 && (
+          <section>
+            <h4>Files edited ({a.files.length})</h4>
+            <ul className="files">
+              {[...a.files].reverse().slice(0, 30).map((f) => (
+                <li key={f}>
+                  <code>{f}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {events.length > 0 && (
+          <section>
+            <h4>Tool calls</h4>
+            <ToolCallGroup defaultOpen>
+              {events.map((e, i) => (
+                <ToolCallCard
+                  key={`${e.ts}-${i}`}
+                  name={e.name}
+                  icon={toolLogo(e.name)}
+                  summary={e.summary}
+                  status={i === 0 && a.status === "active" ? "running" : "success"}
+                  startedAt={e.ts || undefined}
+                  duration={i === 0 && a.status === "active" ? undefined : i > 0 && e.ts && events[i - 1]?.ts ? Math.max(0, events[i - 1].ts - e.ts) : undefined}
+                  args={e.summary ? { summary: e.summary } : undefined}
+                />
+              ))}
+            </ToolCallGroup>
+          </section>
+        )}
+
+        {a.children.length > 0 && (
+          <section>
+            <h4>Subagents</h4>
+            <div className="sublist">
+              {a.children.map((c) => (
+                <div key={c.id} className="sub sub--static">
+                  <Badge size="sm" tone={STATUS[c.status].tone} dot live={STATUS[c.status].live} />
+                  <span className="sub__kind">{c.kind}</span>
+                  <span className="sub__title">{c.title}</span>
+                  <span className="muted">{shortModel(c.model)}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function LoadingGrid() {
+  return (
+    <div className="loading">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className="loading__card">
+          <Skeleton width={160} height={14} />
+          <div style={{ height: 10 }} />
+          <Skeleton height={10} />
+          <div style={{ height: 6 }} />
+          <Skeleton width="70%" height={10} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PanelGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+      <path d="M10 2.5v11" />
+    </svg>
+  );
+}
+
+function CloseGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}

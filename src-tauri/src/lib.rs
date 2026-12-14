@@ -1,0 +1,189 @@
+mod claude;
+mod codex;
+mod cursor;
+mod local;
+mod linear;
+mod model;
+mod procs;
+mod tail;
+mod windows;
+
+use model::{Agent, ParseState, Project};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Store {
+    files: HashMap<PathBuf, ParseState>,
+}
+
+type Shared = Arc<Mutex<Store>>;
+
+/// All agents seen in the last `hours`, grouped by project, busiest first.
+#[tauri::command]
+async fn get_crew(state: tauri::State<'_, Shared>, hours: Option<u32>) -> Result<Vec<Project>, String> {
+    let shared = state.inner().clone();
+    let hours = hours.unwrap_or(24).clamp(1, 24 * 14) as i64;
+    tauri::async_runtime::spawn_blocking(move || {
+        let now = chrono::Utc::now().timestamp_millis();
+        let since = now - hours * 3_600_000;
+        let running = procs::running_claude_sessions();
+        let mut store = shared.lock().unwrap();
+        let mut agents: Vec<Agent> = claude::scan(&mut store.files, since, now, &running);
+        agents.extend(codex::scan(&mut store.files, since, now, hours / 24 + 1));
+        agents.extend(cursor::scan(since, now));
+        agents.extend(local::scan(now));
+        agents.iter_mut().for_each(model::finish);
+        group(agents)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn rank(status: &str) -> u8 {
+    match status {
+        "active" => 0,
+        "failed" => 1,
+        "waiting" => 2,
+        "idle" => 3,
+        _ => 4,
+    }
+}
+
+fn group(agents: Vec<Agent>) -> Vec<Project> {
+    let mut by: BTreeMap<String, Vec<Agent>> = BTreeMap::new();
+    for a in agents {
+        let p = if a.project.is_empty() { "Other".to_string() } else { a.project.clone() };
+        by.entry(p).or_default().push(a);
+    }
+    let mut out: Vec<Project> = by
+        .into_iter()
+        .map(|(name, mut agents)| {
+            agents.sort_by(|a, b| rank(&a.status).cmp(&rank(&b.status)).then(b.updated_at.cmp(&a.updated_at)));
+            Project { name, agents }
+        })
+        .collect();
+    out.sort_by_key(|p| {
+        let best = p.agents.iter().map(|a| rank(&a.status)).min().unwrap_or(9);
+        let last = p.agents.iter().map(|a| a.updated_at).max().unwrap_or(0);
+        (best, -last)
+    });
+    out
+}
+
+#[tauri::command]
+async fn linear_issue(id: Option<String>, branch: Option<String>) -> Result<Option<linear::Issue>, String> {
+    linear::lookup(id, branch).await
+}
+
+#[tauri::command]
+async fn get_sources() -> Vec<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(local::sources).await.unwrap_or_default()
+}
+
+#[tauri::command]
+async fn app_icon(app: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || local::app_icon(&app)).await.ok().flatten()
+}
+
+#[tauri::command]
+fn toggle_mini(app: tauri::AppHandle) {
+    windows::toggle_mini(&app)
+}
+
+#[tauri::command]
+fn open_main(app: tauri::AppHandle, agent: Option<String>) {
+    windows::show_main(&app, agent)
+}
+
+#[tauri::command]
+fn set_tray_status(app: tauri::AppHandle, working: u32, waiting: u32) {
+    windows::set_tray_status(&app, working, waiting)
+}
+
+#[tauri::command]
+fn linear_connected() -> bool {
+    linear::is_connected()
+}
+
+#[tauri::command]
+async fn linear_connect() -> Result<(), String> {
+    linear::connect().await
+}
+
+#[tauri::command]
+fn linear_disconnect() {
+    linear::disconnect()
+}
+
+/// `agent-crew --dump [hours]`: print what the app sees as JSON (for debugging).
+pub fn dump(hours: i64) {
+    let now = chrono::Utc::now().timestamp_millis();
+    let since = now - hours * 3_600_000;
+    let running = procs::running_claude_sessions();
+    let mut files = HashMap::new();
+    let mut agents = claude::scan(&mut files, since, now, &running);
+    agents.extend(codex::scan(&mut files, since, now, hours / 24 + 1));
+    agents.extend(cursor::scan(since, now));
+    agents.extend(local::scan(now));
+    agents.iter_mut().for_each(model::finish);
+    println!("{}", serde_json::to_string_pretty(&group(agents)).unwrap());
+}
+
+/// `agent-crew --linear-test`: sign in to Linear (browser) and fetch one issue, printing each step.
+pub fn linear_test() {
+    tauri::async_runtime::block_on(async {
+        if linear::is_connected() {
+            println!("1. already signed in");
+        } else {
+            println!("1. opening Linear sign-in in your browser…");
+            match linear::connect().await {
+                Ok(()) => println!("2. signed in, login saved"),
+                Err(e) => {
+                    println!("2. sign-in FAILED: {e}");
+                    return;
+                }
+            }
+        }
+        match linear::lookup(Some("OHA-83".into()), None).await {
+            Ok(Some(i)) => println!("3. lookup OK: {} · {} ({})", i.identifier, i.title, i.state),
+            Ok(None) => println!("3. lookup returned nothing for OHA-83"),
+            Err(e) => println!("3. lookup FAILED: {e}"),
+        }
+        match linear::lookup(None, Some("feat/sizo-mcp-internal".into())).await {
+            Ok(v) => println!("4. branch match: {:?}", v.map(|i| i.identifier)),
+            Err(e) => println!("4. branch lookup FAILED: {e}"),
+        }
+    });
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .manage(Shared::default())
+        .setup(|app| {
+            windows::setup(app.handle())?;
+            Ok(())
+        })
+        // Closing the main window hides it, so the side panel and menu bar icon keep running.
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                if w.label() == "main" {
+                    api.prevent_close();
+                    let _ = w.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![get_crew, get_sources, app_icon, toggle_mini, open_main, set_tray_status, linear_issue, linear_connected, linear_connect, linear_disconnect])
+        .build(tauri::generate_context!())
+        .expect("error while building Agent Crew")
+        .run(|app, e| {
+            // Clicking the Dock icon brings the main window back.
+            if let tauri::RunEvent::Reopen { .. } = e {
+                windows::show_main(app, None);
+            }
+        });
+}

@@ -1,0 +1,186 @@
+//! Reads Codex session logs: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+
+use crate::claude::{refresh, ACTIVE_MS};
+use crate::model::{clip, parse_ts, project_of, summarize_input, Agent, ParseState};
+use crate::tail;
+use chrono::{Datelike, Duration, Local};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, days: i64) -> Vec<Agent> {
+    let Some(home) = dirs::home_dir() else { return vec![] };
+    let root = home.join(".codex/sessions");
+    let mut out = Vec::new();
+    let today = Local::now().date_naive();
+    for d in 0..=days {
+        let day = today - Duration::days(d);
+        let dir = root.join(format!("{:04}/{:02}/{:02}", day.year(), day.month(), day.day()));
+        let Ok(files) = std::fs::read_dir(&dir) else { continue };
+        for f in files.flatten() {
+            let path = f.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
+            }
+            let Some(mtime) = tail::mtime_ms(&path) else { continue };
+            if mtime < since_ms {
+                continue;
+            }
+            let st = refresh(store, &path, mtime, apply);
+            let mut a = st.agent.clone();
+            a.issue_ids = st.issue_ids();
+            a.source = "codex".into();
+            a.kind = "session".into();
+            if a.id.is_empty() {
+                a.id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            }
+            if a.title.is_empty() {
+                a.title = a.last_prompt.as_deref().map(|p| clip(p, 60)).unwrap_or_else(|| "Codex session".into());
+            }
+            if let Some(cwd) = &a.cwd {
+                a.project = project_of(cwd);
+                if a.branch.is_none() {
+                    a.branch = git_branch(cwd);
+                }
+            }
+            let recent = now - mtime < ACTIVE_MS;
+            a.status = if a.error.is_some() {
+                "failed"
+            } else if recent && !st.turn_ended {
+                "active"
+            } else if st.turn_ended {
+                if now - mtime < 30 * 60_000 { "waiting" } else { "done" }
+            } else {
+                "idle"
+            }
+            .into();
+            out.push(a);
+        }
+    }
+    out
+}
+
+fn git_branch(cwd: &str) -> Option<String> {
+    // Read .git/HEAD directly (works for worktrees via the gitdir file too).
+    let git = std::path::Path::new(cwd).join(".git");
+    let head_path = if git.is_file() {
+        let s = std::fs::read_to_string(&git).ok()?;
+        PathBuf::from(s.trim().strip_prefix("gitdir: ")?).join("HEAD")
+    } else {
+        git.join("HEAD")
+    };
+    let head = std::fs::read_to_string(head_path).ok()?;
+    head.trim().strip_prefix("ref: refs/heads/").map(String::from)
+}
+
+fn apply(st: &mut ParseState, v: &Value) {
+    let ts = parse_ts(v.get("timestamp"));
+    if let Some(ts) = ts {
+        st.agent.updated_at = st.agent.updated_at.max(ts);
+        if st.agent.started_at == 0 {
+            st.agent.started_at = ts;
+        }
+    }
+    let ts = ts.unwrap_or(0);
+    let ty = v["type"].as_str().unwrap_or("");
+    let p = &v["payload"];
+    let pty = p["type"].as_str().unwrap_or("");
+    match (ty, pty) {
+        ("session_meta", _) => {
+            if let Some(id) = p["id"].as_str() {
+                st.agent.id = id.to_string();
+            }
+            if let Some(c) = p["cwd"].as_str() {
+                st.agent.cwd = Some(c.to_string());
+            }
+            if let Some(b) = p["git"]["branch"].as_str() {
+                st.agent.branch = Some(b.to_string());
+            }
+        }
+        ("turn_context", _) => {
+            if let Some(c) = p["cwd"].as_str() {
+                st.agent.cwd = Some(c.to_string());
+            }
+            if let Some(m) = p["model"].as_str() {
+                st.agent.model = Some(m.to_string());
+            }
+        }
+        ("event_msg", "thread_settings_applied") => {
+            if let Some(m) = p["thread_settings"]["model"].as_str() {
+                st.agent.model = Some(m.to_string());
+            }
+        }
+        ("event_msg", "token_count") => {
+            let t = &p["info"]["total_token_usage"];
+            let g = |k: &str| t[k].as_u64().unwrap_or(0);
+            if !t.is_null() {
+                let cached = g("cached_input_tokens");
+                st.agent.tokens.input = g("input_tokens").saturating_sub(cached);
+                st.agent.tokens.cache_read = cached;
+                st.agent.tokens.output = g("output_tokens");
+            }
+            if let Some(c) = p["info"]["last_token_usage"]["input_tokens"].as_u64() {
+                st.agent.context_tokens = c;
+            }
+        }
+        ("event_msg", "task_started") => st.turn_ended = false,
+        ("event_msg", "task_complete") => {
+            st.turn_ended = true;
+            if let Some(m) = p["last_agent_message"].as_str() {
+                st.agent.last_activity = Some(clip(m, 220));
+            }
+        }
+        ("event_msg", "error") => {
+            st.agent.error = Some(clip(p["message"].as_str().unwrap_or("error"), 200));
+        }
+        ("event_msg", "item_completed") => {
+            let item = &p["item"];
+            if item["type"] == "UserMessage" {
+                if let Some(arr) = item["content"].as_array() {
+                    if let Some(t) = arr.iter().find_map(|c| c["text"].as_str()) {
+                        if st.agent.title.is_empty() {
+                            st.agent.title = clip(t, 60);
+                        }
+                        st.note_text(t);
+                        st.agent.last_prompt = Some(clip(t, 400));
+                        st.agent.error = None;
+                    }
+                }
+            }
+        }
+        ("response_item", "custom_tool_call") | ("response_item", "function_call") => {
+            let name = p["name"].as_str().unwrap_or("tool").to_string();
+            let s = summarize_input(if p["input"].is_null() { &p["arguments"] } else { &p["input"] });
+            st.agent.last_activity = Some(if s.is_empty() { name.clone() } else { format!("{name} · {s}") });
+            if name.to_lowercase().contains("linear") || raw_has_linear(p) {
+                st.note_linear_call(if p["input"].is_null() { &p["arguments"] } else { &p["input"] });
+            }
+            // apply_patch carries "*** Update File: path" headers.
+            let raw = p["input"].as_str().or(p["arguments"].as_str()).unwrap_or("");
+            for line in raw.lines() {
+                for pre in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] {
+                    if let Some(f) = line.trim().strip_prefix(pre) {
+                        st.add_file(f.trim_end_matches(['"', '\\', ',']));
+                    }
+                }
+            }
+            st.push_event(&name, s, ts);
+        }
+        ("response_item", "message") => {
+            if p["role"] == "assistant" {
+                if let Some(arr) = p["content"].as_array() {
+                    if let Some(t) = arr.iter().find_map(|c| c["text"].as_str()) {
+                        st.note_text(t);
+                        st.agent.last_activity = Some(clip(t, 220));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Codex calls tools through a JS `exec` – a Linear tool call shows up inside its code.
+fn raw_has_linear(p: &Value) -> bool {
+    p["input"].as_str().or(p["arguments"].as_str()).map(|s| s.contains("linear")).unwrap_or(false)
+}

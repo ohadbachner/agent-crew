@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Agent Crew",
+  "version": "0.1.0",
+  "identifier": "com.sizo.agentcrew",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Agent Crew",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 560,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "label": "main"
+      },
+      {
+        "label": "mini",
+        "title": "Agent Crew",
+        "url": "index.html?mini",
+        "width": 340,
+        "height": 640,
+        "minWidth": 280,
+        "minHeight": 320,
+        "alwaysOnTop": true,
+        "decorations": false,
+        "resizable": true,
+        "visible": false,
+        "skipTaskbar": true,
+        "visibleOnAllWorkspaces": true,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "createUpdaterArtifacts": true,
+    "category": "DeveloperTool",
+    "shortDescription": "See every AI coding agent on your Mac, live."
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIyOUYyNEVFMTdFRkNFRDQKUldUVXp1OFg3aVNmc2dYeXJqR25jRkFVVEovTzdDWnhpZUUzT3p2Qk9RZHA4RjYybGZyOHFIcjYK",
+      "endpoints": [
+        "https://github.com/ohadbachner/agent-crew/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

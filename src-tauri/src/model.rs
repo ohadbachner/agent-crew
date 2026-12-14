@@ -1,0 +1,272 @@
+use serde::Serialize;
+
+pub const MAX_EVENTS: usize = 20;
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolEvent {
+    pub name: String,
+    pub summary: String,
+    pub ts: i64,
+}
+
+/// One agent card. Children are subagents.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agent {
+    pub id: String,
+    pub source: String, // "claude" | "codex"
+    pub kind: String,   // "session" | subagent type
+    pub title: String,
+    pub status: String, // active | waiting | idle | done | failed
+    pub model: Option<String>,
+    pub cwd: Option<String>,
+    pub project: String,
+    pub branch: Option<String>,
+    pub pr_url: Option<String>,
+    pub pr_number: Option<u64>,
+    pub last_prompt: Option<String>,
+    pub last_activity: Option<String>,
+    pub events: Vec<ToolEvent>,
+    pub tokens: Tokens,
+    pub context_tokens: u64,
+    pub cost_usd: Option<f64>,
+    pub started_at: i64,
+    pub updated_at: i64,
+    pub error: Option<String>,
+    pub running: bool,
+    /// Files this agent edited (absolute paths; made repo-relative in `finish`).
+    pub files: Vec<String>,
+    /// Main repository path (worktrees resolve to their repo) and its name.
+    pub repo: Option<String>,
+    pub repo_name: Option<String>,
+    /// Linear-style issue ids this agent works on, best first (from Linear tool calls, then mentions).
+    pub issue_ids: Vec<String>,
+    pub children: Vec<Agent>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub name: String,
+    pub agents: Vec<Agent>,
+}
+
+/// Mutable parse state kept between refreshes so files are read incrementally.
+#[derive(Clone, Debug, Default)]
+pub struct ParseState {
+    pub agent: Agent,
+    pub turn_ended: bool,
+    pub last_msg_id: String,
+    /// Issue ids passed to Linear tools (latest last) and ids mentioned in text, with counts.
+    pub linear_ids: Vec<String>,
+    pub mentions: std::collections::HashMap<String, u32>,
+    pub offset: u64,
+    pub mtime_ms: i64,
+}
+
+static ISSUE_RE: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| regex::Regex::new(r"\b([A-Z][A-Z0-9]{1,5})-(\d{1,5})\b").unwrap());
+const NOT_ISSUES: &[&str] = &[
+    "UTF", "SHA", "ISO", "GPT", "RFC", "CVE", "HTTP", "TLS", "SSL", "PEP", "ES", "IE", "AES", "RSA", "MD", "COVID", "ID",
+    "PR", "OS", "V", "X", "K", "AM", "PM", "UTC", "GMT", "Q", "H", "P", "T", "W", "XL", "XS", "S", "M", "L", "CO", "A", "B",
+];
+
+/// Issue ids in a piece of text, e.g. "OHA-132".
+pub fn issue_ids_in(text: &str) -> Vec<String> {
+    ISSUE_RE
+        .captures_iter(text)
+        .filter(|c| !NOT_ISSUES.contains(&&c[1]) && c[1].chars().any(|ch| ch.is_ascii_alphabetic()))
+        .map(|c| format!("{}-{}", &c[1], &c[2]))
+        .collect()
+}
+
+impl ParseState {
+    /// Ids from a Linear tool call's input: the strongest signal of what it works on.
+    pub fn note_linear_call(&mut self, input: &serde_json::Value) {
+        for id in issue_ids_in(&input.to_string()) {
+            self.linear_ids.retain(|x| x != &id);
+            self.linear_ids.push(id);
+        }
+        if self.linear_ids.len() > 20 {
+            self.linear_ids.remove(0);
+        }
+    }
+
+    pub fn note_text(&mut self, text: &str) {
+        for id in issue_ids_in(text) {
+            *self.mentions.entry(id).or_default() += 1;
+        }
+    }
+
+    /// Best ids first: Linear tool calls (most recent first), then most-mentioned.
+    pub fn issue_ids(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.linear_ids.iter().rev().cloned().collect();
+        let mut m: Vec<(&String, &u32)> = self.mentions.iter().collect();
+        m.sort_by(|a, b| b.1.cmp(a.1));
+        for (id, _) in m {
+            if !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        out.truncate(5);
+        out
+    }
+
+    pub fn add_file(&mut self, path: &str) {
+        let p = path.trim().to_string();
+        if p.is_empty() {
+            return;
+        }
+        if let Some(i) = self.agent.files.iter().position(|f| f == &p) {
+            self.agent.files.remove(i);
+        }
+        self.agent.files.push(p);
+        if self.agent.files.len() > 200 {
+            self.agent.files.remove(0);
+        }
+    }
+
+    pub fn push_event(&mut self, name: &str, summary: String, ts: i64) {
+        self.agent.events.push(ToolEvent { name: name.to_string(), summary, ts });
+        let n = self.agent.events.len();
+        if n > MAX_EVENTS {
+            self.agent.events.drain(0..n - MAX_EVENTS);
+        }
+    }
+}
+
+pub fn clip(s: &str, n: usize) -> String {
+    let t = s.trim().replace('\n', " ");
+    if t.chars().count() <= n {
+        t
+    } else {
+        let mut out: String = t.chars().take(n).collect();
+        out.push('…');
+        out
+    }
+}
+
+pub fn parse_ts(v: Option<&serde_json::Value>) -> Option<i64> {
+    let s = v?.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp_millis())
+}
+
+/// Project name from a working directory; worktrees map back to their repo.
+pub fn project_of(cwd: &str) -> String {
+    for marker in ["/.claude/worktrees/", "/.orca/worktrees/"] {
+        if let Some(i) = cwd.find(marker) {
+            return base(&cwd[..i]);
+        }
+    }
+    if let Some(i) = cwd.find("/.codex/worktrees/") {
+        // ~/.codex/worktrees/<n>/<Repo>
+        let rest = &cwd[i + "/.codex/worktrees/".len()..];
+        if let Some(repo) = rest.split('/').nth(1) {
+            return repo.to_string();
+        }
+    }
+    base(cwd)
+}
+
+fn base(p: &str) -> String {
+    p.trim_end_matches('/').rsplit('/').next().unwrap_or(p).to_string()
+}
+
+/// Short human summary of a tool input object or string.
+pub fn summarize_input(v: &serde_json::Value) -> String {
+    if let Some(s) = v.as_str() {
+        // Codex often passes a JSON object as a string.
+        if s.trim_start().starts_with('{') {
+            if let Ok(inner) = serde_json::from_str::<serde_json::Value>(s) {
+                if inner.is_object() {
+                    let out = summarize_input(&inner);
+                    if !out.is_empty() {
+                        return out;
+                    }
+                }
+            }
+        }
+        return clip(s, 140);
+    }
+    for k in ["description", "title", "command", "file_path", "path", "pattern", "url", "query", "prompt", "cmd", "code"] {
+        if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
+            return clip(s, 140);
+        }
+    }
+    String::new()
+}
+
+/// (work tree root, main repo root) for a path inside a git checkout.
+pub fn git_roots(path: &str) -> Option<(String, String)> {
+    use std::path::Path;
+    let mut dir = Path::new(path);
+    if !dir.is_dir() {
+        dir = dir.parent()?;
+    }
+    loop {
+        let git = dir.join(".git");
+        if git.is_dir() {
+            let top = dir.to_string_lossy().to_string();
+            return Some((top.clone(), top));
+        }
+        if git.is_file() {
+            let top = dir.to_string_lossy().to_string();
+            let s = std::fs::read_to_string(&git).ok()?;
+            let gitdir = s.trim().strip_prefix("gitdir: ")?.to_string();
+            let main = match gitdir.find("/.git/worktrees/") {
+                Some(i) => gitdir[..i].to_string(),
+                None => top.clone(),
+            };
+            return Some((top, main));
+        }
+        dir = dir.parent()?;
+    }
+}
+
+/// Resolve repo and turn edited files into repo-relative paths.
+pub fn finish(a: &mut Agent) {
+    let roots = a.cwd.as_deref().and_then(git_roots);
+    if let Some((_, main)) = &roots {
+        a.repo = Some(main.clone());
+        a.repo_name = Some(main.trim_end_matches('/').rsplit('/').next().unwrap_or(main).to_string());
+    }
+    let files = std::mem::take(&mut a.files);
+    a.files = files
+        .into_iter()
+        .map(|f| {
+            let abs = if f.starts_with('/') {
+                f
+            } else if let Some(c) = &a.cwd {
+                format!("{}/{}", c.trim_end_matches('/'), f)
+            } else {
+                f
+            };
+            match git_roots(&abs) {
+                Some((top, main)) if a.repo.as_deref() == Some(main.as_str()) || a.repo.is_none() => {
+                    if a.repo.is_none() {
+                        a.repo_name = Some(main.trim_end_matches('/').rsplit('/').next().unwrap_or(&main).to_string());
+                        a.repo = Some(main);
+                    }
+                    abs.strip_prefix(&format!("{}/", top)).map(String::from).unwrap_or(abs)
+                }
+                _ => abs,
+            }
+        })
+        .collect();
+    for c in &mut a.children {
+        if c.cwd.is_none() {
+            c.cwd = a.cwd.clone();
+        }
+        finish(c);
+    }
+}
