@@ -28,6 +28,7 @@ pub struct Agent {
     pub kind: String,   // "session" | subagent type
     pub title: String,
     pub status: String, // active | waiting | idle | done | failed
+    pub status_reason: &'static str,
     pub model: Option<String>,
     pub cwd: Option<String>,
     pub project: String,
@@ -65,7 +66,7 @@ pub struct Project {
 #[derive(Clone, Debug, Default)]
 pub struct ParseState {
     pub agent: Agent,
-    pub turn_ended: bool,
+    pub activity: crate::status::Activity,
     pub last_msg_id: String,
     /// Issue ids passed to Linear tools (latest last) and ids mentioned in text, with counts.
     pub linear_ids: Vec<String>,

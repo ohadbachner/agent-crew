@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { activityText, flatten, groupByStatus } from "./status";
 import { AgentBoard, type BoardAgent, type BoardOutput, type BoardProject, type BoardUpdate } from "./affect/agent-board";
 import { AgentCrew, type CrewAgent, type CrewHandoff, type CrewProject } from "./affect/agent-crew";
 import { AgentFleet, type FleetAgent, type FleetAgentStatus } from "./affect/agent-fleet";
@@ -52,15 +53,16 @@ type ViewProps = {
 
 export function BoardView({ agents, issues, onSelect }: ViewProps) {
   const data = useMemo(() => {
-    const harnesses = [...new Set(agents.map((a) => a.source))];
+    const all = flatten(agents);
+    const harnesses = [...new Set(all.map((a) => a.source))];
     const boardAgents: BoardAgent[] = harnesses.map((h) => ({
       id: h,
       name: HARNESS[h].name,
       logo: harnessLogo(h, 20),
       tone: HARNESS[h].tone,
-      status: agents.some((a) => a.source === h && a.status === "active")
+      status: all.some((a) => a.source === h && a.status === "active")
         ? "working"
-        : agents.some((a) => a.source === h && a.status === "failed")
+        : all.some((a) => a.source === h && a.status === "failed")
           ? "failed"
           : "idle",
     }));
@@ -90,12 +92,12 @@ export function BoardView({ agents, issues, onSelect }: ViewProps) {
       .sort((x, y) => y[1].length - x[1].length || Math.max(...y[1].map((a) => a.updatedAt)) - Math.max(...x[1].map((a) => a.updatedAt)))
       .slice(0, 5);
     const projects: BoardProject[] = repos.map(([name, list]) => {
-      const needs = list.find((a) => a.status === "failed" || (a.status === "waiting" && Date.now() - a.updatedAt < 2 * 3600_000));
+      const needs = groupByStatus(list).waiting[0];
       return {
         id: name,
         name,
         source: multiRepo ? { name: "GitHub", logo: githubLogo(14) } : { name: `${list.length} agent${list.length > 1 ? "s" : ""} · ${[...repoNames][0] ?? ""}`, logo: gitLogo(14) },
-        needs: needs ? { agent: needs.source, text: short(needs.title, 70) } : undefined,
+        needs: needs ? { agent: needs.source, text: short(`${needs.statusReason ?? "Input requested"} · ${needs.title}`, 70) } : undefined,
       };
     });
 
@@ -128,7 +130,7 @@ export function BoardView({ agents, issues, onSelect }: ViewProps) {
       outputs={data.outputs}
       updates={data.updates}
       onReview={(p) => {
-        const a = data.repos.find((r) => r[0] === p.id)?.[1].find((x) => x.status === "waiting" || x.status === "failed");
+        const a = groupByStatus(data.repos.find((r) => r[0] === p.id)?.[1] ?? []).waiting[0];
         if (a) onSelect(a.id);
       }}
     />
@@ -232,14 +234,14 @@ export function toCrew(a: Agent, issues: Map<string, Issue>): CrewAgent {
     name: a.title,
     status: a.status,
     model: bits.join(" · ") || undefined,
-    activity: plain(a.error ?? a.lastActivity) ?? undefined,
+    activity: plain(activityText(a)) ?? undefined,
     context: Math.min(1, a.contextTokens / contextLimit(a)),
     contextLimit: contextLimit(a),
     tools: uniqueTools(a, 5).map((n) => ({ name: n, logo: toolLogo(n) })),
     last: a.lastPrompt ? { from: "You", text: plain(a.lastPrompt)!.slice(0, 140) } : undefined,
     task: task || undefined,
     started: a.startedAt || undefined,
-    ended: a.status !== "active" ? a.updatedAt || undefined : undefined,
+    ended: a.status === "done" || a.status === "failed" ? a.updatedAt || undefined : undefined,
     cost: a.costUsd ?? undefined,
     modelLogo: harnessLogo(a.source, 14),
     logo: a.kind === "session" || a.kind === "local model" || a.source === "cursor" ? harnessLogo(a.source, 22) : undefined,
@@ -259,12 +261,12 @@ export function CrewView({
   const lead = sessions.find((a) => a.id === current) ?? sessions[0];
   if (!lead) return null;
   const switcher: CrewProject[] = sessions.slice(0, 30).map((a) => {
-    const all = [a, ...a.children];
+    const groups = groupByStatus([a]);
     return {
       id: a.id,
       name: short(a.title, 40),
-      working: all.filter((x) => x.status === "active").length || undefined,
-      needsYou: all.filter((x) => x.status === "waiting" || x.status === "failed").length || undefined,
+      working: groups.active.length || undefined,
+      needsYou: groups.waiting.length || undefined,
     };
   });
   const handoffs: CrewHandoff[] = lead.children.map((c) => ({ id: c.id, from: lead.id, to: c.id, label: c.kind }));
@@ -294,7 +296,7 @@ function toFleet(a: Agent): FleetAgent {
   return {
     id: a.id,
     name: short(a.title, 60),
-    task: plain(a.error ?? a.lastActivity) ?? a.kind,
+    task: plain(activityText(a)) ?? a.kind,
     model: [shortModel(a.model), a.branch].filter(Boolean).join(" · ") || undefined,
     avatar: harnessLogo(a.source, 18),
     tools: uniqueTools(a, 4).map((n) => toolLogo(n)),
@@ -325,19 +327,19 @@ function segments(a: Agent, since: number): LaneTask[] {
   const out: LaneTask[] = [];
   let cur: typeof ev = [];
   const flush = (last: boolean) => {
-    if (!cur.length) return;
+    // The open request has its own row. Keep earlier completed segments visible.
+    if (!cur.length || (last && a.status === "waiting")) return;
     const first = cur[0];
-    const live = last && (a.status === "active" || a.status === "waiting");
+    const live = last && a.status === "active";
     out.push({
       id: `${a.id}:${first.ts}`,
       agentId: a.id,
       title: short(first.summary ? `${first.name} · ${first.summary}` : first.name, 70),
-      status: last ? (a.status === "active" ? "running" : a.status === "waiting" ? "waiting" : a.status === "failed" ? "failed" : "done") : "done",
+      status: live ? "running" : last && a.status === "failed" ? "failed" : "done",
       start: first.ts,
       end: live ? undefined : Math.max(cur[cur.length - 1].ts, first.ts + 20_000),
       summary: cur.slice(-6).map((e) => short(`${e.name}${e.summary ? ` · ${e.summary}` : ""}`, 60)),
       tools: [...new Set(cur.map((e) => e.name))].slice(0, 3).map((n) => toolLogo(n, 12)),
-      ask: last && a.status === "waiting" ? short(plain(a.lastActivity) ?? "Waiting for your reply", 140) : undefined,
     });
     cur = [];
   };
@@ -355,34 +357,47 @@ export function LanesView({ agents, onSelect }: ViewProps) {
     const since = Date.now() - span;
     const lanes: LaneAgent[] = [];
     const tasks: LaneTask[] = [];
-    for (const a of agents) {
+    // Pro lanes always offer Approve/Reject for "waiting", even without handlers.
+    // Keep live requests in a read-only list, including those without tool events.
+    const groups = groupByStatus(agents);
+    const attention = [...groups.waiting, ...groups.failed];
+    function addLane(a: Agent, parent?: LaneTask[]) {
+      if (lanes.length >= 14) return;
       const own = segments(a, since);
-      if (!own.length) continue;
-      lanes.push({ id: a.id, name: short(a.title, 30), model: [HARNESS[a.source].name, shortModel(a.model)].filter(Boolean).join(" · "), avatar: harnessLogo(a.source, 16) });
-      tasks.push(...own);
-      for (const c of a.children) {
-        const sub = segments(c, since);
-        if (!sub.length) continue;
-        lanes.push({ id: c.id, name: `↳ ${short(c.title, 26)}`, model: c.kind, avatar: toolLogo("agent", 14) });
-        // The session's block that was running when the sub-agent started hands off to it
-        const from = [...own].reverse().find((t) => (t.start as number) <= (sub[0].start as number));
-        if (from && !from.handoffTo) from.handoffTo = sub[0].id;
-        tasks.push(...sub);
+      if (own.length) {
+        lanes.push({
+          id: a.id,
+          name: parent ? `↳ ${short(a.title, 26)}` : short(a.title, 30),
+          model: parent ? a.kind : [HARNESS[a.source].name, shortModel(a.model)].filter(Boolean).join(" · "),
+          avatar: parent ? toolLogo("agent", 14) : harnessLogo(a.source, 16),
+        });
+        tasks.push(...own);
+        const from = parent?.slice().reverse().find((t) => Number(t.start) <= Number(own[0].start));
+        if (from && !from.handoffTo) from.handoffTo = own[0].id;
       }
-      if (lanes.length >= 14) break;
+      for (const child of a.children) addLane(child, own);
     }
-    return { lanes, tasks };
+    for (const a of agents) addLane(a);
+    return { lanes, tasks, attention };
   }, [agents, span]);
 
   return (
-    <AgentLanes
-      title="Last 2 hours"
-      span={span}
-      agents={data.lanes}
-      tasks={data.tasks}
-      onApprove={(t) => onSelect(t.agentId)}
-      onReject={(t) => onSelect(t.agentId)}
-      onOpen={(t) => onSelect(t.agentId)}
-    />
+    <>
+      {data.attention.length > 0 && (
+        <section className="timeline-attention" aria-label="Current requests and failures">
+          {data.attention.map((a) => (
+            <button key={a.id} type="button" onClick={() => onSelect(a.id)}>
+              <strong data-status={a.status}>{a.status === "waiting" ? "Needs you" : "Failed"}</strong>
+              <span>{a.title} · {plain(activityText(a))}</span>
+              View details
+            </button>
+          ))}
+        </section>
+      )}
+      {data.lanes.length > 0 ? (
+        <AgentLanes title="Last 2 hours" span={span} agents={data.lanes} tasks={data.tasks}
+          onOpen={(t) => onSelect(t.agentId)} />
+      ) : !data.attention.length && <p className="muted">No tool activity in the last 2 hours.</p>}
+    </>
   );
 }

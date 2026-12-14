@@ -5,6 +5,7 @@ mod local;
 mod linear;
 mod model;
 mod procs;
+mod status;
 mod tail;
 mod windows;
 
@@ -98,8 +99,8 @@ fn open_main(app: tauri::AppHandle, agent: Option<String>) {
 }
 
 #[tauri::command]
-fn set_tray_status(app: tauri::AppHandle, working: u32, waiting: u32) {
-    windows::set_tray_status(&app, working, waiting)
+fn set_tray_status(app: tauri::AppHandle, working: u32, waiting: u32, failed: u32, hours: u32) {
+    windows::set_tray_status(&app, working, waiting, failed, hours)
 }
 
 #[tauri::command]

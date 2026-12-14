@@ -59,7 +59,9 @@ export function AgentCrew({ root, handoffs = [], title = "Agents", projects, pro
 
   const all = walk(root);
   const working = all.filter((a) => a.status === "active").length;
-  const waiting = all.filter((a) => a.status === "waiting" || a.status === "failed").length;
+  const waiting = all.filter((a) => a.status === "waiting").length;
+
+  const failed = all.filter((a) => a.status === "failed").length;
 
   const card = (a: CrewAgent): ReactNode => {
     const pct = Math.round((a.context ?? 0) * 100);
@@ -136,6 +138,7 @@ export function AgentCrew({ root, handoffs = [], title = "Agents", projects, pro
         <span className="fb-sum">
           {working > 0 && <span className="run">{working} working</span>}
           {waiting > 0 && <span className="wait">{waiting} need you</span>}
+          {failed > 0 && <span>{failed} failed</span>}
           <span>{all.length} agents</span>
         </span>
       </div>

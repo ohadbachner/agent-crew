@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Project } from "./types";
 
 /**
  * In the Tauri app this calls Rust. In a plain browser with `?mock` in the URL,
@@ -15,15 +16,18 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
       const data = await (await fetch("/mock-crew.json")).json();
       // Shift timestamps so "x ago" labels look current.
       const newest = Math.max(...data.flatMap((p: any) => p.agents.map((a: any) => a.updatedAt)));
-      const shift = Date.now() - newest;
+      const now = Date.now();
+      const shift = now - newest;
+      const since = now - Number(args?.hours ?? 24) * 3_600_000;
       const fix = (a: any) => {
         a.updatedAt += shift;
         a.startedAt += shift;
         a.events.forEach((e: any) => (e.ts += shift));
-        a.children.forEach(fix);
+        a.children = a.children.filter(fix);
+        return a.updatedAt >= since || a.children.length > 0;
       };
-      data.forEach((p: any) => p.agents.forEach(fix));
-      return data as T;
+      for (const project of data) project.agents = project.agents.filter(fix);
+      return data.filter((p: Project) => p.agents.length > 0) as T;
     }
     case "get_sources":
       return [{ id: "claude", name: "Claude Code", found: true, running: true }, { id: "codex", name: "Codex · ChatGPT", found: true, running: true }, { id: "cursor", name: "Cursor", found: true, running: false }] as T;
@@ -37,5 +41,31 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
       return null as T;
     default:
       return undefined as T;
+  }
+}
+
+// Wait for each scan before scheduling the next. A time-window change invalidates
+// both successful and failed responses from the previous poll.
+export function pollCrew(refresh: (current: () => boolean) => Promise<void>) {
+  let current = true;
+  let timer: number;
+  const poll = async () => {
+    await refresh(() => current);
+    if (current) timer = window.setTimeout(poll, 2000);
+  };
+  void poll();
+  return () => {
+    current = false;
+    clearTimeout(timer);
+  };
+}
+
+export async function readCrew(hours: string, current: () => boolean) {
+  try {
+    const projects = await call<Project[]>("get_crew", { hours: Number(hours) });
+    return current() ? projects : null;
+  } catch (error) {
+    if (current()) throw error;
+    return null;
   }
 }

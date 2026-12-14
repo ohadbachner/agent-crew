@@ -12,6 +12,7 @@ export interface Agent {
   kind: string;
   title: string;
   status: Status;
+  statusReason?: string;
   model?: string | null;
   cwd?: string | null;
   project: string;
