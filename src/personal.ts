@@ -43,6 +43,7 @@ export type Preferences = {
   branches: boolean;
   breaks: number;
   quick: boolean;
+  autoUpdate: boolean;
   aliases: Record<string, string>;
 };
 
@@ -61,6 +62,7 @@ export function preferences(raw = readLocal(PREFS)): Preferences {
     branches: p.branches === true,
     breaks: intervals.includes(p.breaks) ? p.breaks : 60,
     quick: p.quick !== false,
+    autoUpdate: p.autoUpdate === true,
     aliases,
   };
 }

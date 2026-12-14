@@ -5,10 +5,12 @@ import App from "./App";
 import Mini from "./Mini";
 import { usePreferences } from "./personal";
 import { Edge } from "./Reviews";
+import { startUpdates } from "./Updater";
 
 const isEdge = new URLSearchParams(location.search).has("edge");
 const isMini = new URLSearchParams(location.search).has("mini");
 if (isMini) document.documentElement.classList.add("is-mini");
+if (!isMini && !isEdge) startUpdates();
 
 function Root() {
   const { theme } = usePreferences();

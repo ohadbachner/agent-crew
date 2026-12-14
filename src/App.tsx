@@ -22,7 +22,7 @@ import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
 import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, isOpenAgent, selectedHours, selectedFilter, type Filter } from "./status";
 import { Reviews } from "./Reviews";
-import { UpdateButton } from "./Updater";
+import { UpdateButton, WhatsNew } from "./Updater";
 import { redact } from "./privacy";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
 
@@ -154,7 +154,7 @@ export default function App() {
           </div>
           <Sources sources={sources} agents={flatten(all)} />
           <div className="tools">
-            <UpdateButton />
+            <UpdateButton onOpen={() => { setSelected(null); setPage("updates"); }} />
             <SegmentedControl<Filter>
               size="sm"
               aria-label="Show"
@@ -239,7 +239,8 @@ export default function App() {
         {error && <div className="banner">{error}</div>}
 
         {page ? <main className="crew personal-page" key={page}>
-          {page === "settings" ? <Settings onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
+          {page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
+            page === "updates" ? <WhatsNew onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
         </main> : <main className="crew" data-view={view}>
           {!projects && <LoadingGrid />}
           {projects && view !== "overlaps" && visible.length === 0 && (
