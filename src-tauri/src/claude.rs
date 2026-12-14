@@ -2,21 +2,22 @@
 //! plus subagents in <session>/subagents/agent-*.jsonl (+ .meta.json).
 
 use crate::model::{clip, parse_ts, project_of, summarize_input, Agent, ParseState};
+use crate::procs::LiveSession;
 use crate::status::Request;
 use crate::tail;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub fn scan(
     store: &mut HashMap<PathBuf, ParseState>,
     since_ms: i64,
     now: i64,
-    running: &HashSet<String>,
+    running: &HashMap<String, LiveSession>,
 ) -> Vec<Agent> {
     let Some(home) = dirs::home_dir() else { return vec![] };
     let root = home.join(".claude/projects");
-    let Ok(projects) = std::fs::read_dir(&root) else { return vec![] };
+    let projects = std::fs::read_dir(&root).into_iter().flatten();
 
     let mut out = Vec::new();
     for p in projects.flatten() {
@@ -39,7 +40,6 @@ pub fn scan(
             agent.id = id.clone();
             agent.source = "claude".into();
             agent.kind = "session".into();
-            agent.running = running.contains(&id);
 
             if agent.title.is_empty() {
                 agent.title = read_custom_title(&session_dir)
@@ -48,13 +48,54 @@ pub fn scan(
             }
             st.activity.report(&mut agent, now, mtime, false);
             attach_children(&mut agent, children, mtime < since_ms);
+            let live = running.get(&id);
+            if mtime >= since_ms || live.and_then(|s| s.working_since).is_some_and(|t| t >= since_ms) {
+                apply_live_status(&mut agent, live, now);
+            }
             if let Some(cwd) = &agent.cwd {
                 agent.project = project_of(cwd);
             }
             out.push(agent);
         }
     }
+    // A new turn can start before its first log write. Do not pull a
+    // previous turn's files or issue references into the selected window.
+    for (id, live) in running {
+        let Some(ts) = live.working_since.filter(|ts| (since_ms..=now).contains(ts)) else { continue };
+        if out.iter().any(|a| a.id == *id) {
+            continue;
+        }
+        let mut agent = Agent {
+            id: id.clone(),
+            source: "claude".into(),
+            kind: "session".into(),
+            title: "Claude Code".into(),
+            started_at: ts,
+            ..Agent::default()
+        };
+        apply_live_status(&mut agent, Some(live), now);
+        out.push(agent);
+    }
     out
+}
+
+fn apply_live_status(agent: &mut Agent, live: Option<&LiveSession>, now: i64) {
+    agent.running = live.is_some();
+    let Some(ts) = live.and_then(|s| s.working_since) else { return };
+    // A busy process can be silent during a long tool run. Never override an
+    // outstanding question or a later completion, cancellation or error.
+    if ts <= 0 || ts > now || agent.status == "waiting" {
+        return;
+    }
+    if ts > agent.updated_at || agent.status == "idle" {
+        agent.status = "active".into();
+        agent.status_reason = "Claude Code reports active work";
+        agent.error = None;
+        if ts > agent.updated_at {
+            agent.last_activity = None;
+            agent.updated_at = ts;
+        }
+    }
 }
 
 // An older lead can still have a live child. Retain its identity and cwd
@@ -226,6 +267,7 @@ fn apply(st: &mut ParseState, v: &Value) {
                 }
             }
         }
+        "api-request" => st.activity.progress(ts),
         "assistant" => {
             let msg = &v["message"];
             let is_err = v.get("isApiErrorMessage").and_then(|x| x.as_bool()).unwrap_or(false);
@@ -314,6 +356,36 @@ mod tests {
         apply(&mut st, &json!({"type":"assistant","message":{"stop_reason":"end_turn"}}));
         apply(&mut st, &json!({"type":"custom-title","customTitle":"Fresh title"}));
         assert_eq!(report(&st, false).status, "done");
+    }
+
+    #[test]
+    fn live_work_resumes_before_a_response_and_survives_a_quiet_tool_run() {
+        let busy = LiveSession { working_since: Some(100) };
+        let mut a = Agent { updated_at: 90, status: "done".into(), ..Agent::default() };
+        apply_live_status(&mut a, Some(&busy), 110);
+        assert_eq!((a.status.as_str(), a.updated_at, a.running), ("active", 100, true));
+        a.status = "idle".into();
+        a.updated_at = 200;
+        apply_live_status(&mut a, Some(&busy), 200_000);
+        assert_eq!(a.status, "active");
+        let mut st = ParseState::default();
+        apply(&mut st, &json!({"type":"assistant","message":{"stop_reason":"end_turn"}}));
+        apply(&mut st, &json!({"type":"api-request"}));
+        assert_eq!(report(&st, false).status, "active");
+    }
+
+    #[test]
+    fn presence_alone_and_stale_busy_signals_preserve_terminal_or_pending_status() {
+        for status in ["done", "waiting", "failed"] {
+            let mut a = Agent { updated_at: 200, status: status.into(), ..Agent::default() };
+            for ts in [None, Some(100), Some(200), Some(400)] {
+                apply_live_status(&mut a, Some(&LiveSession { working_since: ts }), 300);
+                assert_eq!(a.status, status);
+                assert!(a.running);
+            }
+            apply_live_status(&mut a, None, 300);
+            assert!(!a.running);
+        }
     }
 
     #[test]

@@ -34,7 +34,13 @@ export function trayCounts(groups: ReturnType<typeof groupByStatus>) {
   return { working: groups.active.length, waiting: groups.waiting.length, failed: groups.failed.length };
 }
 
-export function isOpenSession(a: Agent) {
+// An open Claude Code session can have a completed turn. Keep it on the
+// Board without bringing old file conflicts back into the live alerts.
+export function isOpenAgent(a: Agent) {
+  return a.status !== "done" || (a.source === "claude" && a.running);
+}
+
+export function hasUnfinishedWork(a: Agent) {
   return a.status !== "done" || flatten(a.children).some(isBusy);
 }
 
@@ -43,7 +49,7 @@ export function isOpenSession(a: Agent) {
 export function filterAgents(agents: Agent[], filter: Filter): Agent[] {
   if (filter === "all") return agents;
   if (filter === "open") {
-    return agents.filter(isOpenSession);
+    return agents.filter((a) => isOpenAgent(a) || flatten(a.children).some(isBusy));
   }
   const status = filter === "needs" ? "waiting" : filter === "working" ? "active" : "failed";
   return agents.flatMap((a) => {

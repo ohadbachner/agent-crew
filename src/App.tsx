@@ -16,7 +16,7 @@ import { call, isLive, isMock, pollCrew, readCrew } from "./api";
 import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
-import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, selectedHours, type Filter } from "./status";
+import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, isOpenAgent, selectedHours, type Filter } from "./status";
 import { UpdateButton } from "./Updater";
 import { redact } from "./privacy";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
@@ -270,7 +270,7 @@ function Sources({ sources, agents }: { sources: Source[]; agents: Agent[] }) {
   return (
     <div className="sources" aria-label="Connected AI tools">
       {shown.map((s) => {
-        const n = agents.filter((a) => a.source === s.id && a.status !== "done").length;
+        const n = agents.filter((a) => a.source === s.id && isOpenAgent(a)).length;
         const live = agents.some((a) => a.source === s.id && a.status === "active");
         return (
           <Tooltip key={s.id} content={`${s.name}: ${s.running ? "running" : "not running"} · ${n} open`}>
