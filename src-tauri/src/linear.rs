@@ -162,6 +162,8 @@ pub async fn connect() -> Result<(), String> {
     let tokens = to_tokens(&tok, client_id, None)?;
     save(&tokens)?;
     CACHE.lock().unwrap().clear();
+    *MINE.lock().unwrap() = None;
+    *SESSION.lock().unwrap() = None;
     Ok(())
 }
 
@@ -324,7 +326,7 @@ async fn call_tool(name: &str, args: Value) -> Result<Value, String> {
         }
         let result = &v["result"];
         if result["isError"].as_bool().unwrap_or(false) {
-            return Ok(Value::Null);
+            return tool_error(name, result);
         }
         if !result["structuredContent"].is_null() {
             return Ok(result["structuredContent"].clone());
@@ -336,6 +338,16 @@ async fn call_tool(name: &str, args: Value) -> Result<Value, String> {
         return Ok(serde_json::from_str(text).unwrap_or(Value::String(text.to_string())));
     }
     Err("Linear unavailable".into())
+}
+
+// A failed request is not a cacheable negative match. Do not send raw
+// server messages to the webview, as they can include account data.
+fn tool_error(name: &str, result: &Value) -> Result<Value, String> {
+    let message = result["content"][0]["text"].as_str().unwrap_or("").to_lowercase();
+    if name == "get_issue" && (message.contains("not found") || message.contains("could not find") || message.contains("does not exist")) {
+        return Ok(Value::Null);
+    }
+    Err("Linear lookup failed".into())
 }
 
 fn to_issue(v: &Value) -> Option<Issue> {
@@ -404,6 +416,15 @@ pub async fn lookup(id: Option<String>, branch: Option<String>) -> Result<Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_missing_issue_from_failed_lookup() {
+        let missing = json!({"content":[{"text":"Issue not found"}]});
+        let failed = json!({"content":[{"text":"Rate limit reached"}]});
+        assert_eq!(tool_error("get_issue", &missing), Ok(Value::Null));
+        assert!(tool_error("list_issues", &missing).is_err());
+        assert_eq!(tool_error("get_issue", &failed).unwrap_err(), "Linear lookup failed");
+    }
 
     #[test]
     fn protects_issue_text_and_preserves_normal_links() {

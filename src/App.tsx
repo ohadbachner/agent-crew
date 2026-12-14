@@ -330,7 +330,8 @@ function Row({ k, v }: { k: string; v: ReactNode }) {
 }
 
 function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: () => void }) {
-  const issue = useIssue(a, linear)?.issue;
+  const match = useIssue(a, linear);
+  const issue = match?.issue;
   const issueText = issue && `${issue.identifier} · ${issue.title}${issue.state ? ` (${issue.state})` : ""}`;
   const t = a.tokens;
   const events = [...a.events].reverse();
@@ -362,7 +363,12 @@ function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: (
                 <a onClick={() => openLink(issue.url)}>{issueText}</a>
               ) : !linear ? (
                 <span className="muted">Not connected</span>
-              ) : issueText
+              ) : match?.error ? (
+                <span>
+                  {match.error === "not-connected" ? "Sign in to Linear again." : "Linear lookup failed."}{" "}
+                  <button type="button" onClick={clearIssueCache}>Retry</button>
+                </span>
+              ) : issueText ?? (match ? "No matching issue" : "Checking Linear…")
             }
           />
           <Row k="Started" v={a.startedAt ? new Date(a.startedAt).toLocaleString() : null} />
