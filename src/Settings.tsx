@@ -4,8 +4,9 @@ import { IconButton } from "./affect/icon-button";
 import { aliasKey, changePreferences, displayName, intervals, preferences, saveName, usePreferences, writeLocal, type Preferences } from "./personal";
 import { BREAK_KEY, QUICK_KEY } from "./Pace";
 import { ReviewSetup } from "./Reviews";
+import { UpdateControls } from "./Updater";
 
-export type Page = "settings" | "report" | null;
+export type Page = "settings" | "report" | "updates" | null;
 
 export function PageButtons({ page, onPage }: { page: Page; onPage: (page: Page) => void }) {
   return <div className="page-buttons">
@@ -45,7 +46,7 @@ export function Rename({ agent }: { agent: Parameters<typeof displayName>[0] }) 
     </form>;
 }
 
-export function Settings({ onClose }: { onClose: () => void }) {
+export function Settings({ onClose, onUpdates }: { onClose: () => void; onUpdates: () => void }) {
   const p = usePreferences();
   const [setup, setSetup] = useState(false);
   const [error, setError] = useState(false);
@@ -84,6 +85,13 @@ export function Settings({ onClose }: { onClose: () => void }) {
         <input type="checkbox" role="switch" checked={p.quick} onChange={e => update({ quick: e.target.checked })}/></label>
       <div className="pref-action"><span>Claude Code and Codex</span><button className="personal-link" aria-expanded={setup} onClick={() => setSetup(!setup)}>Set up approvals</button></div>
       {setup && <ReviewSetup onClose={() => setSetup(false)} />}
+    </div>
+    <h3>Updates</h3>
+    <div className="pref-group">
+      <UpdateControls />
+      <label><span>Install updates automatically<small>Check at launch and every six hours. Signed updates take effect when you restart.</small></span>
+        <input type="checkbox" role="switch" checked={p.autoUpdate} onChange={e => update({ autoUpdate: e.target.checked })} /></label>
+      <div className="pref-action"><button className="personal-link" onClick={onUpdates}>What’s new</button></div>
     </div>
     <div className="pref-foot">
       <button className="personal-link" onClick={() => update({ ...preferences(null), aliases: p.aliases })}>Restore defaults</button>

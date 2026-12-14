@@ -1,4 +1,5 @@
-import { displayName, usePreferences } from "./personal";
+import { displayName, usePreferences, writeLocal } from "./personal";
+import { DRAFTS } from "./Updater";
 import { Rename } from "./Settings";
 import { redact } from "./privacy";
 import { recordInput } from "./Pace";
@@ -48,6 +49,7 @@ export function MessageComposer({ agent, drafts, onClose, setBusy }: {
     if (value && notice && !posting.current) void check();
     if (value) drafts.set(key, value);
     else drafts.delete(key);
+    writeLocal(DRAFTS, drafts.size > 0 || posting.current);
     setText(value);
     setNotice("");
     if (route) setError("");

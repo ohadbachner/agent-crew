@@ -1,4 +1,5 @@
 import { ApprovalNotice, recordDecision, useBreak } from "./Pace";
+import { useUpdateStatus } from "./Updater";
 import type { Agent } from "./types";
 import { useEffect, useRef, useState } from "react";
 import { call, isMock } from "./api";
@@ -38,9 +39,12 @@ function useLive<T>(cmd: string, empty: T) {
 export function Edge() {
   const { due } = useBreak();
   const count = useLive("review_count", 0);
-  const label = count ? `Open Agent Crew, ${count} request${count === 1 ? "" : "s"}` : due ? "Open Agent Crew panel for a break reminder" : "Open Agent Crew panel";
+  const update = useUpdateStatus();
+  const base = count ? `Open Agent Crew, ${count} request${count === 1 ? "" : "s"}` : due ? "Open Agent Crew panel for a break reminder" : "Open Agent Crew panel";
+  const label = !update.version ? base : base + (update.phase === "installed" ? ", restart to update" : ", update available");
   return (
     <button className="edge" aria-label={label} title={label + " (⌥⌘J)"} onClick={() => void call("toggle_mini")}>
+      {update.version && <i aria-hidden="true" className="edge-update" />}
       <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         {[0,1,2,3,4,5,6,7,8].map(i => <rect key={i} x={2 + i % 3 * 7} y={2 + Math.floor(i / 3) * 7}
           width="5" height="5" rx="1.5" opacity={0.35 + i * 0.08} />)}

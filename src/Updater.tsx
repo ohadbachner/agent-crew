@@ -1,56 +1,107 @@
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { check } from "@tauri-apps/plugin-updater";
 import { useEffect, useState } from "react";
+import { version } from "../package.json";
 import { Button } from "./affect/button";
-import { Tooltip } from "./affect/tooltip";
-import { isMock } from "./api";
-import { redact } from "./privacy";
+import { call, isLive, isMock } from "./api";
+import { parse, preferences, readLocal, useLocal, writeLocal } from "./personal";
+import { updateService, type Action, type Status } from "./updateService";
 
 const EVERY = 6 * 60 * 60_000;
+const STATUS = "agentCrew.update";
+const READ = "agentCrew.releaseRead";
+const COMMAND = "crew-update-request";
+export const DRAFTS = "agentCrew.unsent";
 
-/** Checks GitHub Releases for a newer signed version; one click installs it and restarts. */
-export function UpdateButton() {
-  const [update, setUpdate] = useState<Update | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+export function startUpdates() {
+  if (isMock || !isLive) return;
+  const run = updateService({
+    check: () => check({ timeout: 20_000 }),
+    auto: () => preferences().autoUpdate,
+    publish: status => writeLocal(STATUS, status),
+    restart: relaunch,
+    restartBlock: async () => {
+      if (await call<number>("review_count")) return "Finish your pending reviews before restarting.";
+      if (readLocal(DRAFTS) === "true") return "Send or clear your side panel drafts before restarting.";
+      return null;
+    },
+  });
+  void listen<Action>(COMMAND, e => void run(e.payload));
+  void run("check");
+  window.setInterval(() => void run("check"), EVERY);
+}
 
-  useEffect(() => {
-    if (isMock) return;
-    const run = () =>
-      check()
-        .then((u) => setUpdate(u))
-        .catch(() => {});
-    run();
-    const t = setInterval(run, EVERY);
-    return () => clearInterval(t);
-  }, []);
+export function useUpdateStatus(): Status {
+  const status = parse(useLocal(STATUS));
+  return status?.phase ? status : { phase: "idle" };
+}
 
-  if (!update) return null;
+export function UpdateButton({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+  const status = useUpdateStatus();
+  const read = useLocal(READ);
+  if (!status.version && (isMock || read === JSON.stringify(version))) return null;
+  const label = status.phase === "installed" ? "Restart to update" : status.version ?
+    (compact ? "Update available" : "Update to " + status.version) : "What’s new";
+  return <button className="update-link" onClick={onOpen}>{label}</button>;
+}
 
-  const install = async () => {
-    try {
-      let total = 0;
-      let got = 0;
-      setBusy("Downloading…");
-      await update.downloadAndInstall((e) => {
-        if (e.event === "Started") total = e.data.contentLength ?? 0;
-        if (e.event === "Progress") {
-          got += e.data.chunkLength;
-          if (total) setBusy(`Downloading ${Math.round((got / total) * 100)}%`);
-        }
-        if (e.event === "Finished") setBusy("Restarting…");
-      });
-      await relaunch();
-    } catch (e) {
-      setBusy(null);
-      alert(redact(`Update failed: ${e}`));
-    }
+function message(s: Status) {
+  switch (s.phase) {
+    case "checking": return "Checking for updates…";
+    case "current": return "You’re up to date.";
+    case "available": return "Version " + s.version + " is available.";
+    case "downloading": return s.percent == null ? "Downloading…" : "Downloading " + s.percent + "%";
+    case "installing": return "Installing update…";
+    case "installed": return "Version " + s.version + " is installed. Restart when you’re ready.";
+    default: return isMock ? "Open the Mac app to check for updates." : "";
+  }
+}
+
+export function UpdateControls() {
+  const status = useUpdateStatus();
+  const [error, setError] = useState(false);
+  const ready = status.phase === "installed";
+  const busy = ["checking", "downloading", "installing"].includes(status.phase);
+  const request = async (action: Action) => {
+    setError(false);
+    try { await emitTo("main", COMMAND, action); }
+    catch { setError(true); }
   };
+  return <div className="update-controls">
+    <div>
+      <strong>Agent Crew {version}</strong>
+      <small role="status">{status.error ? (ready ? message(status) : null) : message(status)}</small>
+      {status.checked && !busy && !ready && !status.error && <small>Checked {new Date(status.checked).toLocaleString()}</small>}
+      {(error || status.error) && <small role="alert">{error ? "Couldn’t reach the updater. Please reopen Agent Crew." : status.error}</small>}
+    </div>
+    <div className="update-actions">
+      {ready ? <Button size="sm" onClick={() => void request("restart")}>Restart now</Button> :
+        <>
+          {status.phase === "available" && <Button size="sm" onClick={() => void request("install")}>Install {status.version}</Button>}
+          <Button size="sm" variant="secondary" disabled={busy || isMock} onClick={() => void request("check")}>Check for updates</Button>
+        </>}
+    </div>
+  </div>;
+}
 
-  return (
-    <Tooltip content={update.body ? redact(update.body).slice(0, 200) : `Version ${update.version} is out`}>
-      <Button size="sm" variant="primary" loading={!!busy} onClick={install}>
-        {busy ?? `Update to ${update.version}`}
-      </Button>
-    </Tooltip>
-  );
+export function WhatsNew({ onClose }: { onClose: () => void }) {
+  const status = useUpdateStatus();
+  useEffect(() => { writeLocal(READ, version); }, []);
+  return <section className="personal" aria-label="What’s new">
+    <header><h2>What’s new</h2><Button size="sm" variant="secondary" onClick={onClose}>Done</Button></header>
+    <div className="pref-group release-top"><UpdateControls /></div>
+    {status.version && status.notes && <>
+      <h3>Version {status.version}</h3>
+      <div className="pref-group release-text">{status.notes}</div>
+    </>}
+    <h3>Version {version}</h3>
+    <div className="pref-group release-list">
+      <article><strong>Work from the edge of your screen</strong><p>Open the right tab or press ⌥⌘J to see your missions and a compact board. Click the message icon to contact a Claude Code or Codex session.</p></article>
+      <article><strong>Review commands here</strong><p>Connect your tools in Settings to approve a command once or reject it with feedback. You control which hooks are enabled.</p></article>
+      <article><strong>Make it yours</strong><p>Rename sessions, change the appearance and choose reminders for breaks or quick approvals.</p></article>
+      <article><strong>Catch up on your work</strong><p>Daily report shows today’s and yesterday’s recorded updates by project. Session status, Linear matching and shared file alerts are more accurate.</p></article>
+      <article><strong>Stay up to date</strong><p>A blue dot on the edge tab means an update is available. Turn on automatic installation in Settings and restart when you’re ready.</p></article>
+    </div>
+  </section>;
 }

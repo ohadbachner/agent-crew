@@ -81,7 +81,11 @@ The app is not notarized by Apple yet. The first time, right-click **Agent Crew*
 
 ### Updates
 
-Agent Crew checks this repo's Releases when it starts and every 6 hours. When there is a newer version, an **Update** button appears in the top bar. It installs the signed update and restarts.
+Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on the right edge and an update button in the dashboard and side panel announce new versions. Open **Settings → Updates** to check manually or see **What’s new**.
+
+Choose **Install** and then **Restart now** when you’re ready. Finish any pending reviews and send or clear message drafts first. **Install updates automatically** is off by default. Turn it on to install signed updates in the background. The new version takes effect the next time you open the app. Agent Crew never restarts automatically.
+
+Upgrading from v0.1.0? Use the Update button at the top of the main window. That version restarts immediately after installing.
 
 ## Privacy
 
@@ -119,11 +123,12 @@ With both command-line tools installed, `npm run test:providers` tests their hoo
 ## Releasing (maintainers)
 
 ```bash
-# bump the version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml, then:
+# Set the version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml.
+# Update both lockfiles and the What’s new copy. Run the tests before tagging.
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The **Release** workflow builds both Mac targets, signs the update, and publishes the release with `latest.json`. Installed apps pick it up. The workflow needs these repo secrets:
+The **Release** workflow builds both Mac targets and signs each updater archive. It creates a draft so the existing feed stays available during packaging. Verify both DMGs, the signatures and both Mac entries in `latest.json`, test an upgrade, then publish the draft as the latest release. The workflow needs these repo secrets:
 - `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, the updater signing key (`npx tauri signer generate`);
 - `AFFECTUI_TOKEN`, an affectUI Pro access key.
 

@@ -34,7 +34,7 @@ const a = { source: "claude", title: "Could you please check the checkout page?"
   project: "my-store", cwd: "/shop/my-store", children: [] };
 
 test("preferences survive reloads and safely default malformed fields", () => {
-  const defaults = { theme: "system", names: "task", branches: false, breaks: 60, quick: true, aliases: {} };
+  const defaults = { theme: "system", names: "task", branches: false, breaks: 60, quick: true, autoUpdate: false, aliases: {} };
   assert.deepEqual(names.preferences(), defaults);
   assert.deepEqual(names.preferences("{bad"), defaults);
   assert.deepEqual(names.preferences('{"theme":1,"names":"bad","aliases":{"x":"y"},"breaks":-1}'), defaults);

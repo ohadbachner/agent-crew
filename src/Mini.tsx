@@ -1,7 +1,8 @@
 import { PageButtons, Settings, type Page } from "./Settings";
 import { DailyReport } from "./DailyReport";
+import { DRAFTS, UpdateButton, WhatsNew } from "./Updater";
 import { BreakNotice, usePromptActivity } from "./Pace";
-import { projectName, usePreferences, withNames } from "./personal";
+import { projectName, usePreferences, withNames, writeLocal } from "./personal";
 import { emit } from "@tauri-apps/api/event";
 import { MessageComposer, SessionFinder, supportsMessages, type Recipient } from "./Messages";
 import { Reviews, ReviewSetup } from "./Reviews";
@@ -42,6 +43,7 @@ export default function Mini() {
   };
   const [sending, setSending] = useState(false);
   const drafts = useRef(new Map<string, string>());
+  useEffect(() => { writeLocal(DRAFTS, sending || drafts.current.size > 0); }, [sending]);
   const [setup, setSetup] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
@@ -160,12 +162,14 @@ export default function Mini() {
       <Reviews agents={agents} />
       {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
-        {page === "settings" ? <Settings onClose={() => show(null)} /> :
+        {page === "settings" ? <Settings onClose={() => show(null)} onUpdates={() => show("updates")} /> :
+          page === "updates" ? <WhatsNew onClose={() => show(null)} /> :
           page === "report" ? <DailyReport onClose={() => show(null)} /> : <>
         <div className="mini-pages">
           <span>{snapshot ? (mode === "board" ? FILTER_NAMES[filter] + " · " : "") + "Last " + snapshot.hours + " hours" : "Agent Crew"}</span>
           <PageButtons page={page} onPage={show} />
         </div>
+        <UpdateButton compact onOpen={() => show("updates")} />
         {setup && <ReviewSetup onClose={() => setSetup(false)} />}
         {snapshot && mode !== "board" && !!(working || waiting || failed) && (
           <div className="mini__window">

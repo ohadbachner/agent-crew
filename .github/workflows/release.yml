@@ -1,5 +1,4 @@
-# Push a tag like v0.2.0 → builds the Mac app (Apple silicon + Intel), publishes a
-# GitHub Release with a signed latest.json, and every installed Agent Crew offers the update.
+# Build both Mac targets as a draft. Verify the feed and both archives before publishing.
 name: Release
 
 on:
@@ -12,6 +11,7 @@ permissions:
 
 jobs:
   build:
+    if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
@@ -36,12 +36,17 @@ jobs:
           workspaces: src-tauri
 
       - run: npm ci
+      - name: Check release version
+        run: |
+          test "${GITHUB_REF_NAME}" = "v$(node -p 'require("./package.json").version')"
+          test "${GITHUB_REF_NAME}" = "v$(node -p 'require("./src-tauri/tauri.conf.json").version')"
 
       # The affectUI Pro components are paid and not in the repo
       - run: npm run setup -- --require-pro
         env:
           AFFECTUI_TOKEN: ${{ secrets.AFFECTUI_TOKEN }}
 
+      - run: npm test
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -53,6 +58,6 @@ jobs:
           releaseBody: |
             Download the `.dmg` for your Mac (aarch64 = Apple silicon, x64 = Intel).
             Already installed? Agent Crew shows **Update** in its top bar.
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }}
