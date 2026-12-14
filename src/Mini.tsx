@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentCrew, type CrewAgent, type CrewHandoff } from "./affect/agent-crew";
+import { watchConnection } from "./linearConnection";
 import { Badge } from "./affect/badge";
 import { SegmentedControl } from "./affect/segmented-control";
 import { IconButton } from "./affect/icon-button";
@@ -33,7 +34,7 @@ export default function Mini() {
   const [linear, setLinear] = useState(false);
   useEffect(() => localStorage.setItem("agentCrew.mini", mode), [mode]);
   useEffect(() => {
-    void call<boolean>("linear_connected").then((v) => setLinear(!!v)).catch(() => {});
+    return watchConnection(setLinear);
   }, []);
   const [, tick] = useState(0);
 

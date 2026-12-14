@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { AgentBoard, type BoardAgent, type BoardOutput, type BoardProject, type BoardUpdate } from "./affect/agent-board";
 import { AgentCrew, type CrewAgent, type CrewHandoff, type CrewProject } from "./affect/agent-crew";
+import { boardUpdates } from "./issueMatch";
 import { AgentFleet, type FleetAgent, type FleetAgentStatus } from "./affect/agent-fleet";
 import { AgentLanes, type LaneAgent, type LaneTask } from "./affect/agent-lanes";
 import { AgentOverlapMap, type OverlapConflict, type OverlapHarness, type OverlapPerson } from "./affect/agent-overlap-map";
@@ -98,20 +99,7 @@ export function BoardView({ agents, issues, onSelect }: ViewProps) {
       { id: "issues", name: "Linear issues", icon: linearLogo(16) },
       { id: "code", name: "Code changes", icon: gitLogo(16) },
     ];
-    const updates: BoardUpdate[] = repos
-      .flatMap(([area, list]) =>
-        list.map((a) => {
-          const issue = issues.get(a.id);
-          const base = { id: `${a.id}:${area}:${a.updatedAt}`, agent: a.source, project: area, text: short(a.title, 80), at: a.updatedAt };
-          if (a.prNumber) return { ...base, output: "prs", ref: `#${a.prNumber}` };
-          if (issue) return { ...base, output: "issues", ref: issue.identifier };
-          if (a.files.length) return { ...base, output: "code", ref: `${a.files.length} file${a.files.length > 1 ? "s" : ""}` };
-          return base;
-        }),
-      )
-      .sort((x, y) => x.at - y.at)
-      .slice(-60)
-      .map(({ at: _at, ...u }) => u);
+    const updates: BoardUpdate[] = boardUpdates(repos, issues);
     return { boardAgents, projects, outputs, updates, repos };
   }, [agents, issues]);
 

@@ -81,6 +81,16 @@ fn apply(st: &mut ParseState, v: &Value) {
             st.agent.started_at = ts;
         }
     }
+    // Some rollouts only persist user_message, without an item_completed
+    // record. Keep the most recent prompt available for Linear matching.
+    if v["type"] == "event_msg" && v["payload"]["type"] == "user_message" {
+        if let Some(text) = v["payload"]["message"].as_str() {
+            if ts.is_none_or(|t| t >= st.agent.updated_at) {
+                st.agent.last_prompt = Some(clip(text, 400));
+                st.note_text(text);
+            }
+        }
+    }
     let ts = ts.unwrap_or(0);
     let ty = v["type"].as_str().unwrap_or("");
     let p = &v["payload"];
