@@ -57,8 +57,12 @@ impl Request {
             "PermissionRequest" => {
                 let input = v["tool_input"].as_object()?;
                 let command = input.get("command")?.as_str()?;
+                // Auto mode can still explicitly ask for a particular command.
+                // Never synthesize prompts for actions the provider handles itself.
+                let supported_mode = v["permission_mode"] == "default"
+                    || (provider == "claude" && v["permission_mode"] == "auto");
                 if v["tool_name"] != "Bash"
-                    || v["permission_mode"] != "default"
+                    || !supported_mode
                     || !v["network_approval_context"].is_null()
                     || !v["additional_permissions"].is_null()
                     || input

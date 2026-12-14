@@ -43,6 +43,21 @@ fn unsupported_or_masked_operations_stay_in_the_provider() {
 }
 
 #[test]
+fn claude_auto_mode_only_surfaces_explicit_requests() {
+    let mut e = event();
+    e["permission_mode"] = json!("auto");
+    assert!(Request::parse("claude", &e).is_some());
+    assert!(Request::parse("codex", &e).is_none());
+    e["hook_event_name"] = json!("PreToolUse");
+    assert!(Request::parse("claude", &e).is_none());
+    for mode in ["plan", "bypassPermissions", "dontAsk", "unknown"] {
+        e["permission_mode"] = json!(mode);
+        e["hook_event_name"] = json!("PermissionRequest");
+        assert!(Request::parse("claude", &e).is_none());
+    }
+}
+
+#[test]
 fn competing_windows_cannot_replay_or_cross_sessions() {
     let inbox = Inbox::default();
     let (r, mut first) = insert(&inbox);

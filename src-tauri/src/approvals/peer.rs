@@ -110,6 +110,40 @@ pub fn same_app(socket: &UnixStream) -> bool {
     app_pid(socket).is_some()
 }
 
+// Desktop apps ship versioned copies outside the CLI installation roots.
+// Verify the actual parent process with the vendor's designated requirement.
+// A filename, bundle path or a team signature alone is never enough here.
+#[cfg(target_os = "macos")]
+fn signed_provider(pid: i32, path: &Path) -> Option<&'static str> {
+    use security_framework::os::macos::code_signing::{
+        Flags, GuestAttributes, SecCode, SecRequirement,
+    };
+    let (provider, identifier, team) = match path.file_name()?.to_str()? {
+        "claude" => ("claude", "com.anthropic.claude-code", "Q6L2SF6YDW"),
+        "codex" => ("codex", "codex", "2DC432GLL2"),
+        _ => return None,
+    };
+    let requirement: SecRequirement = format!(
+        r#"identifier "{identifier}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "{team}""#
+    ).parse().ok()?;
+    let mut guest = GuestAttributes::new();
+    guest.set_pid(pid);
+    let code = SecCode::copy_guest_with_attribues(None, &guest, Flags::NONE).ok()?;
+    code.check_validity(Flags::NONE, &requirement).ok()?;
+    Some(provider)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_matching_filename_cannot_authorize_a_different_process() {
+    for name in ["codex", "claude"] {
+        assert_eq!(
+            signed_provider(std::process::id() as i32, Path::new(name)),
+            None
+        );
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn provider(socket: &UnixStream) -> Option<&'static str> {
     let pid = app_pid(socket)?;
@@ -135,13 +169,16 @@ pub fn provider(socket: &UnixStream) -> Option<&'static str> {
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
     ];
-    ["claude", "codex"].into_iter().find(|name| {
-        roots.iter().any(|dir| {
-            dir.join(name)
-                .canonicalize()
-                .is_ok_and(|target| target == path)
+    ["claude", "codex"]
+        .into_iter()
+        .find(|name| {
+            roots.iter().any(|dir| {
+                dir.join(name)
+                    .canonicalize()
+                    .is_ok_and(|target| target == path)
+            })
         })
-    })
+        .or_else(|| signed_provider(parent, &path))
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -35,14 +35,16 @@ The dashboard, side panel and menu bar count each session and subagent once in t
 
 Open the side panel and click the speech bubble with a check mark. **Set up approvals and replies** generates a configuration for your installed copy of Agent Crew. Log-only sessions stay read-only.
 
-1. Run a single installed copy. Use a native Claude Code or Codex executable under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Symlinks to the native binary work. Development servers and wrappers that change the hook's parent process are unsupported.
+1. Run a single installed copy. Agent Crew recognizes native Claude Code and Codex executables under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, including symlinks. It also recognizes the vendor-signed binaries bundled with desktop apps. The provider must launch the hook directly. Development servers and wrappers that change its parent process are unsupported.
 2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Keep existing settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.
 3. For a live **Review command** request, check the session, folder and entire command. **Approve once** grants that command once. **Reject** can include feedback. **Use original tool** hands control back to the CLI. A sent response means the helper wrote it to the provider's pipe. Check the session for execution results.
 4. For direct messages, optionally check **Include end-of-turn replies** before copying. This adds a `Stop` hook that can pause each turn for up to 45 seconds. **Send reply** continues that session with your text. **Finish** ends the wait early. Idle or disconnected sessions have no reply channel.
 
 Remove the Agent Crew hook entries and restart your CLI to disconnect. The menu bar's **Show / hide edge button** hides the tab.
 
-The app checks the local user, the helper executable and its immediate CLI parent over a private Mac socket. It trusts your local installation paths. Requests stay in memory and are tied to one connection. The command hook handles default-mode, single-line Bash requests with printable ASCII and no recognized credentials or extra permission fields. For unsupported requests, expiry, an unavailable app or cancellation, the CLI retains its usual behavior. Multiple hooks or tool policies can affect the final outcome.
+The app checks the local user, helper executable and immediate parent over a private Mac socket. Outside the trusted CLI installation paths, it checks the running parent's Apple Developer ID signature, provider team and executable identifier. Requests stay in memory and are tied to one connection.
+
+The command hook handles explicit, single-line Bash permission requests with printable ASCII and no recognized credentials or extra permission fields. Both tools support default mode. Claude Code can also ask in Auto mode. Actions the provider handles automatically produce no approval prompt. For unsupported requests, expiry, an unavailable app or cancellation, the CLI retains its usual behavior. Multiple hooks or tool policies can affect the final outcome.
 
 ## Same code
 
