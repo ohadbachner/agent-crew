@@ -17,7 +17,8 @@ import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
 import { UpdateButton } from "./Updater";
-import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, redact, shortModel } from "./views";
+import { redact } from "./privacy";
+import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
 
 const REFRESH_MS = 2000;
 
@@ -75,7 +76,7 @@ export default function App() {
       setProjects(await call<Project[]>("get_crew", { hours: Number(hours) }));
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(redact(String(e)));
     }
   }, [hours]);
 
@@ -115,7 +116,7 @@ export default function App() {
       clearIssueCache();
       setLinear(true);
     } catch (e) {
-      setLinearError(String(e));
+      setLinearError(redact(String(e)));
     } finally {
       setConnecting(false);
     }
@@ -329,7 +330,8 @@ function Row({ k, v }: { k: string; v: ReactNode }) {
 }
 
 function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: () => void }) {
-  const issue = useIssue(a, linear);
+  const issue = useIssue(a, linear)?.issue;
+  const issueText = issue && `${issue.identifier} · ${issue.title}${issue.state ? ` (${issue.state})` : ""}`;
   const t = a.tokens;
   const events = [...a.events].reverse();
   return (
@@ -356,14 +358,11 @@ function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: (
           <Row
             k="Linear"
             v={
-              issue?.issue ? (
-                <a onClick={() => openLink(issue.issue!.url)}>
-                  {issue.issue.identifier} · {issue.issue.title}
-                  {issue.issue.state && ` (${issue.issue.state})`}
-                </a>
+              issue?.url ? (
+                <a onClick={() => openLink(issue.url)}>{issueText}</a>
               ) : !linear ? (
                 <span className="muted">Not connected</span>
-              ) : null
+              ) : issueText
             }
           />
           <Row k="Started" v={a.startedAt ? new Date(a.startedAt).toLocaleString() : null} />

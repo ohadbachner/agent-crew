@@ -1,3 +1,4 @@
+use crate::privacy::{mask, mask_key, redact};
 use serde::Serialize;
 
 pub const MAX_EVENTS: usize = 20;
@@ -84,7 +85,7 @@ const NOT_ISSUES: &[&str] = &[
 /// Issue ids in a piece of text, e.g. "OHA-132".
 pub fn issue_ids_in(text: &str) -> Vec<String> {
     ISSUE_RE
-        .captures_iter(text)
+        .captures_iter(&redact(text))
         .filter(|c| !NOT_ISSUES.contains(&&c[1]) && c[1].chars().any(|ch| ch.is_ascii_alphabetic()))
         .map(|c| format!("{}-{}", &c[1], &c[2]))
         .collect()
@@ -146,7 +147,8 @@ impl ParseState {
 }
 
 pub fn clip(s: &str, n: usize) -> String {
-    let t = s.trim().replace('\n', " ");
+    // Clipping first can leave just the beginning of a key, too short to recognize.
+    let t = redact(s).trim().replace('\n', " ");
     if t.chars().count() <= n {
         t
     } else {
@@ -268,5 +270,80 @@ pub fn finish(a: &mut Agent) {
             c.cwd = a.cwd.clone();
         }
         finish(c);
+    }
+
+    // The UI and --dump both finish a copy of the parsed agent. Resolve paths
+    // and inherited child directories first, while the original names are intact.
+    mask_key(&mut a.id);
+    mask_key(&mut a.project);
+    for key in [&mut a.repo, &mut a.branch].into_iter().flatten().chain(&mut a.files) {
+        mask_key(key);
+    }
+    mask(&mut a.title);
+    mask(&mut a.kind);
+    for text in [
+        &mut a.model, &mut a.cwd, &mut a.repo_name, &mut a.last_prompt,
+        &mut a.last_activity, &mut a.error,
+    ].into_iter().flatten() {
+        mask(text);
+    }
+    for event in &mut a.events {
+        mask(&mut event.name);
+        mask(&mut event.summary);
+    }
+    // Never open a link rewritten by masking.
+    if a.pr_url.as_ref().is_some_and(|url| redact(url) != *url) {
+        a.pr_url = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn masks_before_clipping_even_when_only_part_of_a_key_would_fit() {
+        let input = format!("{}sk-{}", "a ".repeat(67), "synthetic".repeat(40));
+        let summary = summarize_input(&json!({ "command": input }));
+        assert!(!summary.contains("sk-"));
+        assert!(summary.ends_with("••••"));
+        assert_eq!(clip("  normal\nwords  ", 6), "normal…");
+    }
+
+    #[test]
+    fn protects_nested_display_fields_without_breaking_navigation_or_matching() {
+        let secret = "ghp_SYNTHETIC_EXAMPLE";
+        let mut a = Agent {
+            id: "session-1".into(),
+            title: format!("Fix OHA-161 {secret}"),
+            issue_ids: vec!["OHA-161".into()],
+            branch: Some("feature/oha-161".into()),
+            pr_url: Some("https://github.com/example/demo/pull/1".into()),
+            files: vec!["src/main.ts".into()],
+            children: vec![Agent {
+                id: "child-1".into(),
+                title: secret.into(),
+                kind: secret.into(),
+                model: Some(secret.into()),
+                last_prompt: Some(secret.into()),
+                last_activity: Some(secret.into()),
+                error: Some(secret.into()),
+                pr_url: Some(format!("https://example.org/?token={secret}")),
+                events: vec![ToolEvent { name: secret.into(), summary: secret.into(), ts: 1 }],
+                ..Agent::default()
+            }],
+            ..Agent::default()
+        };
+        finish(&mut a);
+        let dump = serde_json::to_string_pretty(&crate::group(vec![a.clone()])).unwrap();
+        assert!(!dump.contains(secret));
+        assert_eq!(a.title, "Fix OHA-161 ••••");
+        assert_eq!(a.children[0].id, "child-1");
+        assert!(a.children[0].pr_url.is_none());
+        assert_eq!(a.issue_ids, ["OHA-161"]);
+        assert_eq!(a.branch.as_deref(), Some("feature/oha-161"));
+        assert_eq!(a.files, ["src/main.ts"]);
+        assert_eq!(a.pr_url.as_deref(), Some("https://github.com/example/demo/pull/1"));
     }
 }

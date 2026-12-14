@@ -1,0 +1,9 @@
+[
+  "(\\b(?:bearer|authorization[\"']?\\s*[:=]\\s*[\"']?basic)\\s+)[a-z0-9._~+/=-]{8,}",
+  "\\b(?:aui|sk|pk|rk|lin_api|lin_oauth|gh[pousr]|github_pat|xox[abprs]|shpat|shpca|shpss|AIza)[_-][a-z0-9_-]{8,}",
+  "\\bAIza[a-z0-9_-]{30,}",
+  "\\b(?:AKIA|ASIA)[a-z0-9]{16}\\b",
+  "\\beyJ[a-z0-9_-]{8,}\\.[a-z0-9_-]+\\.[a-z0-9_-]+",
+  "\\b[a-f0-9]{40,}\\b",
+  "(\\b(?:[a-z0-9]+[_-]){0,6}(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret)[\"']?\\s*[:=]\\s*)(?:\"(?:\\\\.|[^\"\\\\\\r\\n])+\"|'[^'\\r\\n]+'|[^\\s&\"'<>;,•]+)"
+]
