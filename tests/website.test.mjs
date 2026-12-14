@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+import test from "node:test";
+
+const read = path => readFileSync(path, "utf8");
+const html = read("website/index.html");
+const readme = read("README.md");
+const { version } = JSON.parse(read("installer/package.json"));
+const matches = (content, regex) => Array.from(content.matchAll(regex), m => m[1]);
+
+test("website offers both Mac downloads and the verified README commands", () => {
+  const release = "https://github.com/ohadbachner/agent-crew/releases/";
+  const links = matches(html, /href="([^"]+)"/g);
+  assert.ok(links.includes(release + "tag/v" + version));
+  for (const arch of ["aarch64", "x64"]) {
+    const url = release + "download/v" + version + "/Agent.Crew_" + version + "_" + arch + ".dmg";
+    assert.ok(links.includes(url) && readme.includes(url), url);
+  }
+
+  const labels = matches(html, /data-method="([^"]+)"/g);
+  const commands = matches(html, /<code>([^<]+)<\/code>/g);
+  const prefixes = { Homebrew: "brew tap ", npm: "npx --yes ", pnpm: "pnpm dlx ", Yarn: "yarn dlx ", Bun: "bunx " };
+  assert.deepEqual(labels, Object.keys(prefixes));
+  assert.equal(commands.length, labels.length);
+  commands.forEach((command, index) => {
+    assert.ok(command.startsWith(prefixes[labels[index]]));
+    assert.ok(readme.includes("\n" + command + "\n"), labels[index]);
+  });
+});
+
+test("website links, icons and dialog controls have unique targets", () => {
+  const ids = matches(html, /\bid="([^"]+)"/g);
+  const targets = new Set(ids);
+  assert.equal(ids.length, targets.size);
+  for (const id of matches(html, /(?:href="#|aria-labelledby="|aria-controls=")([^"]+)"/g)) {
+    assert.ok(targets.has(id), id);
+  }
+});
+
+test("all website resources, including every screenshot, ship in the static folder", () => {
+  const files = [
+    ...matches(html, /(?:src|href)="(\.\/[^"]+)"/g),
+    ...matches(read("website/site.css"), /url\("([^"]+)"\)/g),
+    ...matches(html, /data-view="([^"]+)"/g).map(view => "./assets/" + view + ".webp"),
+  ];
+  for (const file of files) {
+    assert.ok(file.startsWith("./") && !file.includes(".."), file);
+    assert.ok(statSync("website/" + file).size > 0, file);
+  }
+  assert.doesNotMatch(html, /(?:src|href)="\//);
+});

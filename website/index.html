@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Crew — Mission control for coding agents on Mac</title>
+  <meta name="description" content="Track Claude Code, Codex, and Cursor in one Mac dashboard. Catch overlapping edits, review commands, and message agents from the side panel. Free and open source.">
+  <meta name="theme-color" content="#030610">
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="preload" href="./assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./site.css">
+  <script defer src="./site.js"></script>
+</head>
+<body id="home">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.1 12.7c0-2.7 2.2-4.1 2.3-4.2-1.3-1.9-3.3-2.2-4-2.2-1.7-.2-3.3 1-4.2 1-.9 0-2.2-1-3.7-1C5.6 6.4 3.8 7.5 2.8 9.2c-2 3.5-.5 8.7 1.4 11.4 1 1.3 2 2.7 3.5 2.7 1.4-.1 1.9-.9 3.7-.9 1.7 0 2.2.9 3.7.9s2.5-1.4 3.4-2.7a12 12 0 0 0 1.6-3.4c-.1-.1-3-1.2-3-4.5ZM14.3 4.6C15.1 3.6 15.7 2.2 15.6.8c-1.2.1-2.7.9-3.6 2-.7.8-1.4 2.3-1.3 3.6 1.4.1 2.8-.7 3.6-1.8Z" transform="translate(.6 -.2)"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .9a11.4 11.4 0 0 0-3.6 22.2c.58.1.8-.25.8-.55v-2.1c-3.19.69-3.86-1.34-3.86-1.34-.52-1.3-1.27-1.65-1.27-1.65-1.04-.72.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.33.96.1-.74.4-1.24.73-1.53-2.54-.29-5.21-1.27-5.21-5.65 0-1.25.44-2.27 1.18-3.07-.12-.29-.51-1.45.11-3.03 0 0 .96-.31 3.14 1.17a10.9 10.9 0 0 1 5.72 0c2.18-1.48 3.14-1.17 3.14-1.17.62 1.58.23 2.74.11 3.03a4.42 4.42 0 0 1 1.18 3.07c0 4.39-2.68 5.35-5.23 5.64.41.35.78 1.05.78 2.12v3.07c0 .3.21.66.79.55A11.4 11.4 0 0 0 12 .9Z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9 0h7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 7h18M3 17h18"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="#home"><img src="./assets/mark.svg" width="38" height="38" alt="">Agent Crew</a>
+    <button class="toggle" aria-expanded="false" aria-controls="links" aria-label="Toggle navigation"><svg aria-hidden="true" class="icon menu"><use href="#i-menu"/></svg><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
+    <nav aria-label="Main" id="links">
+      <a href="#tour">Product tour</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md">Docs <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+    </nav>
+    <a class="github-link" href="https://github.com/ohadbachner/agent-crew"><svg aria-hidden="true" class="icon github"><use href="#i-github"/></svg>GitHub <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <img class="art" src="./assets/orbit.webp" alt="" width="1859" height="846" fetchpriority="high">
+      <div class="wrap intro">
+        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><span>v0.2.0</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
+        <h1 id="title">Mission control<br>for coding agents<span>.</span></h1>
+        <p>Track Claude Code, Codex, and Cursor on your Mac. Spot conflicting edits, review commands, and message agents from one side panel.</p>
+        <div class="actions">
+          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+          <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
+        </div>
+        <div class="compatibility">Free and open source <span>·</span> Apple silicon &amp; Intel</div>
+      </div>
+    </section>
+
+    <section id="tour" class="wrap tour" aria-label="Product tour">
+      <div class="window">
+        <button class="screen" aria-label="Enlarge the Board screenshot" aria-haspopup="dialog">
+          <img src="./assets/board.webp" width="2240" height="1160" alt="Agent Crew Board with four sample projects, a request from Codex and linked Linear issues">
+          <span class="lights" aria-hidden="true"></span>
+          <span class="expand-control"><svg aria-hidden="true" class="icon expand"><use href="#i-expand"/></svg></span>
+        </button>
+      </div>
+      <div class="chooser" role="group" aria-label="Preview an app view">
+        <button aria-pressed="true" data-view="board" data-caption="See which projects your agents are changing and follow the work to pull requests and Linear issues.">Board</button>
+        <button aria-pressed="false" data-view="crew" data-caption="Follow one lead agent and see the tasks it handed off to each subagent.">Crew</button>
+        <button aria-pressed="false" data-view="fleet" data-caption="Compare session activity, elapsed time, and reported costs side by side.">Fleet</button>
+        <button aria-pressed="false" data-view="lanes" data-caption="Trace tool calls and handoffs over the last two hours.">Timeline</button>
+        <button aria-pressed="false" data-view="overlaps" data-caption="Catch two sessions editing the same file or branch, even across Git worktrees.">Same code</button>
+      </div>
+      <p id="caption" aria-live="polite">See which projects your agents are changing and follow the work to pull requests and Linear issues.</p>
+    </section>
+
+    <section class="wrap panel-section" aria-labelledby="panel-title">
+      <div>
+        <h2 id="panel-title">Stay in your editor<span>.</span></h2>
+        <p>Press <span aria-label="Option Command J" role="img"><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>J</kbd></span> to open Agent Crew at the edge of your screen. The panel stays on top while you work.</p>
+        <ul>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>See which sessions are waiting for you.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Send a follow-up to Claude Code or Codex.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Approve a command once or reject it with feedback after you connect the optional hooks.</li>
+        </ul>
+        <a class="more" href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#message-a-session-from-the-side-panel">Read the side panel guide <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
+      </div>
+      <div class="panel-image">
+        <img src="./assets/panel.webp" alt="Side panel asking whether to allow a sample command from Codex, with options to approve once, reject or use the original tool" width="788" height="1408" loading="lazy">
+      </div>
+    </section>
+
+    <section id="install" class="wrap install" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Get Agent Crew<span>.</span></h2>
+        <p>Download the Mac app or install it in Terminal. Both include every dashboard view.</p>
+        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+      </div>
+      <div class="cli">
+        <div class="methods" role="group" aria-label="Choose a package manager">
+          <button aria-pressed="true" data-method="Homebrew">Homebrew</button>
+          <button aria-pressed="false" data-method="npm">npm</button>
+          <button aria-pressed="false" data-method="pnpm">pnpm</button>
+          <button aria-pressed="false" data-method="Yarn">Yarn</button>
+          <button aria-pressed="false" data-method="Bun">Bun</button>
+        </div>
+        <div class="shell">
+          <pre><code>brew tap ohadbachner/agent-crew https://github.com/ohadbachner/agent-crew
+brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
+          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz</code></pre>
+          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz</code></pre>
+          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz agent-crew-install</code></pre>
+          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz</code></pre>
+          <button id="copy" aria-label="Copy install command"><svg aria-hidden="true" class="icon copy"><use href="#i-copy"/></svg><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg></button>
+        </div>
+        <p class="hint" aria-live="polite">Run both lines in Terminal with Homebrew installed.</p>
+      </div>
+      <p class="notice">Agent Crew is ad hoc signed and hasn’t been notarized by Apple. macOS may block the first launch. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a></p>
+    </section>
+
+    <section class="wrap faq" id="faq" aria-labelledby="questions">
+      <h2 id="questions">Common<br> questions<span>.</span></h2>
+      <div>
+        <details>
+          <summary>Which tools can I use with Agent Crew?</summary>
+          <p>Agent Crew reads local sessions from Claude Code, Codex, and Cursor. It can also show models loaded in Ollama and LM Studio. Messaging and command reviews work with supported Claude Code and Codex sessions.</p>
+        </details>
+        <details>
+          <summary>Do I need an account or an API key?</summary>
+          <p>The Mac download includes all dashboard views. You can monitor local sessions without an Agent Crew account or an affectUI key. Sign in to Linear only if you want to match issues. Your coding tools still use their own accounts and quotas.</p>
+        </details>
+        <details>
+          <summary>What stays on my Mac?</summary>
+          <p>Agent Crew reads session logs and builds reports locally. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. Your coding tool receives messages and decisions and may share them with its provider. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Read the privacy notes</a>.</p>
+        </details>
+        <details>
+          <summary>Can I approve commands from the side panel?</summary>
+          <p>Yes. Open Settings → Set up approvals and follow the instructions for your CLI. You can approve once, reject with feedback, or hand a verified live request back to the original tool. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#optional-approvals-on-macos">Set up the optional hooks</a>.</p>
+        </details>
+        <details>
+          <summary>How do I get updates?</summary>
+          <p>Agent Crew checks GitHub Releases at launch and every six hours. Open Settings → Updates to check manually or turn on automatic installation. A blue dot on the edge tab signals a new version.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#home"><img src="./assets/mark.svg" width="38" height="38" alt="">Agent Crew</a>
+    <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Privacy</a>
+    <a href="https://github.com/ohadbachner/agent-crew/releases">Releases</a>
+    <a href="https://github.com/ohadbachner/agent-crew/issues">Report an issue</a>
+    <a href="https://github.com/ohadbachner/agent-crew"><svg aria-hidden="true" class="icon github"><use href="#i-github"/></svg> GitHub</a>
+  </footer>
+
+  <dialog id="download" aria-labelledby="download-title">
+    <button class="dismiss" aria-label="Close download options"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
+    <h2 id="download-title">Download for Mac</h2>
+    <p>Choose the chip shown in Apple menu → About This Mac.</p>
+    <a class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <p>Open the disk image and drag Agent Crew to Applications. This release is ad hoc signed and hasn’t been notarized by Apple. <a href="https://support.apple.com/en-us/102445">First launch help</a></p>
+    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0">v0.2.0 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+  </dialog>
+  <dialog id="viewer" aria-label="Dashboard screenshot">
+    <button class="dismiss" aria-label="Close screenshot"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
+    <div class="viewport" tabindex="0" role="region" aria-label="Full-size preview"></div>
+  </dialog>
+</body>
+</html>
