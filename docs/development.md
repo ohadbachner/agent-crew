@@ -38,6 +38,8 @@ For a masked diagnostic snapshot, run `src-tauri/target/debug/agent-crew --dump 
 
 ## Product website
 
+The [live website](https://ohadbachner.github.io/agent-crew/) runs on GitHub Pages. When changes to `website/` or the [publishing workflow](../.github/workflows/website.yml) reach `main`, the workflow checks the site and publishes just that directory. To retry, run **Publish website** on `main`. To roll back a broken update, revert the website change on `main` and confirm the next deployment succeeds.
+
 The [website](../website/) is a standalone static site. Preview it from the repository root with `python3 -m http.server 4173 --bind 127.0.0.1 --directory website` and open [localhost](http://127.0.0.1:4173/). Only the contents of `website/` are needed for hosting. There is no build step or API key.
 
 Use fictional sessions for all screenshots. The tour uses 1120 × 580 views at 2× resolution. Keep the font licenses beside the self-hosted Space Grotesk and DM Sans files. When the installer changes, update the links and commands in [website/index.html](../website/index.html) and the README together. Run `npm test` and check the Mac downloads, copy buttons and gallery on desktop and mobile.
