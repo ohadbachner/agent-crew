@@ -196,11 +196,27 @@ fn editing_linear_code_is_not_a_linear_tool_call() {
     assert!(raw_has_linear(&json!({"input": "await tools.mcp__codex_apps__linear_get_issue({id:'ENG-1'})"})));
     assert!(raw_has_linear(&json!({"arguments": "tools.mcp__linear__get_issue({id:'ENG-1'})"})));
     assert!(!raw_has_linear(&json!({"input": "rg ENG-1 tests/linear.test.mjs"})));
+    assert!(!raw_has_linear(&json!({"input": r#"run("tools.mcp__linear__get_issue({id:'ENG-1'})")"#})));
+    assert!(!raw_has_linear(&json!({"input": "run(`await tools.mcp__codex_apps__linear_get_issue({id:'ENG-1'})`)" })));
+    assert!(!raw_has_linear(&json!({"input": "// await tools.mcp__linear__get_issue({id:'ENG-1'})"})));
+    assert!(raw_has_linear(&json!({"input": "const id = 'ENG-1'; await tools.mcp__linear__get_issue({id})"})));
 }
 
-/// Recognize wrapped Linear tools without promoting ordinary commands that mention "linear".
+/// Codex can call tools through JavaScript. Skip quoted examples, shell scripts
+/// and comments before looking for a call, so they don't override real issue IDs.
 fn raw_has_linear(p: &Value) -> bool {
-    p["input"].as_str().or(p["arguments"].as_str()).is_some_and(|s| {
-        s.contains("__linear_") || s.contains("tools.linear_") || s.contains("tools.linear.")
-    })
+    static TOKENS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r#"(?xs)
+            "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | `(?:\\.|[^`\\])*`
+            | //[^\n]* | /\*.*?\*/
+            | (?P<call>\btools\.(?:mcp__(?:codex_apps__)?)?linear[._]\w+\s*\()
+        "#).unwrap()
+    });
+    let Some(raw) = p["input"].as_str().or(p["arguments"].as_str()) else { return false };
+    if !raw.contains("linear") {
+        return false;
+    }
+    let args = serde_json::from_str::<Value>(raw).ok();
+    let code = args.as_ref().and_then(|v| v["code"].as_str()).unwrap_or(raw);
+    TOKENS.captures_iter(code).any(|token| token.name("call").is_some())
 }
