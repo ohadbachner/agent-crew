@@ -1,0 +1,15 @@
+{
+  "name": "agent-crew-mac",
+  "version": "0.2.0",
+  "description": "Install the Agent Crew desktop app for macOS",
+  "private": true,
+  "bin": {
+    "agent-crew-install": "install.cjs"
+  },
+  "files": ["install.cjs"],
+  "os": ["darwin"],
+  "cpu": ["arm64", "x64"],
+  "engines": { "node": ">=20" },
+  "repository": "github:ohadbachner/agent-crew",
+  "license": "MIT"
+}
