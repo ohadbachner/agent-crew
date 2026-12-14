@@ -3,6 +3,7 @@
 //! issue lookups through its `get_issue` / `list_issues` tools.
 //! Tokens live in a private file in Application Support and refresh themselves.
 
+use crate::privacy::{mask_key, redact};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use once_cell::sync::Lazy;
 use rand::{distr::Alphanumeric, Rng};
@@ -345,13 +346,18 @@ fn to_issue(v: &Value) -> Option<Issue> {
         .or(v["status"]["name"].as_str())
         .or(v["state"]["name"].as_str())
         .unwrap_or("");
-    let assignee = v["assignee"].as_str().or(v["assignee"]["name"].as_str()).map(String::from);
+    let assignee = v["assignee"].as_str().or(v["assignee"]["name"].as_str()).map(|s| redact(s).into_owned());
+    let mut branch = v["gitBranchName"].as_str().or(v["branchName"].as_str()).map(String::from);
+    if let Some(name) = &mut branch {
+        mask_key(name);
+    }
+    let url = v["url"].as_str().unwrap_or("");
     Some(Issue {
-        identifier: ident.to_string(),
-        title: v["title"].as_str().unwrap_or("").to_string(),
-        url: v["url"].as_str().unwrap_or("").to_string(),
-        state: state.to_string(),
-        branch: v["gitBranchName"].as_str().or(v["branchName"].as_str()).map(String::from),
+        identifier: redact(ident).into_owned(),
+        title: redact(v["title"].as_str().unwrap_or("")).into_owned(),
+        url: if redact(url) == url { url.to_string() } else { String::new() },
+        state: redact(state).into_owned(),
+        branch,
         assignee,
     })
 }
@@ -393,4 +399,29 @@ pub async fn lookup(id: Option<String>, branch: Option<String>) -> Result<Option
     }
     CACHE.lock().unwrap().insert(key, (Instant::now(), found.clone()));
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protects_issue_text_and_preserves_normal_links() {
+        let mut data = json!({
+            "identifier": "OHA-161",
+            "title": "Test sk-synthetic-only",
+            "state": {"name": "Review"},
+            "assignee": {"name": "Bearer synthetic-only"},
+            "gitBranchName": "codex/oha-161-privacy",
+            "url": "https://linear.app/example/issue/OHA-161"
+        });
+        let issue = to_issue(&data).unwrap();
+        assert_eq!(issue.title, "Test ••••");
+        assert_eq!(issue.state, "Review");
+        assert_eq!(issue.branch.as_deref(), Some("codex/oha-161-privacy"));
+        assert_eq!(issue.url, data["url"]);
+        assert!(!serde_json::to_string(&issue).unwrap().contains("synthetic"));
+        data["url"] = json!("https://example.org/?token=synthetic-only");
+        assert!(to_issue(&data).unwrap().url.is_empty());
+    }
 }

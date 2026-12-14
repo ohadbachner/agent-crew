@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "./affect/button";
 import { Tooltip } from "./affect/tooltip";
 import { isMock } from "./api";
+import { redact } from "./privacy";
 
 const EVERY = 6 * 60 * 60_000;
 
@@ -41,12 +42,12 @@ export function UpdateButton() {
       await relaunch();
     } catch (e) {
       setBusy(null);
-      alert(`Update failed: ${e}`);
+      alert(redact(`Update failed: ${e}`));
     }
   };
 
   return (
-    <Tooltip content={update.body ? update.body.slice(0, 200) : `Version ${update.version} is out`}>
+    <Tooltip content={update.body ? redact(update.body).slice(0, 200) : `Version ${update.version} is out`}>
       <Button size="sm" variant="primary" loading={!!busy} onClick={install}>
         {busy ?? `Update to ${update.version}`}
       </Button>

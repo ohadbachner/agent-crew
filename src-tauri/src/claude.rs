@@ -44,7 +44,7 @@ pub fn scan(
             if agent.title.is_empty() {
                 agent.title = read_custom_title(&session_dir)
                     .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
-                    .unwrap_or_else(|| id[..8.min(id.len())].to_string());
+                    .unwrap_or_else(|| crate::privacy::redact(&id).chars().take(8).collect());
             }
             agent.status = status(&agent, st.turn_ended, mtime, now);
             agent.children = subagents(store, &session_dir, since_ms, now);

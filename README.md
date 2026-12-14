@@ -33,12 +33,15 @@ Agent Crew checks this repo's Releases when it starts and every 6 hours. When th
 
 ## Privacy
 
-Everything is read **locally, read-only**:
-- `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex), Cursor's local database;
-- `ps`, to see which agents are running;
-- `127.0.0.1:11434` and `:1234`, for Ollama and LM Studio.
+Agent Crew reads these sources locally without changing your sessions.
 
-Nothing is sent anywhere, except Linear lookups after you connect Linear. You sign in to Linear in your browser, and the login is kept in `~/Library/Application Support/com.sizo.agentcrew/` (file mode 600). Keys and tokens are masked before any text is shown.
+- `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex) and Cursor's local database
+- `ps` to see which agents are running
+- `127.0.0.1:11434` and `:1234` for Ollama and LM Studio
+
+Agent Crew checks GitHub Releases for updates. If you connect Linear, the app looks up issue IDs and can match a branch against your assigned issues. You sign in through your browser. The app stores the login in `~/Library/Application Support/com.sizo.agentcrew/` (file mode 600).
+
+Before displaying session data or printing a `--dump` snapshot, Agent Crew masks recognized credentials, including common API key prefixes, bearer tokens and password assignments. The [masking rules](src/redaction.json) also apply to Linear issue text and development snapshots. Links containing recognized credentials are disabled. Masking can miss unfamiliar formats and can hide ordinary text such as long Git hashes. **Review snapshots before sharing them.** They can still contain prompts, file paths, project names and other private information.
 
 ## Build from source
 
@@ -54,6 +57,10 @@ npm run tauri build    # build the .app
 Five views (Crew, Board, Fleet, Timeline, Same code) use [affectUI Pro](https://www.affectui.com/pricing) components in the official releases. Those are paid and not in this repo. Without a key, `npm run setup` puts free MIT versions from `src/fallback/` in their place. They show the same data, only simpler. With a key, `AFFECTUI_TOKEN=aui_… npm run setup` downloads the Pro ones. `npm run setup -- --fallback` switches back to the free ones.
 
 Debug what the app sees: `src-tauri/target/debug/agent-crew --dump 24`.
+
+To preview the UI with synthetic data, put a snapshot in `dev/mock-crew.json` and open `http://localhost:1420/?mock` or `http://localhost:1420/?mock&mini` with `npm run dev` running. Only the development server serves the masked snapshot. Production builds exclude the `dev/` directory.
+
+Run `npm test` for the snapshot and build checks and `cargo test --manifest-path src-tauri/Cargo.toml` for the native checks.
 
 ## Releasing (maintainers)
 

@@ -5,16 +5,10 @@ import { AgentFleet, type FleetAgent, type FleetAgentStatus } from "./affect/age
 import { AgentLanes, type LaneAgent, type LaneTask } from "./affect/agent-lanes";
 import { AgentOverlapMap, type OverlapConflict, type OverlapHarness, type OverlapPerson } from "./affect/agent-overlap-map";
 import { HARNESS, gitLogo, githubLogo, harnessLogo, linearLogo, toolLogo, type Harness } from "./logos";
+import { redact } from "./privacy";
 import type { Agent, Issue } from "./types";
 
 // --- shared helpers ---------------------------------------------------------
-
-export function redact(s: string) {
-  return s
-    .replace(/\b(aui|sk|pk|rk|lin_api|lin_oauth|ghp|gho|ghs|xox[abp]|shpat|shpca|shpss|AIza)[_-][A-Za-z0-9_\-]{8,}/g, "$1_••••")
-    .replace(/(Bearer\s+)[A-Za-z0-9._\-]{12,}/gi, "$1••••")
-    .replace(/\b[A-Fa-f0-9]{40,}\b/g, "••••");
-}
 
 export function plain(s?: string | null) {
   if (!s) return s;

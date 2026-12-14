@@ -4,6 +4,7 @@ mod cursor;
 mod local;
 mod linear;
 mod model;
+mod privacy;
 mod procs;
 mod tail;
 mod windows;
@@ -38,7 +39,7 @@ async fn get_crew(state: tauri::State<'_, Shared>, hours: Option<u32>) -> Result
         group(agents)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| privacy::redact(&e.to_string()).into_owned())
 }
 
 fn rank(status: &str) -> u8 {
@@ -74,7 +75,7 @@ fn group(agents: Vec<Agent>) -> Vec<Project> {
 
 #[tauri::command]
 async fn linear_issue(id: Option<String>, branch: Option<String>) -> Result<Option<linear::Issue>, String> {
-    linear::lookup(id, branch).await
+    linear::lookup(id, branch).await.map_err(|e| privacy::redact(&e).into_owned())
 }
 
 #[tauri::command]
@@ -109,7 +110,7 @@ fn linear_connected() -> bool {
 
 #[tauri::command]
 async fn linear_connect() -> Result<(), String> {
-    linear::connect().await
+    linear::connect().await.map_err(|e| privacy::redact(&e).into_owned())
 }
 
 #[tauri::command]
@@ -141,7 +142,7 @@ pub fn linear_test() {
             match linear::connect().await {
                 Ok(()) => println!("2. signed in, login saved"),
                 Err(e) => {
-                    println!("2. sign-in FAILED: {e}");
+                    println!("2. sign-in FAILED: {}", privacy::redact(&e));
                     return;
                 }
             }
@@ -149,11 +150,11 @@ pub fn linear_test() {
         match linear::lookup(Some("OHA-83".into()), None).await {
             Ok(Some(i)) => println!("3. lookup OK: {} · {} ({})", i.identifier, i.title, i.state),
             Ok(None) => println!("3. lookup returned nothing for OHA-83"),
-            Err(e) => println!("3. lookup FAILED: {e}"),
+            Err(e) => println!("3. lookup FAILED: {}", privacy::redact(&e)),
         }
         match linear::lookup(None, Some("feat/sizo-mcp-internal".into())).await {
             Ok(v) => println!("4. branch match: {:?}", v.map(|i| i.identifier)),
-            Err(e) => println!("4. branch lookup FAILED: {e}"),
+            Err(e) => println!("4. branch lookup FAILED: {}", privacy::redact(&e)),
         }
     });
 }
