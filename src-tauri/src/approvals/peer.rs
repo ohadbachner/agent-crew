@@ -81,7 +81,7 @@ fn executable(pid: i32) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn app_pid(socket: &UnixStream) -> Option<i32> {
+fn peer_pid(socket: &UnixStream) -> Option<i32> {
     let mut pid: i32 = 0;
     let mut len = size_of_val(&pid) as libc::socklen_t;
     let (mut uid, mut gid) = (0, 0);
@@ -101,6 +101,12 @@ fn app_pid(socket: &UnixStream) -> Option<i32> {
             return None;
         }
     }
+    (pid > 1).then_some(pid)
+}
+
+#[cfg(target_os = "macos")]
+fn app_pid(socket: &UnixStream) -> Option<i32> {
+    let pid = peer_pid(socket)?;
     let here = std::env::current_exe().ok()?.canonicalize().ok()?;
     (pid > 1 && executable(pid)? == here).then_some(pid)
 }
@@ -188,4 +194,15 @@ pub fn same_app(_: &UnixStream) -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn provider(_: &UnixStream) -> Option<&'static str> {
     None
+}
+
+pub(crate) fn claude_inbox(socket: &UnixStream, pid: u32) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let pid = pid as i32;
+        peer_pid(socket) == Some(pid)
+            && executable(pid).and_then(|path| signed_provider(pid, &path)) == Some("claude")
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
 }

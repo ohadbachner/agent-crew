@@ -69,9 +69,6 @@ fn competing_windows_cannot_replay_or_cross_sessions() {
     assert!(inbox
         .take(&r.id, &r.session, "codex", Decision::Allow, "")
         .is_err());
-    assert!(inbox
-        .take(&r.id, &r.session, "claude", Decision::Reply, "hi")
-        .is_err());
     let (item, value) = inbox
         .take(&r.id, &r.session, "claude", Decision::Allow, "")
         .unwrap();
@@ -114,27 +111,15 @@ fn expiry_disconnect_and_restart_invalidate_all_decisions() {
 }
 
 #[test]
-fn a_reply_cannot_grant_permission_or_loop() {
-    let mut v = json!({"hook_event_name":"Stop","session_id":"id","cwd":"/tmp",
-        "stop_hook_active":false,"last_assistant_message":"API_KEY=synthetic-only"});
-    let reply = Request::parse("codex", &v).unwrap();
-    assert!(reply.command.is_none());
-    assert!(!reply.preview.unwrap().contains("synthetic"));
-    v["stop_hook_active"] = json!(true);
+fn legacy_stop_hooks_do_not_hold_turns_or_grant_permission() {
+    let v =
+        json!({"hook_event_name":"Stop","session_id":"id","cwd":"/tmp","stop_hook_active":false});
     assert!(Request::parse("codex", &v).is_none());
-    assert_eq!(
-        response(false, Decision::Reply, "Please add tests"),
-        Some(json!({"decision":"block","reason":"Please add tests"}))
-    );
-    assert!(response(false, Decision::Allow, "").is_none());
-    assert!(response(false, Decision::Reply, "  ").is_none());
-    assert!(response(true, Decision::Allow, "do something else").is_none());
-    assert!(response(false, Decision::Reply, "token=secret").is_none());
-    assert_eq!(
-        response(true, Decision::Deny, "try again").unwrap()["hookSpecificOutput"]["decision"],
-        json!({"behavior":"deny","message":"try again"})
-    );
-    assert_eq!(response(true, Decision::Original, ""), Some(json!({})));
+    assert!(Request::parse("claude", &v).is_none());
+    assert!(serde_json::from_str::<Decision>(r#""reply""#).is_err());
+    assert!(response(Decision::Allow, "other").is_none());
+    assert!(response(Decision::Deny, "token=secret").is_none());
+    assert_eq!(response(Decision::Original, ""), Some(json!({})));
 }
 
 #[test]
@@ -196,4 +181,12 @@ fn missing_ack_cannot_be_mistaken_for_delivery_or_retried() {
     assert!(inbox
         .take(&r.id, &r.session, &r.provider, Decision::Allow, "")
         .is_err());
+}
+
+#[test]
+fn old_stop_hooks_cannot_hold_a_turn_open() {
+    let hook = json!({"hook_event_name":"Stop","session_id":"example","cwd":"/tmp","stop_hook_active":false});
+    for provider in ["codex", "claude"] {
+        assert!(Request::parse(provider, &hook).is_none());
+    }
 }

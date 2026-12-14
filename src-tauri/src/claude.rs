@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn live_work_resumes_before_a_response_and_survives_a_quiet_tool_run() {
-        let busy = LiveSession { working_since: Some(100) };
+        let busy = LiveSession { pid: None, working_since: Some(100) };
         let mut a = Agent { updated_at: 90, status: "done".into(), ..Agent::default() };
         apply_live_status(&mut a, Some(&busy), 110);
         assert_eq!((a.status.as_str(), a.updated_at, a.running), ("active", 100, true));
@@ -379,7 +379,7 @@ mod tests {
         for status in ["done", "waiting", "failed"] {
             let mut a = Agent { updated_at: 200, status: status.into(), ..Agent::default() };
             for ts in [None, Some(100), Some(200), Some(400)] {
-                apply_live_status(&mut a, Some(&LiveSession { working_since: ts }), 300);
+                apply_live_status(&mut a, Some(&LiveSession { pid: None, working_since: ts }), 300);
                 assert_eq!(a.status, status);
                 assert!(a.running);
             }

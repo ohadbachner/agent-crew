@@ -1,4 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
+import { MessageComposer, SessionFinder, supportsMessages, type Recipient } from "./Messages";
 import { Reviews, ReviewSetup } from "./Reviews";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AgentCrew, type CrewAgent, type CrewHandoff } from "./affect/agent-crew";
@@ -27,6 +28,14 @@ function ago(ms: number) {
 }
 
 export default function Mini() {
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const [finding, setFinding] = useState(false);
+  const select = (agent: Recipient) => {
+    setFinding(false);
+    setRecipient(agent);
+  };
+  const [sending, setSending] = useState(false);
+  const drafts = useRef(new Map<string, string>());
   const [setup, setSetup] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
@@ -92,6 +101,7 @@ export default function Mini() {
     if (snapshot && !isMock) void call("set_tray_status", { working, waiting, failed, hours: Number(snapshot.hours) }).catch(() => {});
   }, [snapshot?.hours, working, waiting, failed]);
 
+  const onMessage = sending || isMock ? undefined : select;
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
   const hide = () => void call("toggle_mini").catch(() => {});
 
@@ -110,8 +120,8 @@ export default function Mini() {
           ]}
         />
         <span className="mini__spacer" data-tauri-drag-region />
-        <Tooltip content="Set up approvals and replies">
-          <IconButton label="Set up approvals and replies" variant="ghost" size="sm" aria-expanded={setup}
+        <Tooltip content="Set up approvals">
+          <IconButton label="Set up approvals" variant="ghost" size="sm" aria-expanded={setup}
             onClick={() => {
               if (!setup) body.current?.scrollTo(0, 0);
               setSetup(!setup);
@@ -180,16 +190,23 @@ export default function Mini() {
         )}
         {agents && (
           <section className="missions" aria-label="All missions">
-            <h3>Missions <span>{flatten(agents ?? []).length}</span></h3>
-            <Section title="Needs you" list={groups.waiting} onOpen={openAgent} />
-            <Section title="Failed" list={groups.failed} onOpen={openAgent} />
-            <Section title="Working" list={groups.active} onOpen={openAgent} />
-            <Section title="Idle" list={groups.idle} onOpen={openAgent} quiet />
-            <Section title="Open in Claude Code" list={groups.done.filter(isOpenAgent)} onOpen={openAgent} quiet />
-            <Section title="Finished" list={groups.done.filter((a) => !isOpenAgent(a))} onOpen={openAgent} quiet />
+            <div className="mission-heading">
+              <h3>Missions <span>{flatten(agents).length}</span></h3>
+              {!isMock && <button disabled={sending} aria-expanded={finding}
+                onClick={() => { setRecipient(null); setFinding(!finding); }}>Find session</button>}
+            </div>
+            <Section title="Needs you" list={groups.waiting} onOpen={openAgent} onMessage={onMessage} />
+            <Section title="Failed" list={groups.failed} onOpen={openAgent} onMessage={onMessage} />
+            <Section title="Working" list={groups.active} onOpen={openAgent} onMessage={onMessage} />
+            <Section title="Idle" list={groups.idle} onOpen={openAgent} onMessage={onMessage} quiet />
+            <Section title="Open in Claude Code" list={groups.done.filter(isOpenAgent)} onOpen={openAgent} onMessage={onMessage} quiet />
+            <Section title="Finished" list={groups.done.filter((a) => !isOpenAgent(a))} onOpen={openAgent} onMessage={onMessage} quiet />
           </section>
         )}
       </div>
+      {finding && <SessionFinder onSelect={select} onClose={() => setFinding(false)} />}
+      {recipient && <MessageComposer key={recipient.source + recipient.id + recipient.cwd} agent={recipient}
+        drafts={drafts.current} onClose={() => setRecipient(null)} setBusy={setSending} />}
     </div>
   );
 }
@@ -200,7 +217,7 @@ function hash(s: string) {
   return (h >>> 0).toString(36);
 }
 
-function Section({ title, list, onOpen, quiet }: { title: string; list: Agent[]; onOpen: (id: string) => void; quiet?: boolean }) {
+function Section({ title, list, onOpen, onMessage, quiet }: { onMessage?: (agent: Agent) => void; title: string; list: Agent[]; onOpen: (id: string) => void; quiet?: boolean }) {
   if (!list.length) return null;
   return (
     <section className="mini__section" data-quiet={quiet || undefined}>
@@ -208,7 +225,17 @@ function Section({ title, list, onOpen, quiet }: { title: string; list: Agent[];
         {title} <span>{list.length}</span>
       </h4>
       {list.map((a) => (
-        <MiniRow key={a.id} a={a} onOpen={onOpen} />
+        <div className="mission-row" key={a.source + a.id}>
+          <MiniRow a={a} onOpen={onOpen} />
+          {supportsMessages(a) && <button className="mission-write" disabled={!onMessage}
+            aria-label={`Message ${a.title}`} title={`Message ${a.title}`}
+            onClick={() => onMessage?.(a)}>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+              <path d="M4.5 3h11A2.5 2.5 0 0 1 18 5.5v7a2.5 2.5 0 0 1-2.5 2.5h-7L3 18v-3.5a2.5 2.5 0 0 1-1-2v-7A2.5 2.5 0 0 1 4.5 3Z" />
+              <path d="M6.5 7.5h7m-7 3h4" />
+            </svg>
+          </button>}
+        </div>
       ))}
     </section>
   );

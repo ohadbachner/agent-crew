@@ -30,25 +30,21 @@ function fixture(t, provider) {
 
 function hookSettings(cwd, action) {
   const hook = join(cwd, "hook.cjs");
-  const reply = action === "reply";
-  const eventName = reply ? "Stop" : "PermissionRequest";
-  const result = reply ? { decision: "block", reason: "Check the fixture" } :
-    { hookSpecificOutput: { hookEventName: eventName, decision: action === "allow" ?
+  const eventName = "PermissionRequest";
+  const result = { hookSpecificOutput: { hookEventName: eventName, decision: action === "allow" ?
       { behavior: "allow" } : { behavior: "deny", message: "Use the fixture instead" } } };
   // The test helper only answers a single matching request in its private directory.
   writeFileSync(hook, `
     const fs = require("node:fs");
     const event = JSON.parse(fs.readFileSync(0, "utf8"));
     if (event.hook_event_name !== "${eventName}" || event.cwd !== __dirname) process.exit(1);
-    if (event.hook_event_name === "Stop") {
-      if (event.stop_hook_active !== false) process.exit(0);
-    } else if (event.tool_name !== "Bash" || event.tool_input.command !== ${JSON.stringify(command)}) process.exit(1);
+    if (event.tool_name !== "Bash" || event.tool_input.command !== ${JSON.stringify(command)}) process.exit(1);
     fs.writeFileSync(__dirname + "/observed.json", JSON.stringify(event), { flag: "wx" });
     console.log(JSON.stringify(${JSON.stringify(result)}));
   `);
   const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
   const hooks = [{ type: "command", command: "exec " + quote(process.execPath) + " " + quote(hook) }];
-  return { hooks: { [eventName]: [reply ? { hooks } : { matcher: "Bash", hooks }] } };
+  return { hooks: { [eventName]: [{ matcher: "Bash", hooks }] } };
 }
 
 function appServer(run) {
@@ -86,12 +82,11 @@ async function trustFixture(cwd, run) {
   assert.ok(saved);
 }
 
-for (const action of ["deny", "allow", "reply"]) {
+for (const action of ["deny", "allow"]) {
   const allow = action === "allow";
-  const reply = action === "reply";
   test("Claude Code hook reaches the calling session: " + action, async (t) => {
     const { cwd, env, run } = fixture(t, "claude");
-    const { messages, url } = await model(t, "claude", !reply);
+    const { messages, url } = await model(t, "claude");
     env.ANTHROPIC_BASE_URL = url;
     env.ANTHROPIC_API_KEY = "local-test-only";
     const settings = { permissions: { ask: ["Bash"] }, ...hookSettings(cwd, action) };
@@ -103,19 +98,15 @@ for (const action of ["deny", "allow", "reply"]) {
     assert.deepEqual(await closed, [0, null]);
     assert.ok(JSON.parse(readFileSync(join(cwd, "observed.json"))).session_id);
     assert.equal(messages.length, 2);
-    if (reply) {
-      assert.match(JSON.stringify(messages[1]), /Check the fixture/);
-    } else {
-      const outcome = messages.at(-1).messages.at(-1).content.find((c) => c.tool_use_id === "toolu_fixture");
-      assert.equal(outcome.is_error, !allow);
-      if (!allow) assert.match(JSON.stringify(outcome), /Use the fixture instead/);
-    }
+    const outcome = messages.at(-1).messages.at(-1).content.find((c) => c.tool_use_id === "toolu_fixture");
+    assert.equal(outcome.is_error, !allow);
+    if (!allow) assert.match(JSON.stringify(outcome), /Use the fixture instead/);
     assert.equal(existsSync(join(cwd, "approval-fixture")), allow);
   });
 
   test("Codex hook reaches the calling session: " + action, async (t) => {
     const { cwd, run } = fixture(t, "codex");
-    const { url, messages } = await model(t, "codex", !reply);
+    const { url, messages } = await model(t, "codex");
     writeFileSync(join(cwd, "hooks.json"), JSON.stringify(hookSettings(cwd, action)));
     writeFileSync(join(cwd, "config.toml"), `model = "gpt-5.4"
 model_provider = "fixture"
@@ -156,9 +147,8 @@ wire_api = "responses"
     assert.deepEqual(await closed, [0, null]);
     assert.equal(JSON.parse(readFileSync(join(cwd, "observed.json"))).session_id, threadId);
     assert.equal(messages.length, 2);
-    if (reply) assert.match(JSON.stringify(messages[1]), /Check the fixture/);
     // Hook rejection happens before Codex starts a commandExecution item.
-    else assert.equal(result, allow ? "completed" : undefined);
+    assert.equal(result, allow ? "completed" : undefined);
     if (action === "deny") assert.match(JSON.stringify(messages[1]), /Use the fixture instead/);
     assert.equal(existsSync(join(cwd, "approval-fixture")), allow);
   });
