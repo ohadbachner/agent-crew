@@ -3,7 +3,9 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import App from "./App";
 import Mini from "./Mini";
+import { Edge } from "./Reviews";
 
+const isEdge = new URLSearchParams(location.search).has("edge");
 const isMini = new URLSearchParams(location.search).has("mini");
 if (isMini) document.documentElement.classList.add("is-mini");
 
@@ -15,6 +17,6 @@ dark.addEventListener("change", applyTheme);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {isMini ? <Mini /> : <App />}
+    {isEdge ? <Edge /> : isMini ? <Mini /> : <App />}
   </StrictMode>,
 );

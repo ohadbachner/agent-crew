@@ -268,3 +268,46 @@ a { color: var(--accent); cursor: pointer; }
 .mini__board:has(.ui-agb__projects > li:nth-child(5)) .ui-agb__project { gap: 4px; }
 .mini__board:has(.ui-agb__projects > li:nth-child(5)) .ui-agb__head .ui-agb__who > span { display: none; }
 .mini__board:has(.ui-agb__projects > li:nth-child(5)) .ui-agb__foot:not(:has(button)) { display: none; }
+
+/* The edge tab repeats the nine cells from the Agent Crew mark. */
+.edge {
+  width: 100%; height: 100%; display: grid; justify-items: center; align-content: center;
+  padding: 0; gap: 7px; background: #17251f; color: #84e5a9; cursor: pointer; border: 0;
+}
+.edge:focus-visible { outline: 2px solid #84e5a9; outline-offset: -3px; }
+.edge:hover { background: #214031; }
+.edge strong { border-radius: 9px; min-width: 18px; font-size: 11px; line-height: 18px; color: #17251f; background: #84e5a9; }
+.missions { border-top: 1px solid var(--line); margin-top: 5px; }
+.missions h3 { font-size: 14px; letter-spacing: -.02em; margin: 12px 7px; }
+.missions h3 span { color: var(--muted); font-variant-numeric: tabular-nums; margin-inline-start: 4px; font-weight: 500; }
+.missions .mini__row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.reviews {
+  flex: 0 1 auto; min-height: 44px; max-height: 54vh; overflow: auto; padding: 8px 18px;
+  background: color-mix(in srgb, #16a34a 5%, var(--panel)); border-bottom: 1px solid var(--line);
+  font-size: 13px; line-height: 1.45;
+}
+.mini .reviews { padding-inline: 10px; max-height: 65vh; }
+.reviews [role=status] { padding: 5px 2px; }
+.reviews button:not([class]) { border: 0; background: none; padding: 3px 4px; color: var(--accent); cursor: pointer; }
+.reviews button:disabled { opacity: .5; cursor: default; }
+.review-line, .review-head, .review-actions { display: flex; align-items: center; gap: 8px; }
+.review-line {
+  background: none; padding: 6px 2px; border: 0; text-align: left; width: 100%; color: var(--ink); cursor: pointer;
+}
+.review-line span { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.review-line b { font-weight: 600; color: var(--accent); }
+.review-line:hover b { text-decoration: underline; }
+.review-detail { max-width: 760px; margin: 4px auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.review-head span { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.review-identity { color: var(--muted); font-size: 11px; }
+.review-detail code, .review-detail pre { white-space: pre-wrap; word-break: break-word; font-variant-ligatures: none; }
+.review-detail pre { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font: 12px/1.55 ui-monospace, monospace; }
+.review-detail p, .review-detail pre { margin: 0; }
+.review-detail textarea { padding: 8px 10px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; resize: vertical; font: inherit; }
+.review-actions { flex-wrap: wrap; }
+.review-setup { border-radius: 12px; border: 1px solid var(--line); padding: 10px 12px; line-height: 1.45; overflow-wrap: anywhere; margin-bottom: 10px; }
+.review-setup .review-head { justify-content: space-between; }
+.review-setup p { margin: 8px 0; color: var(--body); }
+.review-setup label { display: flex; align-items: center; gap: 5px; font-weight: 500; }
+.review-setup textarea { display: block; width: 100%; resize: vertical; font: 11px/1.5 ui-monospace, monospace; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 7px; margin-bottom: 7px; }
+@media (max-width: 340px) { .mini__bar { gap: 2px; padding-inline: 4px; } }

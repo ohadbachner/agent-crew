@@ -19,7 +19,7 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 | **Fleet** | Every session side by side, with cost, time and its sub-agent tree |
 | **Timeline** | A lane per agent for the last 2 hours, with handoffs to sub-agents |
 | **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
-| **Side panel** | A compact Board that follows the main filter and time window. Switch to Graph or List in the panel. Toggle it with **⌥⌘J** or the menu bar icon |
+| **Side panel** | Click the green tab on the right edge, press **⌥⌘J** or click the menu bar icon. Board follows the main filter. Board and Graph include all missions in the time window below the diagram. List jumps straight to the missions. |
 
 ## Reading agent status
 
@@ -30,6 +30,19 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 **Working** becomes **Idle** after 90 seconds without recorded activity unless Claude Code still reports active work. A pending request stays open until answered, withdrawn or the turn ends. **Done** includes cancelled turns, with the reason shown in details. **Failed** has its own filter and clears when work resumes.
 
 The dashboard, side panel and menu bar count each session and subagent once in the selected time window. In the menu bar, ▶ means working, ! means needs you and × means failed.
+
+### Optional approvals and replies on macOS
+
+Open the side panel and click the speech bubble with a check mark. **Set up approvals and replies** generates a configuration for your installed copy of Agent Crew. Log-only sessions stay read-only.
+
+1. Run a single installed copy. Use a native Claude Code or Codex executable under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Symlinks to the native binary work. Development servers and wrappers that change the hook's parent process are unsupported.
+2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Keep existing settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.
+3. For a live **Review command** request, check the session, folder and entire command. **Approve once** grants that command once. **Reject** can include feedback. **Use original tool** hands control back to the CLI. A sent response means the helper wrote it to the provider's pipe. Check the session for execution results.
+4. For direct messages, optionally check **Include end-of-turn replies** before copying. This adds a `Stop` hook that can pause each turn for up to 45 seconds. **Send reply** continues that session with your text. **Finish** ends the wait early. Idle or disconnected sessions have no reply channel.
+
+Remove the Agent Crew hook entries and restart your CLI to disconnect. The menu bar's **Show / hide edge button** hides the tab.
+
+The app checks the local user, the helper executable and its immediate CLI parent over a private Mac socket. It trusts your local installation paths. Requests stay in memory and are tied to one connection. The command hook handles default-mode, single-line Bash requests with printable ASCII and no recognized credentials or extra permission fields. For unsupported requests, expiry, an unavailable app or cancellation, the CLI retains its usual behavior. Multiple hooks or tool policies can affect the final outcome.
 
 ## Same code
 
@@ -49,7 +62,7 @@ Agent Crew checks this repo's Releases when it starts and every 6 hours. When th
 
 ## Privacy
 
-Agent Crew reads these sources locally without changing your sessions.
+Agent Crew reads these sources locally. Monitoring alone never changes sessions. If you opt into hooks, your decisions and messages go to the connected CLI, which may share them with its model provider.
 
 - `~/.claude/projects` (Claude Code), `~/.codex/sessions` (Codex) and Cursor's local database
 - `ps` to see which agents are running
@@ -77,6 +90,8 @@ Debug what the app sees: `src-tauri/target/debug/agent-crew --dump 24`.
 To preview the UI with synthetic data, put a snapshot in `dev/mock-crew.json` and open `http://localhost:1420/?mock` or `http://localhost:1420/?mock&mini` with `npm run dev` running. Only the development server serves the masked snapshot. Production builds exclude the `dev/` directory.
 
 Run `npm test` for the snapshot and build checks and `cargo test --manifest-path src-tauri/Cargo.toml` for the native checks.
+
+With both command-line tools installed, `npm run test:providers` tests their hook contracts using temporary profiles and a loopback model. It checks a harmless file creation, rejection feedback and a follow-up in each CLI. The tests use a fixture hook. Test the packaged app separately by selecting those actions in the panel.
 
 ## Releasing (maintainers)
 

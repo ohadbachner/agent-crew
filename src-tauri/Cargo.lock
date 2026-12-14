@@ -15,6 +15,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
+ "libc",
  "once_cell",
  "rand 0.9.5",
  "regex",

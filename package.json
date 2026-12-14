@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "setup": "node scripts/setup.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "test:providers": "node --test tests/providers/*.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
