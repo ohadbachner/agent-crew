@@ -27,7 +27,9 @@ pub fn scan(
                 continue;
             }
             let Some(mtime) = tail::mtime_ms(&path) else { continue };
-            if mtime < since_ms {
+            let session_dir = path.with_extension("");
+            let children = subagents(store, &session_dir, since_ms, now);
+            if mtime < since_ms && children.is_empty() {
                 continue;
             }
             let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
@@ -39,14 +41,13 @@ pub fn scan(
             agent.kind = "session".into();
             agent.running = running.contains(&id);
 
-            let session_dir = path.with_extension("");
             if agent.title.is_empty() {
                 agent.title = read_custom_title(&session_dir)
                     .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
                     .unwrap_or_else(|| id[..8.min(id.len())].to_string());
             }
             st.activity.report(&mut agent, now, mtime, false);
-            agent.children = subagents(store, &session_dir, since_ms, now);
+            attach_children(&mut agent, children, mtime < since_ms);
             if let Some(cwd) = &agent.cwd {
                 agent.project = project_of(cwd);
             }
@@ -56,8 +57,25 @@ pub fn scan(
     out
 }
 
+// An older lead can still have a live child. Retain its identity and cwd
+// for the tree, but do not bring its old edits or branch into this window.
+fn attach_children(agent: &mut Agent, children: Vec<Agent>, context_only: bool) {
+    agent.children = children;
+    if context_only {
+        agent.files.clear();
+        agent.branch = None;
+        agent.status = "done".into();
+        agent.status_reason = "Outside the selected window";
+        agent.error = None;
+    }
+}
+
 fn subagents(store: &mut HashMap<PathBuf, ParseState>, session_dir: &Path, since_ms: i64, now: i64) -> Vec<Agent> {
     let dir = session_dir.join("subagents");
+    // Do not follow a link back to a parent while walking nested logs.
+    if !dir.is_dir() || dir.is_symlink() || session_dir.is_symlink() {
+        return vec![];
+    }
     let Ok(files) = std::fs::read_dir(&dir) else { return vec![] };
     let mut out = Vec::new();
     for f in files.flatten() {
@@ -66,7 +84,8 @@ fn subagents(store: &mut HashMap<PathBuf, ParseState>, session_dir: &Path, since
             continue;
         }
         let Some(mtime) = tail::mtime_ms(&path) else { continue };
-        if mtime < since_ms {
+        let children = subagents(store, &path.with_extension(""), since_ms, now);
+        if mtime < since_ms && children.is_empty() {
             continue;
         }
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
@@ -96,6 +115,7 @@ fn subagents(store: &mut HashMap<PathBuf, ParseState>, session_dir: &Path, since
             a.title = a.last_prompt.as_deref().map(|p| clip(p, 60)).unwrap_or_else(|| stem.clone());
         }
         st.activity.report(&mut a, now, mtime, finished);
+        attach_children(&mut a, children, mtime < since_ms);
         out.push(a);
     }
     out.sort_by_key(|a| a.started_at);

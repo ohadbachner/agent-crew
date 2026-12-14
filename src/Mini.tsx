@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useMemo, useState } from "react";
 import { AgentCrew, type CrewAgent, type CrewHandoff } from "./affect/agent-crew";
@@ -49,7 +50,7 @@ export default function Mini() {
 
   const groups = useMemo(() => groupByStatus(agents ?? []), [agents]);
   const { working, waiting, failed } = trayCounts(groups);
-  const overlaps = useMemo(() => findOverlaps(agents ?? []).filter((o) => o.agents.filter((a) => a.status !== "done").length >= 2), [agents]);
+  const overlaps = useMemo(() => findOverlaps(agents ?? []).live, [agents]);
 
   // Keep a single tree per lead even when multiple descendants need attention.
   const open = useMemo(() => (agents ?? []).filter((a) => flatten([a]).some(isBusy)), [agents]);
@@ -117,15 +118,15 @@ export default function Mini() {
       <div className="mini__body">
         {snapshot && <div className="mini__window">Last {snapshot.hours} hours</div>}
         {overlaps.length > 0 && (
-          <button className="mini__alert" onClick={() => openAgent(overlaps[0].agents[0].id)}>
-            <Badge tone="danger" dot live size="sm">
-              Same code
-            </Badge>
+          <button className="mini__alert" onClick={() => {
+            openAgent();
+            if (!isMock) void emit("show-overlaps").catch(() => {});
+          }}>
+            <Badge tone="danger" dot live size="sm">Same code · {overlaps.length}</Badge>
             <span>
               {overlaps[0].kind === "files"
-                ? `${overlaps[0].agents.map((a) => a.title.split(" ").slice(0, 2).join(" ")).join(" & ")} edit ${overlaps[0].files[0]}`
-                : `${overlaps[0].agents.length} agents on ${overlaps[0].branch}`}
-              {overlaps.length > 1 && ` · +${overlaps.length - 1} more`}
+                ? `${overlaps[0].files[0].path} · ${overlaps[0].files[0].editors.map((side) => plain(side[0].title)).join(" & ")}`
+                : `${overlaps[0].sessions.length} sessions on ${overlaps[0].branch}`}
             </span>
           </button>
         )}

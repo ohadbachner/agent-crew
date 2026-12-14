@@ -95,7 +95,14 @@ export default function App() {
   useEffect(() => {
     if (!isLive || isMock) return;
     const off = listen<string>("select-agent", (e) => setSelected(e.payload));
-    return () => void off.then((f) => f());
+    const offOverlaps = listen("show-overlaps", () => {
+      setSelected(null);
+      setView("overlaps");
+    });
+    return () => {
+      void off.then((f) => f());
+      void offOverlaps.then((f) => f());
+    };
   }, []);
 
   const connectLinear = async () => {
@@ -115,7 +122,8 @@ export default function App() {
   const all = useMemo(() => projects?.flatMap((p) => p.agents) ?? [], [projects]);
   const visible = useMemo(() => filterAgents(all, filter), [all, filter]);
   const issues = useIssueMap(visible, linear);
-  const overlaps = useMemo(() => findOverlaps(all).filter((o) => o.agents.filter((a) => a.status !== "done").length >= 2), [all]);
+  const report = useMemo(() => findOverlaps(all), [all]);
+  const overlaps = report.live;
   const groups = useMemo(() => groupByStatus(all), [all]);
   const sel = useMemo(() => selected ? flatten(all).find((a) => a.id === selected) : undefined, [all, selected]);
 
@@ -212,7 +220,7 @@ export default function App() {
           {overlaps.length > 0 && view !== "overlaps" && (
             <button className="overlap-alert" onClick={() => setView("overlaps")}>
               <Badge tone="danger" dot live>
-                {overlaps.length === 1 ? "2 agents touch the same code" : `${overlaps.length} places where agents touch the same code`}
+                {overlaps.length === 1 ? (overlaps[0].kind === "files" ? "2 sessions share files" : "Shared branch") : `${overlaps.length} code overlaps`}
               </Badge>
             </button>
           )}
@@ -223,7 +231,7 @@ export default function App() {
 
         <main className="crew" data-view={view}>
           {!projects && <LoadingGrid />}
-          {projects && visible.length === 0 && (
+          {projects && view !== "overlaps" && visible.length === 0 && (
             <EmptyState
               tall
               title="Nothing here right now"
@@ -235,13 +243,13 @@ export default function App() {
               }
             />
           )}
+          {projects && view === "overlaps" && <OverlapView report={report} onSelect={setSelected} />}
           {projects && visible.length > 0 && (
             <>
               {view === "board" && <BoardView {...viewProps} />}
               {view === "crew" && <CrewView {...viewProps} current={crewLead} onCurrent={setCrewLead} />}
               {view === "fleet" && <FleetView {...viewProps} />}
               {view === "lanes" && <LanesView {...viewProps} />}
-              {view === "overlaps" && <OverlapView {...viewProps} agents={all.filter((a) => a.repo)} />}
             </>
           )}
         </main>
