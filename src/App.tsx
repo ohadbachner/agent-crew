@@ -4,6 +4,7 @@ import { BreakNotice, usePromptActivity } from "./Pace";
 import { usePreferences, withNames } from "./personal";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { usage } from "./usage";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Avatar } from "./affect/avatar";
 import { Badge, type BadgeTone } from "./affect/badge";
@@ -214,7 +215,11 @@ export default function App() {
             variant="underline"
             aria-label="View"
             value={view}
-            onChange={v => { setPage(null); setView(v); }}
+            onChange={v => {
+              setPage(null);
+              setView(v);
+              void usage?.({ event: "mac_view_selected", surface: "dashboard", view: v });
+            }}
             options={[
               { value: "board", label: "Board" },
               { value: "crew", label: "Crew" },

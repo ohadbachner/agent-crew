@@ -1,6 +1,10 @@
-# Agent Crew
+# [Agent Crew](https://agentcrew.space/)
 
 See what **Claude Code, Codex, and Cursor** are working on from one Mac dashboard. Press **⌥⌘J** to open the side panel, review a command, send a message, or spot two sessions editing the same file.
+
+**Designed to stay light on your Mac.** The Rust monitor remembers where it left off in Claude Code and Codex logs and reads new entries as they arrive. Tauri displays the dashboard using macOS’s built-in WebKit.
+
+[agentcrew.space](https://agentcrew.space/) · [Product tour](https://agentcrew.space/#tour) · [Install options](https://agentcrew.space/#install) · [FAQ](https://agentcrew.space/#faq)
 
 [Download for Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_aarch64.dmg) · [Download for Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_x64.dmg) · [Homebrew](#homebrew) · [npm or pnpm](#npm-or-pnpm) · [User guide](docs/guide.md)
 
@@ -16,8 +20,10 @@ Choose **one** method. Each installs [Agent Crew v0.2.0](https://github.com/ohad
 ### Download the app
 
 1. Open **Apple menu → About This Mac**. Choose [Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_aarch64.dmg) for an Apple M-series chip or [Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_x64.dmg) for an Intel processor.
-2. Open the downloaded disk image and drag **Agent Crew** into **Applications**.
-3. Eject the disk image and open **Agent Crew** from Applications.
+2. Double-click the downloaded `.dmg`. In the Finder window, drag **Agent Crew** onto the **Applications** folder. Wait for the copy to finish.
+3. Eject the disk image. Open **Finder → Applications → Agent Crew** to start the installed copy.
+
+Homebrew and the command-line installers handle the copy for you.
 
 ### Homebrew
 
@@ -95,6 +101,8 @@ Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on t
 To uninstall, remove any Agent Crew hooks you added, then quit from the menu bar. Move **Agent Crew.app** to the Trash, or run `brew uninstall --cask ohadbachner/agent-crew/agent-crew` for a Homebrew install. The one-time installer does not install a global npm package.
 
 ## Privacy
+
+Optional Mac usage sharing is **off by default**. Settings → Privacy lets you share launches and view choices with PostHog. The [website](https://agentcrew.space/#privacy) counts visits and install actions without analytics cookies. Neither sends your session content to PostHog.
 
 Monitoring and reports use local session logs. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. Messages and decisions go to your selected tool, which may share them with its model provider. [Data sources and masking limits](docs/guide.md#privacy)
 

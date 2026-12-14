@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="720" viewBox="0 0 660 360">
+  <defs>
+    <linearGradient id="paper" x2="0.85" y2="1">
+      <stop stop-color="#fff8ef"/><stop offset="1" stop-color="#edf1ff"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffb777" stop-opacity=".6"/><stop offset="1" stop-color="#ffb777" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="660" height="360" fill="url(#paper)"/>
+  <circle cx="612" cy="4" r="195" fill="url(#glow)"/>
+  <g stroke="#efac75" stroke-width="1" fill="none" opacity=".62" transform="rotate(-28 600 40)">
+    <ellipse cx="610" cy="50" rx="150" ry="40"/><ellipse cx="610" cy="50" rx="191" ry="58"/>
+  </g>
+  <g transform="translate(588 59) rotate(-27)">
+    <circle r="22" fill="#f57f37"/>
+    <ellipse rx="34" ry="7" fill="none" stroke="#fffaf3" stroke-width="3"/>
+    <path d="M-21 -1a21 21 0 0 1 42 0" fill="#f57f37"/>
+  </g>
+  <g fill="#26304a" font-family="Helvetica Neue, Helvetica, sans-serif">
+    <text x="38" y="51" font-weight="700" font-size="26">Install Agent Crew</text>
+    <text x="38" y="80" font-size="16">Drag Agent Crew to the Applications folder.</text>
+    <text x="330" y="326" fill="#46516a" text-anchor="middle" font-size="14">When copying finishes, eject this disk and open Agent Crew from Applications.</text>
+  </g>
+  <g stroke="#e5702d" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M264 180h116m-17-17 17 17-17 17" stroke-width="5"/>
+    <path d="M244 180h5m-21 0h1" stroke-width="5"/>
+  </g>
+</svg>

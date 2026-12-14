@@ -44,6 +44,7 @@ export type Preferences = {
   breaks: number;
   quick: boolean;
   autoUpdate: boolean;
+  usageId: string | null;
   aliases: Record<string, string>;
 };
 
@@ -63,6 +64,8 @@ export function preferences(raw = readLocal(PREFS)): Preferences {
     breaks: intervals.includes(p.breaks) ? p.breaks : 60,
     quick: p.quick !== false,
     autoUpdate: p.autoUpdate === true,
+    usageId: typeof p.usageId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.usageId)
+      ? p.usageId : null,
     aliases,
   };
 }

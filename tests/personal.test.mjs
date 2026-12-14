@@ -34,7 +34,7 @@ const a = { source: "claude", title: "Could you please check the checkout page?"
   project: "my-store", cwd: "/shop/my-store", children: [] };
 
 test("preferences survive reloads and safely default malformed fields", () => {
-  const defaults = { theme: "system", names: "task", branches: false, breaks: 60, quick: true, autoUpdate: false, aliases: {} };
+  const defaults = { theme: "system", names: "task", branches: false, breaks: 60, quick: true, autoUpdate: false, usageId: null, aliases: {} };
   assert.deepEqual(names.preferences(), defaults);
   assert.deepEqual(names.preferences("{bad"), defaults);
   assert.deepEqual(names.preferences('{"theme":1,"names":"bad","aliases":{"x":"y"},"breaks":-1}'), defaults);
@@ -54,6 +54,55 @@ test("readable titles remove boilerplate and recover context for nameless sessio
     assert.equal(names.displayName({ ...a, title }, prefs), "my store");
   }
   assert.equal(names.displayName({ ...a, title: "OK", lastPrompt: "Review OHA-42" }, prefs), "Review OHA-42");
+});
+
+test("Mac usage needs opt-in, ignores unknown fields and stops after a reset", async t => {
+  const { usageClient, usage } = await server.ssrLoadModule("/src/usage.ts");
+  assert.equal(usage, undefined, "mock and dev sessions never send events");
+  const host = "https://us.i.posthog.com";
+  const key = "phc_test";
+  assert.equal(usageClient(), undefined);
+  assert.equal(usageClient(host, "phx_personal"), undefined);
+  assert.equal(usageClient(host + ".example.org", key), undefined);
+  const send = usageClient(host, key);
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ url, options });
+    throw Error("offline");
+  });
+  const launch = { event: "mac_app_launched" };
+  await send(launch);
+  names.changePreferences({ usageId: "invalid" });
+  await send(launch);
+  assert.equal(requests.length, 0);
+  const id = crypto.randomUUID();
+  names.changePreferences({ usageId: id, aliases: { "claude:id": "private session" } });
+  await send({ event: "private session" });
+  await send({ event: "mac_view_selected", view: "/private", surface: "dashboard" });
+  await send({ event: "mac_view_selected", view: "crew", surface: "secret" });
+  assert.equal(requests.length, 0);
+  await send({ event: "mac_view_selected", view: "graph", surface: "panel", message: "private message" });
+  assert.equal(requests.length, 1);
+  const { url, options } = requests[0];
+  assert.equal(url, host + "/i/v0/e/");
+  assert.equal(options.credentials, "omit");
+  assert.equal(options.referrerPolicy, "no-referrer");
+  const payload = JSON.parse(options.body);
+  assert.match(payload.properties.app_version, /^\d+\.\d+\.\d+/);
+  assert.deepEqual(payload, {
+    event: "mac_view_selected", distinct_id: id, api_key: key,
+    properties: { view: "graph", surface: "panel", app_version: payload.properties.app_version,
+      $process_person_profile: false, $geoip_disable: true },
+  });
+  names.changePreferences({ usageId: null });
+  await send(launch);
+  assert.equal(requests.length, 1);
+  names.changePreferences({ usageId: crypto.randomUUID() });
+  await send(launch);
+  assert.notEqual(JSON.parse(requests[1].options.body).distinct_id, id);
+  names.changePreferences(names.preferences(null));
+  await send(launch);
+  assert.equal(requests.length, 2);
 });
 
 test("names stay scoped to one provider and preserve search, Linear matching and delivery identity", () => {

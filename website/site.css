@@ -164,6 +164,12 @@ dialog p { font-size: 15px; margin: 18px 0; }
 .package strong { font-size: 17px; color: var(--paper); font-weight: 600; }
 .package .icon { margin-left: auto; color: var(--sun); }
 .package:hover { border-color: var(--sun); }
+.drag-guide { margin-top: 22px; padding: 18px 12px; border-radius: 12px; text-align: center; background: #ffffff08; }
+.drag-guide strong { font-size: 16px; }
+.drag-icons { display: flex; justify-content: center; gap: 5%; align-items: center; margin-block: 14px; color: var(--sun); }
+.drag-icons span { display: grid; justify-items: center; gap: 5px; min-width: 80px; font-size: 13px; color: var(--paper); }
+.drag-icons > svg { margin-bottom: 22px; }
+.drag-guide p { font-size: 14px; margin: 0 auto; max-width: 38ch; }
 #viewer { width: min(96vw, 160vh); padding: 0; border: none; background: transparent; overflow: visible; box-shadow: none; }
 #viewer .dismiss { position: static; margin: 0 0 10px auto; background: #161b25; }
 .viewport { overflow: auto; border-radius: 12px; border: 1px solid #ffffff38; max-height: calc(92dvh - 50px); }

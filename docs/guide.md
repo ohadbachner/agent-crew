@@ -1,6 +1,6 @@
 # Using Agent Crew
 
-[Installation and first run](../README.md#install-on-macos) · [Messaging](#message-a-session-from-the-side-panel) · [Approvals](#optional-approvals-on-macos) · [Privacy](#privacy)
+[Website](https://agentcrew.space/) · [Installation and first run](../README.md#install-on-macos) · [Messaging](#message-a-session-from-the-side-panel) · [Approvals](#optional-approvals-on-macos) · [Privacy](#privacy)
 
 ## Views
 
@@ -64,6 +64,10 @@ The command hook handles explicit, single-line Bash permission requests with pri
 The map groups shared files by independent session pair, including edits by nested agents across Git worktrees. Select a file’s editor to see the actual agent. Siblings in one session never trigger an alert against each other. When either session finishes, its file overlaps move to **Earlier file overlaps**. A busy subagent keeps its session open. Shared branch warnings remain separate.
 
 ## Privacy
+
+**Share anonymous usage** is off by default. In builds configured for PostHog, turn it on or off in **Settings → Privacy** from either window. An opt-in creates a random ID on this Mac. The app sends the opt-in, subsequent launches and selected dashboard or panel views with the ID and app version. This lets us count returning installations. It never includes prompts, code, paths, session names, messages, issues or approval decisions. Turning it off or restoring defaults removes the ID and stops future events. Turning it on again creates a different ID. Previously sent events remain in PostHog.
+
+The [website](https://agentcrew.space/#privacy) counts visits separately. It uses cookieless PostHog analytics and skips measurement if your browser signals Do Not Track or Global Privacy Control. Website visits and Mac usage are never linked. Neither uses session replay.
 
 Agent Crew reads these sources locally. Monitoring alone never changes sessions. If you send a message or respond to an approval, the selected tool receives your input and may share it with its model provider.
 
