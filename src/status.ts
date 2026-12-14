@@ -25,12 +25,16 @@ export function trayCounts(groups: ReturnType<typeof groupByStatus>) {
   return { working: groups.active.length, waiting: groups.waiting.length, failed: groups.failed.length };
 }
 
+export function isOpenSession(a: Agent) {
+  return a.status !== "done" || flatten(a.children).some(isBusy);
+}
+
 // Preserve the crew in Open. In a specific filter, promote matching children
 // of a filtered-out lead so their requests are still reachable.
 export function filterAgents(agents: Agent[], filter: Filter): Agent[] {
   if (filter === "all") return agents;
   if (filter === "open") {
-    return agents.filter((a) => a.status !== "done" || flatten(a.children).some(isBusy));
+    return agents.filter(isOpenSession);
   }
   const status = filter === "needs" ? "waiting" : filter === "working" ? "active" : "failed";
   return agents.flatMap((a) => {

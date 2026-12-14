@@ -211,30 +211,58 @@ pub fn summarize_input(v: &serde_json::Value) -> String {
     String::new()
 }
 
+// Deleted files may no longer exist. Normalize their logged path lexically,
+// and canonicalize only the existing repository root used for comparison.
+fn normalized(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::{Component, PathBuf};
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        if component == Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(component);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod checkout_tests;
+
 /// (work tree root, main repo root) for a path inside a git checkout.
 pub fn git_roots(path: &str) -> Option<(String, String)> {
     use std::path::Path;
-    let mut dir = Path::new(path);
+    if !Path::new(path).is_absolute() {
+        return None;
+    }
+    roots_for(&normalized(Path::new(path)))
+}
+
+fn roots_for(path: &std::path::Path) -> Option<(String, String)> {
+    use std::path::Path;
+    let mut dir = path;
     if !dir.is_dir() {
         dir = dir.parent()?;
     }
     loop {
         let git = dir.join(".git");
-        if git.is_dir() {
-            let top = dir.to_string_lossy().to_string();
-            return Some((top.clone(), top));
-        }
-        if git.is_file() {
-            let top = dir.to_string_lossy().to_string();
+        let main = if git.is_dir() {
+            dir.to_owned()
+        } else if git.is_file() {
             let s = std::fs::read_to_string(&git).ok()?;
-            let gitdir = s.trim().strip_prefix("gitdir: ")?.to_string();
-            let main = match gitdir.find("/.git/worktrees/") {
-                Some(i) => gitdir[..i].to_string(),
-                None => top.clone(),
-            };
-            return Some((top, main));
-        }
-        dir = dir.parent()?;
+            let gitdir = normalized(&dir.join(s.trim().strip_prefix("gitdir: ")?));
+            // Linked worktrees use <main>/.git/worktrees/<id>. Other git
+            // files (e.g. submodules) must retain their own repository identity.
+            match gitdir.parent().filter(|p| p.ends_with("worktrees")).and_then(Path::parent) {
+                Some(common) if common.ends_with(".git") => common.parent()?.to_owned(),
+                _ => dir.to_owned(),
+            }
+        } else {
+            dir = dir.parent()?;
+            continue;
+        };
+        let main = main.canonicalize().unwrap_or(main);
+        return Some((dir.to_string_lossy().into_owned(), main.to_string_lossy().into_owned()));
     }
 }
 
@@ -256,13 +284,17 @@ pub fn finish(a: &mut Agent) {
             } else {
                 f
             };
-            match git_roots(&abs) {
+            if !abs.starts_with('/') {
+                return abs;
+            }
+            let path = normalized(std::path::Path::new(&abs));
+            match roots_for(&path) {
                 Some((top, main)) if a.repo.as_deref() == Some(main.as_str()) || a.repo.is_none() => {
                     if a.repo.is_none() {
                         a.repo_name = Some(main.trim_end_matches('/').rsplit('/').next().unwrap_or(&main).to_string());
                         a.repo = Some(main);
                     }
-                    abs.strip_prefix(&format!("{}/", top)).map(String::from).unwrap_or(abs)
+                    path.strip_prefix(top).map(|p| p.to_string_lossy().into_owned()).unwrap_or(abs)
                 }
                 _ => abs,
             }

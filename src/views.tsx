@@ -5,6 +5,7 @@ import { AgentCrew, type CrewAgent, type CrewHandoff, type CrewProject } from ".
 import { boardUpdates } from "./issueMatch";
 import { AgentFleet, type FleetAgent, type FleetAgentStatus } from "./affect/agent-fleet";
 import { AgentLanes, type LaneAgent, type LaneTask } from "./affect/agent-lanes";
+import type { FileOverlap, OverlapReport } from "./overlaps";
 import { AgentOverlapMap, type OverlapConflict, type OverlapHarness, type OverlapPerson } from "./affect/agent-overlap-map";
 import { HARNESS, gitLogo, githubLogo, harnessLogo, linearLogo, toolLogo, type Harness } from "./logos";
 import { redact } from "./privacy";
@@ -35,7 +36,6 @@ export function shortModel(m?: string | null) {
 
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const repoOf = (a: Agent) => a.repoName ?? a.project ?? "Other";
-const open = (s: Agent["status"]) => s !== "done";
 const uniqueTools = (a: Agent, n: number) => [...new Set([...a.events].reverse().map((e) => e.name))].slice(0, n);
 
 type ViewProps = {
@@ -121,85 +121,83 @@ export function BoardView({ agents, issues, onSelect }: ViewProps) {
 
 // --- Overlaps: agents touching the same code ----------------------------------
 
-export type Overlap = { id: string; agents: Agent[]; files: string[]; branch?: string; repo: string; kind: "files" | "branch" };
+export { findOverlaps } from "./overlaps";
 
-/** Agents that edited the same files, or work on the same branch, in the same repo. */
-export function findOverlaps(agents: Agent[]): Overlap[] {
-  const out: Overlap[] = [];
-  const pairs = new Map<string, Overlap>();
-  const byRepo = new Map<string, Agent[]>();
-  agents.filter((a) => a.repo).forEach((a) => byRepo.set(a.repo!, [...(byRepo.get(a.repo!) ?? []), a]));
-  for (const [repo, list] of byRepo) {
-    const name = list[0].repoName ?? repo;
-    // Same files
-    const owners = new Map<string, Agent[]>();
-    const noise = (f: string) => /^(\.claude|\.codex|\.cursor|\.vscode|\.idea)\/|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock)$/.test(f) || f.startsWith("/");
-    list.forEach((a) => new Set(a.files.filter((f) => !noise(f))).forEach((f) => owners.set(f, [...(owners.get(f) ?? []), a])));
-    for (const [file, who] of owners) {
-      if (who.length < 2) continue;
-      for (let i = 0; i < who.length; i++)
-        for (let j = i + 1; j < who.length; j++) {
-          const key = [who[i].id, who[j].id].sort().join("|");
-          const o = pairs.get(key) ?? { id: `f:${key}`, agents: [who[i], who[j]], files: [], repo: name, kind: "files" as const };
-          o.files.push(file);
-          pairs.set(key, o);
-        }
-    }
-    // Same branch, both still open
-    const byBranch = new Map<string, Agent[]>();
-    list
-      .filter((a) => a.branch && !["main", "master"].includes(a.branch) && open(a.status))
-      .forEach((a) => byBranch.set(a.branch!, [...(byBranch.get(a.branch!) ?? []), a]));
-    for (const [branch, who] of byBranch) {
-      if (who.length > 1) out.push({ id: `b:${repo}:${branch}`, agents: who, files: [], branch, repo: name, kind: "branch" });
-    }
-  }
-  return [...pairs.values(), ...out];
+const nameOf = (a: Agent) => plain(a.title) || a.kind;
+const repoName = (repo: string) => repo.split("/").pop() || repo;
+
+function FileEditors({ pair, onSelect }: { pair: FileOverlap; onSelect: ViewProps["onSelect"] }) {
+  return (
+    <table className="file-editors">
+      <thead>
+        <tr>
+          <th scope="col">Shared file</th>
+          {pair.sessions.map((a) => (
+            <th scope="col" key={a.id}>
+              <button onClick={() => onSelect(a.id)}>{short(nameOf(a), 46)}</button>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {pair.files.map((file) => (
+          <tr key={JSON.stringify([file.repo, file.path])}>
+            <th scope="row"><span className="muted">{repoName(file.repo)} / </span><code>{file.path}</code></th>
+            {file.editors.map((editors, side) => (
+              <td key={pair.sessions[side].id}>
+                {editors.map((editor) => (
+                  <button key={editor.id} onClick={() => onSelect(editor.id)} title={nameOf(editor)}>
+                    {editor === pair.sessions[side] ? "Lead" : short(nameOf(editor), 64)}
+                  </button>
+                ))}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
-export function OverlapView({ agents, onSelect }: ViewProps) {
-  const data = useMemo(() => {
-    const overlaps = findOverlaps(agents);
+export function OverlapView({ report, onSelect }: { report: OverlapReport; onSelect: ViewProps["onSelect"] }) {
+  const { people, conflicts, harnesses } = useMemo(() => {
     const involved = new Map<string, Agent>();
-    overlaps.forEach((o) => o.agents.forEach((a) => involved.set(a.id, a)));
-    // Everyone open is on the map; the ones in no conflict show as in sync
-    agents.filter((a) => open(a.status)).slice(0, 14).forEach((a) => involved.set(a.id, a));
+    report.live.forEach((o) => o.sessions.forEach((a) => involved.set(a.id, a)));
+    report.open.slice(0, 14).forEach((a) => involved.set(a.id, a));
     const people: OverlapPerson[] = [...involved.values()].map((a) => ({
       id: a.id,
-      // The map shows a person's first word as their name – keep the first few words together
-      name: a.title.split(/\s+/).slice(0, 3).join("\u00a0"),
+      name: nameOf(a).split(/\s+/).slice(0, 3).join("\u00a0"),
       note: [repoOf(a), a.branch, plain(a.lastActivity)].filter(Boolean).join(" · "),
     }));
-    const conflicts: OverlapConflict[] = overlaps.map((o) => {
-      const openCount = o.agents.filter((a) => open(a.status)).length;
-      const severity: OverlapConflict["severity"] =
-        o.kind === "files" ? (openCount >= 2 ? "high" : openCount === 1 ? "medium" : "low") : "medium";
-      const title =
-        o.kind === "files"
-          ? `Both edited ${o.files[0]}${o.files.length > 1 ? ` and ${o.files.length - 1} more file${o.files.length > 2 ? "s" : ""}` : ""} in ${o.repo}`
-          : `${o.agents.length} agents work on branch ${o.branch} in ${o.repo} at the same time`;
-      return {
-        id: o.id,
-        label: o.kind === "files" ? "Same files" : "Same branch",
-        title,
-        severity,
-        sides: o.agents.map((a) => ({ personId: a.id, agentName: HARNESS[a.source].name, harness: a.source })),
-      };
-    });
+    const conflicts: OverlapConflict[] = report.live.map((o) => ({
+      id: o.id,
+      label: o.kind === "files" ? "Same files" : "Same branch",
+      severity: o.kind === "files" ? "high" : "medium",
+      title: o.kind === "files"
+        ? `Both edited ${repoName(o.files[0].repo)}/${o.files[0].path}${o.files.length > 1 ? ` and ${o.files.length - 1} more` : ""}`
+        : `${o.sessions.length} sessions on ${o.branch} in ${repoName(o.repo)}`,
+      sides: o.sessions.map((a) => ({ personId: a.id, agentName: HARNESS[a.source].name, harness: a.source })),
+    }));
     const harnesses: Record<string, OverlapHarness> = Object.fromEntries(
       (Object.keys(HARNESS) as Harness[]).map((h) => [h, { name: HARNESS[h].name, logo: harnessLogo(h, 16) }]),
     );
     return { people, conflicts, harnesses };
-  }, [agents]);
+  }, [report]);
 
   return (
-    <AgentOverlapMap
-      title="Agents touching the same code"
-      people={data.people}
-      conflicts={data.conflicts}
-      harnesses={data.harnesses}
-      onSelectPerson={(id) => id && onSelect(id)}
-    />
+    <>
+      {people.length ? (
+        <AgentOverlapMap title="Open sessions" people={people} conflicts={conflicts} harnesses={harnesses}
+          onSelectPerson={(id) => id && onSelect(id)} />
+      ) : <p className="muted">No open sessions in a repository.</p>}
+      {report.live.map((o) => o.kind === "files" && <FileEditors key={o.id} pair={o} onSelect={onSelect} />)}
+      {report.history.length > 0 && (
+        <details className="overlap-history">
+          <summary>Earlier file overlaps · {report.history.length}</summary>
+          {report.history.map((o) => <FileEditors key={o.id} pair={o} onSelect={onSelect} />)}
+        </details>
+      )}
+    </>
   );
 }
 

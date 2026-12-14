@@ -29,6 +29,10 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 
 The dashboard, side panel and menu bar count each session and subagent once in the selected time window. In the menu bar, ▶ means working, ! means needs you and × means failed.
 
+## Same code
+
+The map groups shared files by independent session pair, including edits by nested agents across Git worktrees. Select a file’s editor to see the actual agent. Siblings in one session never trigger an alert against each other. When either session finishes, its file overlaps move to **Earlier file overlaps**. A busy subagent keeps its session open. Shared branch warnings remain separate.
+
 ## Install
 
 Download the latest `.dmg` from [Releases](https://github.com/ohadbachner/agent-crew/releases/latest): `aarch64` is for Apple silicon, `x64` for Intel.

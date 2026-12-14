@@ -220,3 +220,11 @@ a { color: var(--accent); cursor: pointer; }
 .timeline-attention strong { color: var(--hot); }
 .timeline-attention strong[data-status="failed"] { color: #dc2626; }
 .timeline-attention span { flex: 1; min-width: 0; text-align: start; color: var(--body); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.file-editors { width: 100%; margin-top: 14px; table-layout: fixed; border-spacing: 0; background: var(--panel); box-shadow: 0 0 0 1px var(--line); border-radius: 12px; font-size: 13px; }
+.file-editors :is(th, td) { text-align: start; padding: 10px 14px; overflow-wrap: anywhere; }
+.file-editors tbody :is(th, td) { font-weight: 400; border-top: 1px solid var(--line); }
+.file-editors button { display: block; border: 0; padding: 4px 0; background: transparent; cursor: pointer; text-align: start; color: var(--accent); overflow-wrap: anywhere; }
+.file-editors button:hover { text-decoration: underline; }
+.overlap-history { margin-block: 20px; }
+.overlap-history summary { cursor: pointer; color: var(--body); font-size: 13px; font-weight: 600; }
