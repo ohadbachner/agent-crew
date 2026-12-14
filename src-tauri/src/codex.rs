@@ -15,6 +15,7 @@ pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, d
     let root = home.join(".codex/sessions");
     let mut out = Vec::new();
     let today = Local::now().date_naive();
+    let names = crate::session_files::codex_names(&home);
     for d in 0..=days {
         let day = today - Duration::days(d);
         let dir = root.join(format!("{:04}/{:02}/{:02}", day.year(), day.month(), day.day()));
@@ -45,7 +46,9 @@ pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, d
             if a.id.is_empty() {
                 a.id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             }
-            if a.title.is_empty() {
+            if let Some(name) = names.get(&a.id) {
+                a.title = name.clone();
+            } else if a.title.is_empty() {
                 a.title = a.last_prompt.as_deref().map(|p| clip(p, 60)).unwrap_or_else(|| "Codex session".into());
             }
             if let Some(cwd) = &a.cwd {
@@ -96,6 +99,9 @@ fn apply(st: &mut ParseState, v: &Value) {
         if let Some(text) = v["payload"]["message"].as_str() {
             if ts.is_none_or(|t| t >= st.agent.updated_at) {
                 st.agent.last_prompt = Some(clip(text, 400));
+                if !text.trim_start().starts_with('<') {
+                    st.agent.last_input_at = st.agent.last_input_at.max(ts.unwrap_or(0));
+                }
                 st.note_text(text);
             }
         }
@@ -183,6 +189,9 @@ fn apply(st: &mut ParseState, v: &Value) {
                         }
                         st.note_text(t);
                         st.agent.last_prompt = Some(clip(t, 400));
+                        if !t.trim_start().starts_with('<') {
+                            st.agent.last_input_at = st.agent.last_input_at.max(ts);
+                        }
                     }
                 }
             }

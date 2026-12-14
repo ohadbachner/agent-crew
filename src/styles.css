@@ -347,3 +347,87 @@ a { color: var(--accent); cursor: pointer; }
 .session-results span { flex: 1; min-width: 0; }
 .session-results strong, .session-results small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-results small { color: var(--muted); font-size: 11px; }
+
+/* Personal settings and local reports */
+.page-buttons, .report-link, .mini-pages, .personal > header, .report-toolbar, .pref-action, .pref-group > label,
+.pref-foot, .pace-note, .pace-buttons, .report-origin, .report-group h3 { display: flex; align-items: center; gap: 8px; }
+.page-buttons { margin-left: auto; flex: none; gap: 4px; }
+.viewbar .page-buttons { margin-bottom: 5px; }
+.viewbar .overlap-alert { margin-left: 0; }
+.report-link, .personal-link, .rename button, .pace-note button {
+  background: none; border: none; color: var(--accent); font-size: 12px; font-weight: 550; cursor: pointer; padding: 5px 0;
+}
+.report-link { color: var(--body); gap: 6px; font-size: 13px; padding: 7px 9px; border-radius: 9px; }
+.report-link:is(:hover,[aria-pressed=true]) { color: var(--ink); background: var(--chip); }
+.personal-link:disabled { opacity: .5; cursor: wait; }
+.personal-link:hover, .rename button:hover, .pace-note button:hover { text-decoration: underline; }
+.mini-pages { justify-content: space-between; padding: 0 3px 6px 6px; margin-top: -4px; color: var(--muted); font-size: 11px; }
+.mini-pages .report-link { font-size: 12px; }
+.mini__meta > span { overflow: hidden; text-overflow: ellipsis; }
+.mini__meta > span:first-child { flex: none; }
+.mini__meta > span + span::before { content: "·"; padding-right: 6px; }
+.mini__name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.mini__section[data-quiet] .mini__row { opacity: .88; }
+.rename { margin: 6px 0; text-align: left; }
+.rename input { width: 100%; padding: 8px; font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.rename > div { display: flex; gap: 10px; flex-wrap: wrap; }
+.rename small, .personal [role=alert] { color: var(--hot); }
+.message-title { display: inline; margin: 4px 8px 0 0; }
+.personal-page { background: var(--bg); }
+.crew > .personal { max-width: 680px; padding: 12px 0 40px; }
+.personal { font-size: 14px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.personal > header, .report-toolbar, .pref-group > label, .pref-action, .pref-foot, .report-group h3 { justify-content: space-between; }
+.personal h2 { margin: 0; font-size: 24px; letter-spacing: -.035em; }
+.personal-intro, .report-empty { color: var(--muted); margin: 6px 0 18px; font-size: 13px; line-height: 1.5; }
+.personal h3 { margin: 20px 0 8px; letter-spacing: -.01em; font-size: 15px; font-weight: 600; }
+.pref-group, .report-group, .report-totals { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.pref-group { padding: 0 16px; }
+.pref-group > label, .pref-action { padding: 14px 0; gap: 16px; }
+.pref-group > label + *, .report-group article { border-top: 1px solid var(--line); }
+.pref-group label > span, .pref-action > span { font-weight: 500; }
+.pref-group small, .pref-foot small, .report-group small { color: var(--muted); font-size: 12px; font-weight: 400; display: block; }
+.pref-group small { margin-top: 4px; max-width: 370px; }
+.pref-group select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; color: var(--ink); background: var(--chip); }
+.pref-group input[role=switch] { appearance: none; position: relative; margin: 0; border: 0; border-radius: 12px; width: 36px; height: 22px; flex: none; cursor: pointer; background: var(--faint); }
+.pref-group input[role=switch]::before { content: ""; position: absolute; border-radius: 50%; width: 18px; height: 18px; background: white; top: 2px; left: 2px; box-shadow: 0 1px 3px #0002; }
+.pref-group input[role=switch]:checked { background: #168653; }
+.pref-group input[role=switch]:checked::before { left: 16px; }
+.pref-foot { margin: 10px 2px; flex-wrap: wrap; }
+.pref-action button { flex: none; }
+.report-toolbar { margin: 18px 0; }
+.report-date { font-size: 16px; font-weight: 600; }
+.report-totals { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 16px 0; text-align: center; font-size: 12px; color: var(--muted); }
+.report-totals > div + div { border-left: 1px solid var(--line); }
+.report-totals b { display: block; font-size: 24px; color: var(--ink); font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.report-group { margin-top: 16px; overflow: hidden; }
+.report-group h3 { margin: 0; padding: 12px 16px; background: color-mix(in srgb, var(--chip) 65%, var(--panel)); }
+.report-group article { padding: 14px 16px; }
+.report-origin { margin-bottom: 7px; font-size: 12px; gap: 6px; color: var(--muted); }
+.report-origin time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.report-group p { color: var(--body); line-height: 1.5; font-size: 13px; margin: 5px 0; }
+.report-group small { margin-top: 5px; flex: none; }
+.report-group details { margin: 8px 0; }
+.report-group summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--body); }
+.report-group details p { padding-left: 10px; border-left: 2px solid var(--line); }
+.report-group h3 small { margin: 0; }
+.mini .personal { padding: 4px 6px 12px; font-size: 13px; }
+.mini .personal h2 { font-size: 19px; }
+.mini .personal-intro { font-size: 12px; margin-bottom: 10px; }
+.mini .pref-group { padding: 0 12px; }
+.mini .pref-group > label { gap: 10px; padding: 12px 0; }
+.mini .pref-group small { font-size: 11.5px; }
+.mini .pref-group select { max-width: 120px; padding: 5px 3px; }
+.mini .report-group article, .mini .report-group h3 { padding: 11px 12px; }
+.pace-note, .reviews .pace-note[role=status] {
+  flex-wrap: wrap; padding: 10px 16px; background: color-mix(in srgb, #16a34a 7%, var(--panel));
+  font-size: 13px; line-height: 1.45; border-bottom: 1px solid var(--line); justify-content: space-between;
+}
+.pace-note span { display: block; color: var(--body); }
+.pace-buttons { gap: 16px; }
+.pace-note.pace-review, .reviews .pace-note.pace-review { background: color-mix(in srgb, #f59e0b 11%, var(--panel)); }
+.mini .pace-note { font-size: 12px; gap: 4px; padding: 8px 12px; }
+@media (max-width: 360px) {
+  .mini-pages .report-link svg { display: none; }
+  .mini-pages { flex-wrap: wrap; }
+  .pref-group > label, .pref-action { flex-wrap: wrap; }
+}

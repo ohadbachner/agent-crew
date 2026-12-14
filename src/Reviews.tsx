@@ -1,3 +1,5 @@
+import { ApprovalNotice, recordDecision, useBreak } from "./Pace";
+import type { Agent } from "./types";
 import { useEffect, useRef, useState } from "react";
 import { call, isMock } from "./api";
 import { Button } from "./affect/button";
@@ -34,15 +36,16 @@ function useLive<T>(cmd: string, empty: T) {
 }
 
 export function Edge() {
+  const { due } = useBreak();
   const count = useLive("review_count", 0);
-  const label = count ? `Open Agent Crew, ${count} request${count === 1 ? "" : "s"}` : "Open Agent Crew panel";
+  const label = count ? `Open Agent Crew, ${count} request${count === 1 ? "" : "s"}` : due ? "Open Agent Crew panel for a break reminder" : "Open Agent Crew panel";
   return (
     <button className="edge" aria-label={label} title={label + " (⌥⌘J)"} onClick={() => void call("toggle_mini")}>
       <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         {[0,1,2,3,4,5,6,7,8].map(i => <rect key={i} x={2 + i % 3 * 7} y={2 + Math.floor(i / 3) * 7}
           width="5" height="5" rx="1.5" opacity={0.35 + i * 0.08} />)}
       </svg>
-      {count ? <strong>{count}</strong> : <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      {count ? <strong>{count}</strong> : due ? <strong aria-hidden="true">Ⅱ</strong> : <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
         <path d="M9 3 5 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       </svg>}
     </button>
@@ -51,7 +54,8 @@ export function Edge() {
 
 const EMPTY: Request[] = [];
 
-export function Reviews() {
+export function Reviews({ agents = [] }: { agents?: Agent[] }) {
+  const title = (r: Request) => agents.find(a => a.source === r.provider && a.id === r.session && a.cwd === r.cwd)?.title;
   const pending = useLive("pending_approvals", EMPTY);
   const [notice, setNotice] = useState("");
   const [sent, setSent] = useState("");
@@ -64,17 +68,19 @@ export function Reviews() {
       setNotice("Request closed. Check the original session.");
     }
   }, [active, selected]);
-  if (!pending.length && !notice) return null;
+  if (!pending.length && !notice) return <ApprovalNotice />;
   return (
     <section className="reviews" aria-label="Live requests">
+      <ApprovalNotice />
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
-      {active ? <Review key={active.id} request={active} onBack={() => setSelected("")}
-        onSend={async (decision, message) => {
+      {active ? <Review key={active.id} request={active} title={title(active)} onBack={() => setSelected("")}
+        onSend={async (decision, message, elapsed) => {
           if (posting.current) return;
           posting.current = true;
           const { id, session, provider } = active;
           try {
             await call("answer_approval", { id, session, provider, decision, message });
+            recordDecision(decision === "allow", elapsed);
             setSent(id);
             setSelected("");
             setNotice(decision === "original" ? "Returned to the original tool." :
@@ -88,7 +94,7 @@ export function Reviews() {
         pending.filter(p => p.id !== sent).map(p => (
           <button key={p.id} className="review-line" onClick={() => { setNotice(""); setSelected(p.id); }}>
             {harnessLogo(p.provider, 18)}
-            <span>{HARNESS[p.provider].name} · {p.cwd.split("/").pop() || p.cwd} · {p.session.slice(-6)}</span>
+            <span>{HARNESS[p.provider].name} · {title(p) || p.cwd.split("/").pop() || p.cwd} · {p.session.slice(-6)}</span>
             <b>Review command</b>
           </button>
         ))}
@@ -96,18 +102,20 @@ export function Reviews() {
   );
 }
 
-export function Review({ request: r, onSend, onBack }: {
+export function Review({ request: r, title, onSend, onBack }: {
   request: Request;
-  onSend: (decision: Choice, message: string) => Promise<void>;
+  title?: string;
+  onSend: (decision: Choice, message: string, elapsed: number) => Promise<void>;
   onBack: () => void;
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const opened = useRef(performance.now());
   const expires = useRef(Date.now() + r.remainingMs);
   const send = async (decision: Choice) => {
     if (sending || Date.now() >= expires.current) return;
     setSending(true);
-    try { await onSend(decision, text.trim()); } finally { setSending(false); }
+    try { await onSend(decision, text.trim(), performance.now() - opened.current); } finally { setSending(false); }
   };
   const busy = sending || r.remainingMs < 500;
   return <div className="review-detail">
@@ -117,6 +125,7 @@ export function Review({ request: r, onSend, onBack }: {
       <span>{Math.ceil(r.remainingMs / 1000)}s</span>
       <button onClick={onBack} disabled={sending}>Back</button>
     </div>
+    {title && <strong>{title}</strong>}
     <div className="review-identity">Session {r.session}</div>
     <code dir="ltr">{r.cwd}</code>
     <strong>Allow this shell command once?</strong>

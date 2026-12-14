@@ -1,3 +1,7 @@
+import { PageButtons, Settings, type Page } from "./Settings";
+import { DailyReport } from "./DailyReport";
+import { BreakNotice, usePromptActivity } from "./Pace";
+import { projectName, usePreferences, withNames } from "./personal";
 import { emit } from "@tauri-apps/api/event";
 import { MessageComposer, SessionFinder, supportsMessages, type Recipient } from "./Messages";
 import { Reviews, ReviewSetup } from "./Reviews";
@@ -10,7 +14,7 @@ import { IconButton } from "./affect/icon-button";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { Tooltip } from "./affect/tooltip";
 import { call, isMock, pollCrew, readCrew } from "./api";
-import { harnessLogo } from "./logos";
+import { HARNESS, harnessLogo } from "./logos";
 import type { Agent, Status } from "./types";
 import { FILTER_KEY, FILTER_NAMES, filterAgents, selectedFilter, activityText, flatten, groupByStatus, isBusy, isOpenAgent, selectedHours, trayCounts } from "./status";
 import { useIssueMap } from "./linear";
@@ -28,6 +32,8 @@ function ago(ms: number) {
 }
 
 export default function Mini() {
+  const [page, setPage] = useState<Page>(null);
+  const prefs = usePreferences();
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [finding, setFinding] = useState(false);
   const select = (agent: Recipient) => {
@@ -39,7 +45,8 @@ export default function Mini() {
   const [setup, setSetup] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
-  const agents = snapshot?.agents;
+  const agents = useMemo(() => snapshot ? withNames(snapshot.agents, prefs) : undefined, [snapshot, prefs]);
+  usePromptActivity(agents);
   const [mode, setMode] = useState<Mode>(() => {
     const saved = localStorage.getItem(MODE_KEY);
     return saved === "graph" || saved === "list" ? saved : "board";
@@ -79,7 +86,7 @@ export default function Mini() {
   const visible = useMemo(() => filterAgents(agents ?? [], filter), [agents, filter]);
   const issues = useIssueMap(mode === "board" ? visible : open, linear);
   const graph = useMemo(() => {
-    const kids = open.map((a) => toCrew(a, issues));
+    const kids = open.map((a) => toCrew(a, issues, prefs.branches));
     const root: CrewAgent = {
       id: "you",
       name: "You",
@@ -94,7 +101,7 @@ export default function Mini() {
       ...a.children.map((c) => ({ id: c.id, from: a.id, to: c.id, label: c.kind })),
     ]);
     return { root, handoffs };
-  }, [open, issues, working, waiting, failed]);
+  }, [open, issues, working, waiting, failed, prefs.branches]);
 
   // Counts next to the menu bar icon
   useEffect(() => {
@@ -105,6 +112,15 @@ export default function Mini() {
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
   const hide = () => void call("toggle_mini").catch(() => {});
 
+  function show(next: Page) {
+    if (sending) return;
+    setSetup(false);
+    setFinding(false);
+    setRecipient(null);
+    setPage(next);
+    body.current?.scrollTo(0, 0);
+  }
+
   return (
     <div className="mini">
       <header className="mini__bar" data-tauri-drag-region>
@@ -112,7 +128,7 @@ export default function Mini() {
           size="sm"
           aria-label="Side panel view"
           value={mode}
-          onChange={setMode}
+          onChange={next => { setPage(null); setMode(next); }}
           options={[
             { value: "board", label: "Board" },
             { value: "graph", label: "Graph" },
@@ -123,6 +139,7 @@ export default function Mini() {
         <Tooltip content="Set up approvals">
           <IconButton label="Set up approvals" variant="ghost" size="sm" aria-expanded={setup}
             onClick={() => {
+              setPage(null);
               if (!setup) body.current?.scrollTo(0, 0);
               setSetup(!setup);
             }} icon={
@@ -140,12 +157,18 @@ export default function Mini() {
         </Tooltip>
       </header>
 
-      <Reviews />
+      <Reviews agents={agents} />
+      {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
+        {page === "settings" ? <Settings onClose={() => show(null)} /> :
+          page === "report" ? <DailyReport onClose={() => show(null)} /> : <>
+        <div className="mini-pages">
+          <span>{snapshot ? (mode === "board" ? FILTER_NAMES[filter] + " · " : "") + "Last " + snapshot.hours + " hours" : "Agent Crew"}</span>
+          <PageButtons page={page} onPage={show} />
+        </div>
         {setup && <ReviewSetup onClose={() => setSetup(false)} />}
-        {snapshot && (
+        {snapshot && mode !== "board" && !!(working || waiting || failed) && (
           <div className="mini__window">
-            <span>{mode === "board" && FILTER_NAMES[filter] + " · "}Last {snapshot.hours} hours</span>
             <span className="mini__counts" aria-label={`${working} working, ${waiting} need you, ${failed} failed`}>
               {working > 0 && <Badge tone="info" dot live size="sm">{working}</Badge>}
               {waiting > 0 && <Badge tone="warning" dot size="sm">{waiting}</Badge>}
@@ -203,6 +226,7 @@ export default function Mini() {
             <Section title="Finished" list={groups.done.filter((a) => !isOpenAgent(a))} onOpen={openAgent} onMessage={onMessage} quiet />
           </section>
         )}
+        </>}
       </div>
       {finding && <SessionFinder onSelect={select} onClose={() => setFinding(false)} />}
       {recipient && <MessageComposer key={recipient.source + recipient.id + recipient.cwd} agent={recipient}
@@ -244,6 +268,7 @@ function Section({ title, list, onOpen, onMessage, quiet }: { onMessage?: (agent
 const DOT: Record<Status, string> = { active: "#3b82f6", waiting: "#f59e0b", idle: "#a1a1aa", done: "#22c55e", failed: "#ef4444" };
 
 function MiniRow({ a, onOpen }: { a: Agent; onOpen: (id: string) => void }) {
+  const prefs = usePreferences();
   const pct = Math.min(100, (a.contextTokens / contextLimit(a)) * 100);
   const working = a.children.filter((c) => c.status === "active").length;
   return (
@@ -253,7 +278,7 @@ function MiniRow({ a, onOpen }: { a: Agent; onOpen: (id: string) => void }) {
         <i style={{ background: DOT[a.status] }} data-live={a.status === "active" || undefined} />
       </span>
       <span className="mini__main">
-        <span className="mini__name">{a.title}</span>
+        <span className="mini__name" title={a.title}>{a.title}</span>
         {a.status === "active" ? (
           <span className="mini__now">
             <ThinkingLoader size="sm" variant="plain" phases={[plain(a.lastActivity) ?? "Working…"]} />
@@ -262,8 +287,9 @@ function MiniRow({ a, onOpen }: { a: Agent; onOpen: (id: string) => void }) {
           <span className="mini__act">{plain(activityText(a)) ?? "—"}</span>
         )}
         <span className="mini__meta">
-          {a.repoName && <span>{a.repoName}</span>}
-          {a.branch && a.branch !== a.repoName && <span className="mono">{a.branch}</span>}
+          <span>{HARNESS[a.source].name}</span>
+          {prefs.names !== "project" && projectName(a) && <span>{projectName(a)}</span>}
+          {prefs.branches && a.branch && a.branch !== a.repoName && <span className="mono">{a.branch}</span>}
           {working > 0 && <span>+{working} sub-agent{working > 1 ? "s" : ""}</span>}
         </span>
         <span className="mini__ctx">

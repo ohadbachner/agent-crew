@@ -1,10 +1,14 @@
+import { displayName, usePreferences } from "./personal";
+import { Rename } from "./Settings";
+import { redact } from "./privacy";
+import { recordInput } from "./Pace";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Agent } from "./types";
 import { call } from "./api";
 import { HARNESS, harnessLogo } from "./logos";
 import { Button } from "./affect/button";
 
-export type Recipient = Pick<Agent, "id" | "source" | "cwd" | "title">;
+export type Recipient = Pick<Agent, "id" | "source" | "cwd" | "title" | "originalTitle">;
 type Route = "queue" | "inbox" | "resume";
 export function supportsMessages(a: Agent) {
   return (a.source === "claude" || a.source === "codex") && a.kind === "session"
@@ -21,6 +25,7 @@ export const actions = {
 export function MessageComposer({ agent, drafts, onClose, setBusy }: {
   agent: Recipient; drafts: Map<string, string>; onClose: () => void; setBusy: (value: boolean) => void;
 }) {
+  const prefs = usePreferences();
   const key = agent.source + agent.id + agent.cwd;
   const [text, setText] = useState(() => drafts.get(key) ?? "");
   const [route, setRoute] = useState<Route>();
@@ -55,6 +60,7 @@ export function MessageComposer({ agent, drafts, onClose, setBusy }: {
     setError("");
     try {
       const receipt = await call<string>("send_message", { session, expected: route, text });
+      recordInput();
       edit("");
       setNotice(receipt);
     } catch (e) {
@@ -72,7 +78,8 @@ export function MessageComposer({ agent, drafts, onClose, setBusy }: {
       <span title={agent.id}>…{agent.id.slice(-8)}</span>
       <button onClick={onClose} disabled={sending} aria-label="Close message">×</button>
     </header>
-    <div className="message-title">{agent.title}</div>
+    <div className="message-title" title={redact(agent.originalTitle ?? agent.title)}>{displayName(agent, prefs)}</div>
+    <Rename agent={agent} />
     <div className="message-path" dir="ltr">{agent.cwd}</div>
     <textarea rows={3} autoFocus autoCorrect="off" autoCapitalize="none" spellCheck={false} value={text} disabled={sending} aria-label="Message text"
       placeholder="Write a message…" onChange={e => edit(e.target.value)} />
@@ -88,12 +95,12 @@ export function MessageComposer({ agent, drafts, onClose, setBusy }: {
   </section>;
 }
 
-type Saved = { provider: "claude" | "codex"; cwd: string; title: string; id: string; updatedAt: number };
+type Saved = { originalTitle?: string; provider: "claude" | "codex"; cwd: string; title: string; id: string; updatedAt: number };
 
 export function filterSessions(rows: Saved[], query: string) {
   const words = query.toLowerCase().trim().split(/\s+/);
   return rows.filter(row => {
-    const match = [HARNESS[row.provider].name, row.title, row.cwd, row.id].join(" ").toLowerCase();
+    const match = [HARNESS[row.provider].name, row.title, row.originalTitle, row.cwd, row.id].join(" ").toLowerCase();
     return words.every(w => match.includes(w));
   });
 }
@@ -105,17 +112,20 @@ export function SessionFinder({ onSelect, onClose }: { onSelect: (a: Recipient) 
   useEffect(() => {
     void call<Saved[]>("message_history").then(setRows, () => setFailed(true));
   }, []);
-  const matches = rows && filterSessions(rows, query);
+  const prefs = usePreferences();
+  const matches = rows && filterSessions(rows.map(row => ({
+    ...row, originalTitle: row.title, title: displayName({ ...row, source: row.provider }, prefs),
+  })), query);
   return <section className="message-box" aria-label="Find session">
     <header><strong>All local sessions</strong><button aria-label="Close search" onClick={onClose}>×</button></header>
     <input type="search" autoFocus value={query} onChange={e => setQuery(e.target.value)}
       placeholder="Search by title, tool, folder or ID" aria-label="Search sessions" />
     {failed ? <p role="alert">Couldn’t read local sessions.</p> : !matches ? <p>Reading session history…</p> :
       matches.length === 0 ? <p>No matching sessions.</p> :
-      <div className="session-results">{matches.map(({provider, id, title, cwd, updatedAt}) =>
-        <button key={provider + id} onClick={() => onSelect({ source: provider, id, title, cwd })}>
+      <div className="session-results">{matches.map(({provider, id, title, originalTitle, cwd, updatedAt}) =>
+        <button key={provider + id} onClick={() => onSelect({ source: provider, id, title: originalTitle ?? title, cwd })}>
           {harnessLogo(provider, 17)}
-          <span><strong>{title}</strong><small dir="ltr">{cwd}</small>
+          <span><strong>{title}</strong><small dir="ltr">{HARNESS[provider].name} · {cwd}</small>
             <small>{new Date(updatedAt).toLocaleString()} · …{id.slice(-8)}</small></span>
         </button>)}</div>}
   </section>;

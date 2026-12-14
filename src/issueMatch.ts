@@ -14,7 +14,7 @@ function firstId(text?: string | null) {
 
 export function issueIdOf(a: Agent) {
   // A long-running session may have discussed other tickets in earlier turns.
-  return firstId(a.branch) ?? firstId(a.lastPrompt) ?? a.issueIds?.map(firstId).find(Boolean) ?? firstId(a.title) ?? null;
+  return firstId(a.branch) ?? firstId(a.lastPrompt) ?? a.issueIds?.map(firstId).find(Boolean) ?? firstId(a.originalTitle ?? a.title) ?? null;
 }
 
 export function members(agents: Agent[]): Agent[] {
