@@ -1,0 +1,7 @@
+# Agent Crew for macOS
+
+This is the one-time installer for the [Agent Crew desktop app](https://github.com/ohadbachner/agent-crew). Run the command in the main README with Node 20 or newer on a Mac.
+
+The installer selects Apple silicon or Intel, checks the release archive’s SHA-256 digest, verifies the app bundle and installs it in `/Applications`. Pass `--user` for `~/Applications` or `--app-dir <folder>` for a custom location. It leaves existing copies alone. Updating or removing this helper does not update or remove the Mac app.
+
+The app is ad hoc signed and has not been notarized by Apple. Open it from Finder. Use **Settings → Updates** for future versions.
