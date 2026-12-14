@@ -42,14 +42,16 @@ Nothing is sent anywhere, except Linear lookups after you connect Linear. You si
 
 ## Build from source
 
-You need Rust, Node 20+ and an [affectUI Pro](https://www.affectui.com/pricing) access key. A few views are affectUI Pro components, which are paid and not in this repo.
+You need Rust and Node 20+. No paid key is needed.
 
 ```bash
 npm install
-AFFECTUI_TOKEN=aui_… npm run setup   # downloads the Pro components
-npm run tauri dev                   # run
-npm run tauri build                 # build the .app
+npm run setup          # installs the views
+npm run tauri dev      # run
+npm run tauri build    # build the .app
 ```
+
+Five views (Crew, Board, Fleet, Timeline, Same code) use [affectUI Pro](https://www.affectui.com/pricing) components in the official releases. Those are paid and not in this repo. Without a key, `npm run setup` puts free MIT versions from `src/fallback/` in their place. They show the same data, only simpler. With a key, `AFFECTUI_TOKEN=aui_… npm run setup` downloads the Pro ones. `npm run setup -- --fallback` switches back to the free ones.
 
 Debug what the app sees: `src-tauri/target/debug/agent-crew --dump 24`.
 
@@ -66,4 +68,4 @@ The **Release** workflow builds both Mac targets, signs the update, and publishe
 
 ## License
 
-[MIT](LICENSE). The affectUI free components in `src/affect/` are MIT-licensed by affectUI. The affectUI Pro components are not part of this repo. Brand logos come from [simple-icons](https://simpleicons.org) (CC0). Agent app icons are read from the apps installed on your Mac at runtime.
+[MIT](LICENSE). The affectUI free components in `src/affect/` are MIT-licensed by affectUI. The affectUI Pro components are not part of this repo; `src/fallback/` holds free MIT stand-ins for them. Brand logos come from [simple-icons](https://simpleicons.org) (CC0). Agent app icons are read from the apps installed on your Mac at runtime.
