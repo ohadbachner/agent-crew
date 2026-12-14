@@ -1,7 +1,7 @@
 //! Reads Cursor's agent chats ("composers") from its local state database,
 //! read-only. Re-queried only when the database changes.
 
-use crate::claude::ACTIVE_MS;
+use crate::status::{Activity, Request};
 use crate::model::{clip, Agent};
 use once_cell::sync::Lazy;
 use rusqlite::{Connection, OpenFlags};
@@ -9,7 +9,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-static CACHE: Lazy<Mutex<(i64, i64, Vec<Agent>)>> = Lazy::new(|| Mutex::new((0, 0, vec![])));
+type Snapshot = Vec<(Agent, Activity)>;
+static CACHE: Lazy<Mutex<(i64, i64, Snapshot)>> = Lazy::new(|| Mutex::new((0, 0, vec![])));
 
 fn db_path() -> Option<PathBuf> {
     Some(dirs::home_dir()?.join("Library/Application Support/Cursor/User/globalStorage/state.vscdb"))
@@ -29,27 +30,42 @@ pub fn scan(since_ms: i64, now: i64) -> Vec<Agent> {
     {
         let c = CACHE.lock().unwrap();
         if c.0 == st && c.1 == since_ms / 60_000 {
-            return restatus(c.2.clone(), now);
+            return restatus(c.2.clone(), since_ms, now);
         }
     }
     let agents = read(&path, since_ms).unwrap_or_default();
     *CACHE.lock().unwrap() = (st, since_ms / 60_000, agents.clone());
-    restatus(agents, now)
+    restatus(agents, since_ms, now)
 }
 
-fn restatus(mut v: Vec<Agent>, now: i64) -> Vec<Agent> {
-    for a in &mut v {
-        if a.status != "active" && a.status != "failed" {
-            a.status = if now - a.updated_at < 30 * 60_000 { "waiting" } else { "done" }.into();
-        }
-        if a.status == "active" && now - a.updated_at > 10 * ACTIVE_MS {
-            a.status = "idle".into();
-        }
+fn restatus(snapshot: Snapshot, since_ms: i64, now: i64) -> Vec<Agent> {
+    snapshot.into_iter()
+        .filter(|(a, _)| a.updated_at >= since_ms)
+        .map(|(mut a, activity)| {
+            let updated = a.updated_at;
+            activity.report(&mut a, now, updated, false);
+            a
+        })
+        .collect()
+}
+
+fn activity(v: &Value, ts: i64) -> Activity {
+    let mut state = Activity::default();
+    let generating = v["generatingBubbleIds"].as_array().is_some_and(|ids| !ids.is_empty());
+    match v["status"].as_str().unwrap_or("") {
+        "error" | "failed" => state.fail(ts, "Cursor reported an error".into()),
+        "aborted" | "cancelled" | "canceled" => state.cancel(ts),
+        "completed" | "done" | "finished" => state.complete(ts),
+        "waitingForUserInput" | "waiting_for_user_input" => state.request(ts, "", Request::Input),
+        "waitingForApproval" | "waiting_for_approval" => state.request(ts, "", Request::Permission),
+        "generating" | "running" => state.progress(ts),
+        _ if generating => state.progress(ts),
+        _ => {}
     }
-    v
+    state
 }
 
-fn read(path: &PathBuf, since_ms: i64) -> rusqlite::Result<Vec<Agent>> {
+fn read(path: &PathBuf, since_ms: i64) -> rusqlite::Result<Snapshot> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.busy_timeout(std::time::Duration::from_millis(300))?;
     let mut stmt = conn.prepare(
@@ -72,16 +88,7 @@ fn read(path: &PathBuf, since_ms: i64) -> rusqlite::Result<Vec<Agent>> {
         a.started_at = v["createdAt"].as_i64().unwrap_or(0);
         a.updated_at = v["lastUpdatedAt"].as_i64().unwrap_or(a.started_at);
         a.context_tokens = v["contextTokensUsed"].as_u64().unwrap_or(0);
-        let generating = v["generatingBubbleIds"].as_array().map(|x| !x.is_empty()).unwrap_or(false);
-        let status = v["status"].as_str().unwrap_or("");
-        a.status = if generating || status == "generating" {
-            "active"
-        } else if status == "error" {
-            "failed"
-        } else {
-            "done"
-        }
-        .into();
+        let state = activity(&v, a.updated_at);
         let added = v["totalLinesAdded"].as_u64().unwrap_or(0);
         let removed = v["totalLinesRemoved"].as_u64().unwrap_or(0);
         if added + removed > 0 {
@@ -109,7 +116,7 @@ fn read(path: &PathBuf, since_ms: i64) -> rusqlite::Result<Vec<Agent>> {
         if let Some(c) = &a.cwd {
             a.project = crate::model::project_of(c);
         }
-        out.push(a);
+        out.push((a, state));
     }
     Ok(out)
 }
@@ -130,4 +137,38 @@ fn urldecode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn explicit_status_wins_over_age_and_stale_generation_flags() {
+        for (name, expected) in [
+            ("completed", "done"),
+            ("cancelled", "done"),
+            ("error", "failed"),
+            ("waitingForApproval", "waiting"),
+            ("waitingForUserInput", "waiting"),
+            ("generating", "active"),
+        ] {
+            let snapshot = json!({"status":name,"generatingBubbleIds":["old"]});
+            let mut a = Agent::default();
+            activity(&snapshot, 100).report(&mut a, 110, 100, false);
+            assert_eq!(a.status, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn cached_rows_age_to_idle_or_leave_the_window_without_becoming_requests() {
+        let a = Agent { updated_at: 100, ..Agent::default() };
+        let cached = vec![(a, activity(&json!({"status":"generating"}), 100))];
+        assert_eq!(restatus(cached.clone(), 99, 1_000_000)[0].status, "idle");
+        assert!(restatus(cached, 101, 1_000_000).is_empty());
+        let mut unknown = Agent::default();
+        activity(&json!({}), 100).report(&mut unknown, 110, 100, false);
+        assert_eq!(unknown.status, "idle");
+    }
 }

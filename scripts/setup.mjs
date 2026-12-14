@@ -27,8 +27,8 @@ if (forceFallback) {
   process.exit(0);
 }
 
-// With a key: download every Pro view that is missing or still a fallback
-const wanted = PRO.filter((n) => !existsSync(target(n)) || (token && isFallback(n)));
+// Refresh copied fallbacks after an update, leaving installed Pro files intact.
+const wanted = PRO.filter((n) => !existsSync(target(n)) || isFallback(n));
 if (token) {
   for (const name of wanted) {
     const res = await fetch(`https://www.affectui.com/r/${name}.json`, { headers: { Authorization: `Bearer ${token}` } });

@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AgentCrew, type CrewAgent, type CrewHandoff } from "./affect/agent-crew";
 import { watchConnection } from "./linearConnection";
 import { Badge } from "./affect/badge";
@@ -7,9 +7,10 @@ import { SegmentedControl } from "./affect/segmented-control";
 import { IconButton } from "./affect/icon-button";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { Tooltip } from "./affect/tooltip";
-import { call, isMock } from "./api";
+import { call, isMock, pollCrew, readCrew } from "./api";
 import { harnessLogo } from "./logos";
-import type { Agent, Project, Status } from "./types";
+import type { Agent, Status } from "./types";
+import { activityText, flatten, groupByStatus, isBusy, selectedHours, trayCounts } from "./status";
 import { useIssueMap } from "./linear";
 import { contextLimit, findOverlaps, plain, toCrew } from "./views";
 
@@ -17,8 +18,6 @@ import { contextLimit, findOverlaps, plain, toCrew } from "./views";
  * The side panel: a small always-on-top window at the edge of the screen.
  * What needs you first, then what works now, then what just finished.
  */
-
-const REFRESH_MS = 2000;
 
 function ago(ms: number) {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -29,58 +28,41 @@ function ago(ms: number) {
 }
 
 export default function Mini() {
-  const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
+  const agents = snapshot?.agents;
   const [mode, setMode] = useState<"graph" | "list">(() => (localStorage.getItem("agentCrew.mini") as "graph" | "list") || "graph");
   const [linear, setLinear] = useState(false);
   useEffect(() => localStorage.setItem("agentCrew.mini", mode), [mode]);
   useEffect(() => {
     return watchConnection(setLinear);
   }, []);
-  const [, tick] = useState(0);
-
-  const load = useCallback(async () => {
+  // The main window owns the time selector. Read it on each poll so a panel
+  // that was hidden during a change still catches up on its first refresh.
+  useEffect(() => pollCrew(async (current) => {
+    const hours = selectedHours();
     try {
-      const p = await call<Project[]>("get_crew", { hours: 24 });
-      setAgents(p.flatMap((x) => x.agents));
+      const projects = await readCrew(hours, () => current() && hours === selectedHours());
+      if (projects) setSnapshot({ agents: projects.flatMap((p) => p.agents), hours });
     } catch {
-      /* keep the last list */
+      // Keep the last complete snapshot and its original time window.
     }
-  }, []);
+  }), []);
 
-  useEffect(() => {
-    load();
-    const t = setInterval(load, REFRESH_MS);
-    const c = setInterval(() => tick((n) => n + 1), 10_000);
-    return () => {
-      clearInterval(t);
-      clearInterval(c);
-    };
-  }, [load]);
+  const groups = useMemo(() => groupByStatus(agents ?? []), [agents]);
+  const { working, waiting, failed } = trayCounts(groups);
+  const overlaps = useMemo(() => findOverlaps(agents ?? []).filter((o) => o.agents.filter((a) => a.status !== "done").length >= 2), [agents]);
 
-  const groups = useMemo(() => {
-    const all = agents ?? [];
-    const recentWait = (a: Agent) => a.status === "failed" || (a.status === "waiting" && Date.now() - a.updatedAt < 6 * 3600_000);
-    return {
-      needs: all.filter(recentWait).sort((x, y) => y.updatedAt - x.updatedAt),
-      working: all.filter((a) => a.status === "active" || (a.status === "idle" && Date.now() - a.updatedAt < 2 * 3600_000)).sort((x, y) => y.updatedAt - x.updatedAt),
-      done: all.filter((a) => a.status === "done").sort((x, y) => y.updatedAt - x.updatedAt).slice(0, 3),
-      overlaps: findOverlaps(all).filter((o) => o.agents.filter((a) => a.status !== "done").length >= 2),
-      working_n: all.filter((a) => a.status === "active").length,
-      waiting_n: all.filter(recentWait).length,
-    };
-  }, [agents]);
-
-  // The live graph: you on top, every open session below, their sub-agents under them
-  const open = useMemo(() => [...groups.needs, ...groups.working].slice(0, 10), [groups]);
+  // Keep a single tree per lead even when multiple descendants need attention.
+  const open = useMemo(() => (agents ?? []).filter((a) => flatten([a]).some(isBusy)), [agents]);
   const issues = useIssueMap(open, linear);
   const graph = useMemo(() => {
     const kids = open.map((a) => toCrew(a, issues));
     const root: CrewAgent = {
       id: "you",
       name: "You",
-      status: groups.working_n ? "active" : groups.waiting_n ? "waiting" : "idle",
+      status: "idle",
       model: `${open.length} open session${open.length === 1 ? "" : "s"}`,
-      activity: [groups.working_n && `${groups.working_n} working`, groups.waiting_n && `${groups.waiting_n} need you`].filter(Boolean).join(" · ") || "All quiet",
+      activity: [working && `${working} working`, waiting && `${waiting} need you`, failed && `${failed} failed`].filter(Boolean).join(" · ") || "All quiet",
       children: kids,
     };
     // A light runs from you each time you send a session a message, and from a session to each new sub-agent
@@ -89,12 +71,12 @@ export default function Mini() {
       ...a.children.map((c) => ({ id: c.id, from: a.id, to: c.id, label: c.kind })),
     ]);
     return { root, handoffs };
-  }, [open, issues, groups.working_n, groups.waiting_n]);
+  }, [open, issues, working, waiting, failed]);
 
   // Counts next to the menu bar icon
   useEffect(() => {
-    if (agents && !isMock) void call("set_tray_status", { working: groups.working_n, waiting: groups.waiting_n }).catch(() => {});
-  }, [agents, groups.working_n, groups.waiting_n]);
+    if (snapshot && !isMock) void call("set_tray_status", { working, waiting, failed, hours: Number(snapshot.hours) }).catch(() => {});
+  }, [snapshot?.hours, working, waiting, failed]);
 
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
   const hide = () => void (isMock ? undefined : getCurrentWindow().hide());
@@ -112,17 +94,18 @@ export default function Mini() {
             { value: "list", label: "List" },
           ]}
         />
-        <span className="mini__counts" data-tauri-drag-region>
-          {groups.working_n > 0 && (
+        <span className="mini__counts" data-tauri-drag-region aria-label={`${working} working, ${waiting} need you, ${failed} failed`}>
+          {working > 0 && (
             <Badge tone="info" dot live size="sm">
-              {groups.working_n}
+              {working}
             </Badge>
           )}
-          {groups.waiting_n > 0 && (
+          {waiting > 0 && (
             <Badge tone="warning" dot size="sm">
-              {groups.waiting_n}
+              {waiting}
             </Badge>
           )}
+          {failed > 0 && <Badge tone="danger" dot size="sm">{failed}</Badge>}
         </span>
         <Tooltip content="Open Agent Crew">
           <IconButton label="Open Agent Crew" variant="ghost" size="sm" onClick={() => openAgent()} icon={<ExpandGlyph />} />
@@ -133,22 +116,23 @@ export default function Mini() {
       </header>
 
       <div className="mini__body">
-        {groups.overlaps.length > 0 && (
-          <button className="mini__alert" onClick={() => openAgent(groups.overlaps[0].agents[0].id)}>
+        {snapshot && <div className="mini__window">Last {snapshot.hours} hours</div>}
+        {overlaps.length > 0 && (
+          <button className="mini__alert" onClick={() => openAgent(overlaps[0].agents[0].id)}>
             <Badge tone="danger" dot live size="sm">
               Same code
             </Badge>
             <span>
-              {groups.overlaps[0].kind === "files"
-                ? `${groups.overlaps[0].agents.map((a) => a.title.split(" ").slice(0, 2).join(" ")).join(" & ")} edit ${groups.overlaps[0].files[0]}`
-                : `${groups.overlaps[0].agents.length} agents on ${groups.overlaps[0].branch}`}
-              {groups.overlaps.length > 1 && ` · +${groups.overlaps.length - 1} more`}
+              {overlaps[0].kind === "files"
+                ? `${overlaps[0].agents.map((a) => a.title.split(" ").slice(0, 2).join(" ")).join(" & ")} edit ${overlaps[0].files[0]}`
+                : `${overlaps[0].agents.length} agents on ${overlaps[0].branch}`}
+              {overlaps.length > 1 && ` · +${overlaps.length - 1} more`}
             </span>
           </button>
         )}
 
         {!agents && <p className="mini__empty">Reading your agents…</p>}
-        {agents && !groups.needs.length && !groups.working.length && (
+        {agents && !waiting && !working && !failed && (
           <p className="mini__empty">All quiet. No agent is working or waiting for you.</p>
         )}
 
@@ -163,9 +147,11 @@ export default function Mini() {
         )}
         {mode === "list" && (
           <>
-            <Section title="Needs you" list={groups.needs} onOpen={openAgent} />
-            <Section title="Working" list={groups.working} onOpen={openAgent} />
-            <Section title="Just finished" list={groups.done} onOpen={openAgent} quiet />
+            <Section title="Needs you" list={groups.waiting} onOpen={openAgent} />
+            <Section title="Failed" list={groups.failed} onOpen={openAgent} />
+            <Section title="Working" list={groups.active} onOpen={openAgent} />
+            <Section title="Idle" list={groups.idle} onOpen={openAgent} quiet />
+            <Section title="Just finished" list={groups.done.slice(0, 3)} onOpen={openAgent} quiet />
           </>
         )}
       </div>
@@ -211,7 +197,7 @@ function MiniRow({ a, onOpen }: { a: Agent; onOpen: (id: string) => void }) {
             <ThinkingLoader size="sm" variant="plain" phases={[plain(a.lastActivity) ?? "Working…"]} />
           </span>
         ) : (
-          <span className="mini__act">{plain(a.error ?? a.lastActivity) ?? "—"}</span>
+          <span className="mini__act">{plain(activityText(a)) ?? "—"}</span>
         )}
         <span className="mini__meta">
           {a.repoName && <span>{a.repoName}</span>}

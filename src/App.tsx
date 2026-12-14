@@ -12,25 +12,16 @@ import { Skeleton } from "./affect/skeleton";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { ToolCallCard, ToolCallGroup } from "./affect/tool-call-card";
 import { Tooltip } from "./affect/tooltip";
-import { call, isLive, isMock } from "./api";
+import { call, isLive, isMock, pollCrew, readCrew } from "./api";
 import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
+import { filterAgents, flatten, groupByStatus, HOURS_KEY, selectedHours, type Filter } from "./status";
 import { UpdateButton } from "./Updater";
 import { redact } from "./privacy";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
 
-const REFRESH_MS = 2000;
-
 type View = "board" | "crew" | "fleet" | "lanes" | "overlaps";
-type Filter = "open" | "working" | "needs" | "all";
-const FILTERS: Record<Filter, (s: Status) => boolean> = {
-  open: (s) => s !== "done",
-  working: (s) => s === "active",
-  needs: (s) => s === "waiting" || s === "failed",
-  all: () => true,
-};
-
 const STATUS: Record<Status, { tone: BadgeTone; label: string; live?: boolean }> = {
   active: { tone: "info", label: "Working", live: true },
   waiting: { tone: "warning", label: "Needs you" },
@@ -61,7 +52,7 @@ export default function App() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [hours, setHours] = useState("24");
+  const [hours, setHours] = useState(selectedHours);
   const [filter, setFilter] = useState<Filter>("open");
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) as View) || "board");
   const [selected, setSelected] = useState<string | null>(null);
@@ -71,9 +62,11 @@ export default function App() {
   const [linearError, setLinearError] = useState<string | null>(null);
   const [, tick] = useState(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (current: () => boolean) => {
     try {
-      setProjects(await call<Project[]>("get_crew", { hours: Number(hours) }));
+      const result = await readCrew(hours, current);
+      if (!result) return;
+      setProjects(result);
       setError(null);
     } catch (e) {
       setError(redact(String(e)));
@@ -82,9 +75,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isLive) return;
-    load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => clearInterval(t);
+    return pollCrew(load);
   }, [load]);
 
   useEffect(() => {
@@ -123,23 +114,11 @@ export default function App() {
   };
 
   const all = useMemo(() => projects?.flatMap((p) => p.agents) ?? [], [projects]);
-  const visible = useMemo(() => all.filter((a) => FILTERS[filter](a.status)), [all, filter]);
+  const visible = useMemo(() => filterAgents(all, filter), [all, filter]);
   const issues = useIssueMap(visible, linear);
   const overlaps = useMemo(() => findOverlaps(all).filter((o) => o.agents.filter((a) => a.status !== "done").length >= 2), [all]);
-  const counts = useMemo(() => {
-    const c: Record<Status, number> = { active: 0, waiting: 0, idle: 0, done: 0, failed: 0 };
-    for (const a of all) c[a.status]++;
-    return c;
-  }, [all]);
-
-  const sel = useMemo(() => {
-    if (!selected) return undefined;
-    for (const a of all) {
-      if (a.id === selected) return a;
-      const c = a.children.find((x) => x.id === selected);
-      if (c) return c;
-    }
-  }, [all, selected]);
+  const groups = useMemo(() => groupByStatus(all), [all]);
+  const sel = useMemo(() => selected ? flatten(all).find((a) => a.id === selected) : undefined, [all, selected]);
 
   if (!isLive) {
     return <EmptyState tall bare title="Open Agent Crew from the app" text="This page only works inside the Agent Crew Mac app." />;
@@ -152,10 +131,10 @@ export default function App() {
       <div className="main">
         <header className="topbar" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
-            <Avatar kind="agent" name="Agent Crew" seed="agent-crew" size={24} color="#16A34A" working={counts.active > 0} />
+            <Avatar kind="agent" name="Agent Crew" seed="agent-crew" size={24} color="#16A34A" working={groups.active.length > 0} />
             <span>Agent Crew</span>
           </div>
-          <Sources sources={sources} agents={all} />
+          <Sources sources={sources} agents={flatten(all)} />
           <div className="tools">
             <UpdateButton />
             <SegmentedControl<Filter>
@@ -165,8 +144,9 @@ export default function App() {
               onChange={setFilter}
               options={[
                 { value: "open", label: "Open" },
-                { value: "working", label: "Working", count: counts.active || undefined },
-                { value: "needs", label: "Needs you", count: counts.waiting + counts.failed || undefined },
+                { value: "working", label: "Working", count: groups.active.length || undefined },
+                { value: "needs", label: "Needs you", count: groups.waiting.length || undefined },
+                { value: "failed", label: "Failed", count: groups.failed.length || undefined },
                 { value: "all", label: "All" },
               ]}
             />
@@ -175,7 +155,11 @@ export default function App() {
                 size="sm"
                 aria-label="Time window"
                 value={hours}
-                onChange={setHours}
+                onChange={(value) => {
+                  localStorage.setItem(HOURS_KEY, value);
+                  if (hours !== value) setProjects(null);
+                  setHours(value);
+                }}
                 options={[
                   { value: "6", label: "Last 6 hours" },
                   { value: "24", label: "Last 24 hours" },
@@ -350,6 +334,7 @@ function Details({ a, linear, onClose }: { a: Agent; linear: boolean; onClose: (
         {a.status === "active" && <ThinkingLoader phases={[plain(a.lastActivity) ?? "Working…"]} size="sm" />}
 
         <div className="facts">
+          <Row k="Status" v={a.statusReason} />
           <Row k="Tool" v={`${HARNESS[a.source].name} · ${a.kind}`} />
           <Row k="Model" v={a.model} />
           <Row k="Repo" v={a.repoName} />

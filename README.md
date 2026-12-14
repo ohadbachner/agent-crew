@@ -21,6 +21,14 @@ It is a native Mac app built with Tauri (Rust) and React, using [affectUI](https
 | **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
 | **Side panel** | A small always-on-top window: the live graph or a list. Toggle it with **⌥⌘J** or the menu bar icon |
 
+## Reading agent status
+
+**Needs you** means the local logs show an outstanding question or permission request. Some live prompts never reach the logs. Open **View details** in Timeline to check the reason and respond in the original tool.
+
+**Working** becomes **Idle** after 90 seconds without recorded activity. A pending request stays open until answered, withdrawn or the turn ends. **Done** includes cancelled turns, with the reason shown in details. **Failed** has its own filter and clears when work resumes.
+
+The dashboard, side panel and menu bar count each session and subagent once in the selected time window. In the menu bar, ▶ means working, ! means needs you and × means failed.
+
 ## Install
 
 Download the latest `.dmg` from [Releases](https://github.com/ohadbachner/agent-crew/releases/latest): `aarch64` is for Apple silicon, `x64` for Intel.

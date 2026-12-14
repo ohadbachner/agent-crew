@@ -2,12 +2,11 @@
 //! plus subagents in <session>/subagents/agent-*.jsonl (+ .meta.json).
 
 use crate::model::{clip, parse_ts, project_of, summarize_input, Agent, ParseState};
+use crate::status::Request;
 use crate::tail;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-
-pub const ACTIVE_MS: i64 = 90_000;
 
 pub fn scan(
     store: &mut HashMap<PathBuf, ParseState>,
@@ -46,7 +45,7 @@ pub fn scan(
                     .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
                     .unwrap_or_else(|| crate::privacy::redact(&id).chars().take(8).collect());
             }
-            agent.status = status(&agent, st.turn_ended, mtime, now);
+            st.activity.report(&mut agent, now, mtime, false);
             agent.children = subagents(store, &session_dir, since_ms, now);
             if let Some(cwd) = &agent.cwd {
                 agent.project = project_of(cwd);
@@ -55,22 +54,6 @@ pub fn scan(
         }
     }
     out
-}
-
-fn status(a: &Agent, turn_ended: bool, mtime: i64, now: i64) -> String {
-    let recent = now - mtime < ACTIVE_MS;
-    if a.error.is_some() {
-        "failed"
-    } else if recent && !turn_ended {
-        "active"
-    } else if a.running {
-        if turn_ended { "waiting" } else { "idle" }
-    } else if recent {
-        "waiting"
-    } else {
-        "done"
-    }
-    .into()
 }
 
 fn subagents(store: &mut HashMap<PathBuf, ParseState>, session_dir: &Path, since_ms: i64, now: i64) -> Vec<Agent> {
@@ -112,16 +95,7 @@ fn subagents(store: &mut HashMap<PathBuf, ParseState>, session_dir: &Path, since
         if a.title.is_empty() {
             a.title = a.last_prompt.as_deref().map(|p| clip(p, 60)).unwrap_or_else(|| stem.clone());
         }
-        a.status = if a.error.is_some() {
-            "failed"
-        } else if finished {
-            "done"
-        } else if now - mtime < ACTIVE_MS {
-            "active"
-        } else {
-            "idle"
-        }
-        .into();
+        st.activity.report(&mut a, now, mtime, finished);
         out.push(a);
     }
     out.sort_by_key(|a| a.started_at);
@@ -159,7 +133,8 @@ fn read_custom_title(session_dir: &Path) -> Option<String> {
 
 fn apply(st: &mut ParseState, v: &Value) {
     let a = &mut st.agent;
-    if let Some(ts) = parse_ts(v.get("timestamp")) {
+    let timestamp = parse_ts(v.get("timestamp"));
+    if let Some(ts) = timestamp {
         a.updated_at = a.updated_at.max(ts);
         if a.started_at == 0 {
             a.started_at = ts;
@@ -173,6 +148,7 @@ fn apply(st: &mut ParseState, v: &Value) {
             a.branch = Some(b.to_string());
         }
     }
+    let ts = timestamp.unwrap_or(0);
     let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
     match ty {
         "custom-title" => {
@@ -200,10 +176,15 @@ fn apply(st: &mut ParseState, v: &Value) {
             a.cost_usd = v.get("totalCostUSD").and_then(|x| x.as_f64());
         }
         "user" => {
+            let content = &v["message"]["content"];
+            for item in content.as_array().into_iter().flatten() {
+                if item["type"] == "tool_result" {
+                    st.activity.resolve(ts, item["tool_use_id"].as_str().unwrap_or(""));
+                }
+            }
             if v.get("isMeta").and_then(|x| x.as_bool()).unwrap_or(false) {
                 return;
             }
-            let content = &v["message"]["content"];
             let text = if let Some(s) = content.as_str() {
                 Some(s.to_string())
             } else {
@@ -215,11 +196,13 @@ fn apply(st: &mut ParseState, v: &Value) {
                 })
             };
             if let Some(t) = text {
-                if !t.trim_start().starts_with('<') {
+                if t.starts_with("[Request interrupted by user") {
+                    st.activity.cancel(ts);
+                } else if !t.trim_start().starts_with('<') {
                     st.note_text(&t);
                     let a = &mut st.agent;
                     a.last_prompt = Some(clip(&t, 400));
-                    st.turn_ended = false;
+                    st.activity.user_message(ts);
                 }
             }
         }
@@ -245,12 +228,18 @@ fn apply(st: &mut ParseState, v: &Value) {
                     a.context_tokens = ctx;
                 }
             }
-            let ts = parse_ts(v.get("timestamp")).unwrap_or(0);
+            st.activity.progress(ts);
             if let Some(items) = msg["content"].as_array() {
                 for it in items {
                     match it["type"].as_str() {
                         Some("tool_use") => {
                             let name = it["name"].as_str().unwrap_or("tool");
+                            let id = it["id"].as_str().unwrap_or("");
+                            match name {
+                                "AskUserQuestion" => st.activity.request(ts, id, Request::Input),
+                                "ExitPlanMode" => st.activity.request(ts, id, Request::Permission),
+                                _ => {}
+                            }
                             let s = summarize_input(&it["input"]);
                             st.agent.last_activity = Some(if s.is_empty() { name.to_string() } else { format!("{name} · {s}") });
                             if name.to_lowercase().contains("linear") {
@@ -275,19 +264,69 @@ fn apply(st: &mut ParseState, v: &Value) {
                     }
                 }
             }
-            let a = &mut st.agent;
             if is_err {
                 let t = msg["content"][0]["text"].as_str().unwrap_or("API error");
-                a.error = Some(clip(t, 200));
-            } else {
-                a.error = None;
-            }
-            match msg["stop_reason"].as_str() {
-                Some("end_turn") | Some("stop_sequence") => st.turn_ended = true,
-                Some("tool_use") => st.turn_ended = false,
-                _ => {}
+                st.activity.fail(ts, clip(t, 200));
+            } else if matches!(msg["stop_reason"].as_str(), Some("end_turn" | "stop_sequence")) {
+                st.activity.complete(ts);
             }
         }
+        "system" if v["subtype"] == "turn_duration" => st.activity.turn_duration(ts),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn report(st: &ParseState, finished: bool) -> Agent {
+        let mut a = st.agent.clone();
+        a.running = true;
+        st.activity.report(&mut a, 1_000_000, 999_999, finished);
+        a
+    }
+
+    #[test]
+    fn live_process_and_new_title_do_not_reopen_a_completed_turn() {
+        let mut st = ParseState::default();
+        apply(&mut st, &json!({"type":"assistant","message":{"stop_reason":"end_turn"}}));
+        apply(&mut st, &json!({"type":"custom-title","customTitle":"Fresh title"}));
+        assert_eq!(report(&st, false).status, "done");
+    }
+
+    #[test]
+    fn track_parallel_questions_and_plan_approval_for_leads_and_children() {
+        let mut st = ParseState::default();
+        apply(&mut st, &json!({"type":"assistant","message":{
+            "stop_reason":"tool_use","content":[
+                {"type":"tool_use","name":"AskUserQuestion","id":"a"},
+                {"type":"tool_use","name":"ExitPlanMode","id":"b"}
+            ]
+        }}));
+        assert_eq!(report(&st, false).status, "waiting");
+        assert_eq!(report(&st, true).status, "done");
+        for (id, expected) in [("other", "waiting"), ("a", "waiting"), ("b", "active")] {
+            apply(&mut st, &json!({"type":"user","message":{"content":[
+                {"type":"tool_result","tool_use_id":id}
+            ]}}));
+            assert_eq!(report(&st, false).status, expected);
+        }
+    }
+
+    #[test]
+    fn api_failure_stays_visible_until_retry_or_interruption() {
+        let mut st = ParseState::default();
+        apply(&mut st, &json!({"type":"assistant","isApiErrorMessage":true,
+            "message":{"stop_reason":"end_turn","content":[{"type":"text","text":"test error"}]}}));
+        apply(&mut st, &json!({"type":"system","subtype":"turn_duration"}));
+        assert_eq!(report(&st, false).status, "failed");
+        apply(&mut st, &json!({"type":"user","message":{"content":"Try again"}}));
+        let retry = report(&st, false);
+        assert_eq!(retry.status, "active");
+        assert!(retry.error.is_none());
+        apply(&mut st, &json!({"type":"user","message":{"content":"[Request interrupted by user]"}}));
+        assert_eq!(report(&st, false).status_reason, "Turn cancelled");
     }
 }

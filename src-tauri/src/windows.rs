@@ -84,16 +84,30 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Counts next to the menu bar icon, e.g. "2 ● 9" – working and needs-you.
-pub fn set_tray_status<R: Runtime>(app: &AppHandle<R>, working: u32, waiting: u32) {
+fn tray_labels(working: u32, waiting: u32, failed: u32, hours: u32) -> (String, String) {
+    let title = [(working, "▶"), (waiting, "!"), (failed, "×")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, symbol)| format!("{count}{symbol}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let tip = format!("Agent Crew · Last {hours} hours · {working} working · {waiting} need you · {failed} failed");
+    (title, tip)
+}
+
+pub fn set_tray_status<R: Runtime>(app: &AppHandle<R>, working: u32, waiting: u32, failed: u32, hours: u32) {
     if let Some(t) = app.tray_by_id(TRAY_ID) {
-        let title = match (working, waiting) {
-            (0, 0) => String::new(),
-            (w, 0) => format!("{w}▶"),
-            (0, n) => format!("{n}!"),
-            (w, n) => format!("{w}▶ {n}!"),
-        };
+        let (title, tip) = tray_labels(working, waiting, failed, hours);
         let _ = t.set_title(Some(title));
-        let _ = t.set_tooltip(Some(format!("Agent Crew · {working} working · {waiting} need you")));
+        let _ = t.set_tooltip(Some(tip));
     }
+}
+
+#[test]
+fn tray_distinguishes_failed_agents_from_requests() {
+    assert_eq!(tray_labels(0, 0, 0, 24).0, "");
+    assert_eq!(tray_labels(0, 0, 2, 24).0, "2×");
+    let (title, tip) = tray_labels(3, 2, 1, 72);
+    assert_eq!(title, "3▶ 2! 1×");
+    assert!(tip.contains("Last 72 hours"));
 }

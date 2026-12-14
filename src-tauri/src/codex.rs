@@ -1,6 +1,7 @@
 //! Reads Codex session logs: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
 
-use crate::claude::{refresh, ACTIVE_MS};
+use crate::claude::refresh;
+use crate::status::Request;
 use crate::model::{clip, parse_ts, project_of, summarize_input, Agent, ParseState};
 use crate::tail;
 use chrono::{Datelike, Duration, Local};
@@ -43,17 +44,7 @@ pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, d
                     a.branch = git_branch(cwd);
                 }
             }
-            let recent = now - mtime < ACTIVE_MS;
-            a.status = if a.error.is_some() {
-                "failed"
-            } else if recent && !st.turn_ended {
-                "active"
-            } else if st.turn_ended {
-                if now - mtime < 30 * 60_000 { "waiting" } else { "done" }
-            } else {
-                "idle"
-            }
-            .into();
+            st.activity.report(&mut a, now, mtime, false);
             out.push(a);
         }
     }
@@ -95,6 +86,12 @@ fn apply(st: &mut ParseState, v: &Value) {
     let ty = v["type"].as_str().unwrap_or("");
     let p = &v["payload"];
     let pty = p["type"].as_str().unwrap_or("");
+    let turn = p["turn_id"].as_str();
+    let call = p["call_id"].as_str().or_else(|| p["request_id"].as_str()).unwrap_or("");
+    let starts = matches!(pty, "task_started" | "turn_started");
+    if ty == "event_msg" && !starts && !st.activity.matches_turn(turn) {
+        return;
+    }
     match (ty, pty) {
         ("session_meta", _) => {
             if let Some(id) = p["id"].as_str() {
@@ -133,19 +130,31 @@ fn apply(st: &mut ParseState, v: &Value) {
                 st.agent.context_tokens = c;
             }
         }
-        ("event_msg", "task_started") => st.turn_ended = false,
-        ("event_msg", "task_complete") => {
-            st.turn_ended = true;
+        ("event_msg", "task_started" | "turn_started") => st.activity.start(ts, turn),
+        ("event_msg", "task_complete" | "turn_complete") => {
+            st.activity.complete(ts);
             if let Some(m) = p["last_agent_message"].as_str() {
                 st.agent.last_activity = Some(clip(m, 220));
             }
         }
+        ("event_msg", "turn_aborted" | "task_cancelled") => st.activity.cancel(ts),
         ("event_msg", "error") => {
-            st.agent.error = Some(clip(p["message"].as_str().unwrap_or("error"), 200));
+            st.activity.fail(ts, clip(p["message"].as_str().unwrap_or("error"), 200));
         }
+        ("event_msg", "user_message") => st.activity.user_message(ts),
+        ("event_msg", "agent_message" | "agent_reasoning") => st.activity.progress(ts),
+        // Some recorders include explicit requests. Standard rollouts often only
+        // keep the corresponding tool call and output. Never infer one from prose.
+        ("event_msg", "request_user_input") => st.activity.request(ts, call, Request::Input),
+        ("event_msg", "exec_approval_request" | "apply_patch_approval_request" | "request_permissions") => {
+            st.activity.request(ts, call, Request::Permission);
+        }
+        ("event_msg", "exec_command_begin" | "patch_apply_begin" | "request_resolved" | "request_cancelled")
+        | ("response_item", "function_call_output" | "custom_tool_call_output") => st.activity.resolve(ts, call),
         ("event_msg", "item_completed") => {
             let item = &p["item"];
             if item["type"] == "UserMessage" {
+                st.activity.user_message(ts);
                 if let Some(arr) = item["content"].as_array() {
                     if let Some(t) = arr.iter().find_map(|c| c["text"].as_str()) {
                         if st.agent.title.is_empty() {
@@ -153,13 +162,17 @@ fn apply(st: &mut ParseState, v: &Value) {
                         }
                         st.note_text(t);
                         st.agent.last_prompt = Some(clip(t, 400));
-                        st.agent.error = None;
                     }
                 }
             }
         }
         ("response_item", "custom_tool_call") | ("response_item", "function_call") => {
             let name = p["name"].as_str().unwrap_or("tool").to_string();
+            match name.as_str() {
+                "request_user_input" => st.activity.request(ts, call, Request::Input),
+                "request_permissions" => st.activity.request(ts, call, Request::Permission),
+                _ => st.activity.progress(ts),
+            }
             let s = summarize_input(if p["input"].is_null() { &p["arguments"] } else { &p["input"] });
             st.agent.last_activity = Some(if s.is_empty() { name.clone() } else { format!("{name} · {s}") });
             if name.to_lowercase().contains("linear") || raw_has_linear(p) {
@@ -178,6 +191,7 @@ fn apply(st: &mut ParseState, v: &Value) {
         }
         ("response_item", "message") => {
             if p["role"] == "assistant" {
+                st.activity.progress(ts);
                 if let Some(arr) = p["content"].as_array() {
                     if let Some(t) = arr.iter().find_map(|c| c["text"].as_str()) {
                         st.note_text(t);
@@ -219,4 +233,93 @@ fn raw_has_linear(p: &Value) -> bool {
     let args = serde_json::from_str::<Value>(raw).ok();
     let code = args.as_ref().and_then(|v| v["code"].as_str()).unwrap_or(raw);
     TOKENS.captures_iter(code).any(|token| token.name("call").is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn report(events: &[Value]) -> Agent {
+        let mut st = ParseState::default();
+        for event in events {
+            apply(&mut st, event);
+        }
+        let mut a = st.agent;
+        st.activity.report(&mut a, 1000, 999, false);
+        a
+    }
+
+    fn event(kind: &str) -> Value {
+        json!({"type":"event_msg","payload":{"type":kind}})
+    }
+
+    #[test]
+    fn incremental_refresh_waits_for_complete_lines_then_finishes_and_resumes() {
+        use std::io::Write;
+
+        let path = std::env::temp_dir().join(format!("agent-crew-{}.jsonl", rand::random::<u64>()));
+        let mut log = std::fs::File::create_new(&path).unwrap();
+        let mut store = HashMap::new();
+        let mut poll = |mtime| {
+            let state = refresh(&mut store, &path, mtime, apply);
+            let mut agent = state.agent.clone();
+            state.activity.report(&mut agent, mtime, mtime, false);
+            agent.status
+        };
+        writeln!(log, "{}", event("request_user_input")).unwrap();
+        assert_eq!(poll(1), "waiting");
+        write!(log, "{}", event("task_complete")).unwrap();
+        assert_eq!(poll(2), "waiting");
+        writeln!(log).unwrap();
+        assert_eq!(poll(3), "done");
+        assert_eq!(poll(3), "done");
+        writeln!(log, "{}", event("task_started")).unwrap();
+        assert_eq!(poll(4), "active");
+        drop(log);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn completion_is_immediate_even_after_a_question_or_metadata_update() {
+        let mut done = event("task_complete");
+        done["payload"]["last_agent_message"] = json!("All done. Tests passed.");
+        let a = report(&[event("request_user_input"), done, event("token_count")]);
+        assert_eq!(a.status, "done");
+        assert_eq!(a.last_activity.as_deref(), Some("All done. Tests passed."));
+        assert_eq!(report(&[event("turn_complete")]).status, "done");
+    }
+
+    #[test]
+    fn ordinary_calls_are_activity_and_only_the_matching_output_resolves_input() {
+        let call = |name: &str| json!({"type":"response_item","payload":{
+            "type":"function_call","name":name,"call_id":"q","arguments":"{}"
+        }});
+        let output = |id: &str| json!({"type":"response_item","payload":{
+            "type":"function_call_output","call_id":id
+        }});
+        assert_eq!(report(&[call("exec_command")]).status, "active");
+        let ask = call("request_user_input");
+        assert_eq!(report(&[ask.clone(), output("other")]).status, "waiting");
+        assert_eq!(report(&[ask, output("q")]).status, "active");
+        assert_eq!(report(&[call("request_permissions")]).status, "waiting");
+    }
+
+    #[test]
+    fn a_new_turn_clears_the_previous_error_and_ignores_a_late_completion() {
+        let mut start = event("turn_started");
+        start["payload"]["turn_id"] = json!("next");
+        let mut old = event("task_complete");
+        old["payload"]["turn_id"] = json!("previous");
+        let a = report(&[event("error"), start, event("user_message"), old]);
+        assert_eq!(a.status, "active");
+        assert!(a.error.is_none());
+    }
+
+    #[test]
+    fn cancellation_withdraws_permission_without_fabricating_success() {
+        let a = report(&[event("exec_approval_request"), event("turn_aborted")]);
+        assert_eq!(a.status, "done");
+        assert_eq!(a.status_reason, "Turn cancelled");
+    }
 }

@@ -26,6 +26,7 @@ fn model_card(source: &str, label: &str, name: &str, size: Option<u64>, now: i64
     a.title = name.to_string();
     a.model = Some(name.to_string());
     a.status = "idle".into();
+    a.status_reason = "Model loaded";
     a.project = "Local models".into();
     a.last_activity = Some(match size {
         Some(b) => format!("Loaded in {label} · {:.1} GB", b as f64 / 1e9),
