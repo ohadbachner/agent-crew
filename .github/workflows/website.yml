@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "scripts/*website*.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "tests/website*.test.mjs"
       - ".github/workflows/website.yml"
   workflow_dispatch:
 
@@ -23,11 +27,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: npm ci --ignore-scripts
       - run: node --check website/site.js
-      - run: node --test tests/website.test.mjs
+      - run: node --test tests/website*.test.mjs
+      - run: npm run build:website
+        env:
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: website
+          path: website-dist
 
   deploy:
     needs: check

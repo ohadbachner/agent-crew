@@ -1,5 +1,6 @@
 {
   "name": "agent-crew-mac",
+  "homepage": "https://agentcrew.space/",
   "version": "0.2.0",
   "description": "Install the Agent Crew desktop app for macOS",
   "private": true,

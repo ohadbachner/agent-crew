@@ -17,7 +17,9 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
+            arch: aarch64
           - target: x86_64-apple-darwin
+            arch: x64
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +51,9 @@ jobs:
       - run: npm test
       - uses: tauri-apps/tauri-action@v0
         env:
+          APPLE_SIGNING_IDENTITY: "-"
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -57,7 +62,23 @@ jobs:
           releaseName: Agent Crew ${{ github.ref_name }}
           releaseBody: |
             Download the `.dmg` for your Mac (aarch64 = Apple silicon, x64 = Intel).
+            Open the disk image, drag Agent Crew to Applications and eject the disk.
             Already installed? Agent Crew shows **Update** in its top bar.
           releaseDraft: true
           prerelease: false
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} --bundles app
+      # Keep Tauri's signed updater archive. Package the DMG separately so the
+      # icon positions and background also work on runners without Finder.
+      - name: Build and verify the drag-to-install disk image
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmg-env"
+          "$RUNNER_TEMP/dmg-env/bin/python" -m pip install -r scripts/requirements-dmg.txt
+          "$RUNNER_TEMP/dmg-env/bin/python" scripts/package-dmg.py \
+            "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Agent Crew.app" \
+            "Agent.Crew_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.dmg"
+      - name: Attach the verified image to the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release upload "$GITHUB_REF_NAME" "Agent.Crew_${GITHUB_REF_NAME#v}_${{ matrix.arch }}.dmg"

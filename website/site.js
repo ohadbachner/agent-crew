@@ -1,6 +1,18 @@
 const toggle = document.querySelector(".toggle");
 const header = document.querySelector("header");
 
+function measure(event, properties = {}) {
+  window.dispatchEvent(new CustomEvent("crew:website", { detail: { event, ...properties } }));
+}
+
+const privacy = document.querySelector("#privacy");
+function revealPrivacy() {
+  if (location.hash === "#privacy") privacy.open = true;
+}
+window.addEventListener("hashchange", revealPrivacy);
+document.querySelector('footer a[href="#privacy"]').addEventListener("click", () => { privacy.open = true; });
+revealPrivacy();
+
 function setMenu(open) {
   toggle.setAttribute("aria-expanded", String(open));
 }
@@ -38,7 +50,11 @@ for (const link of document.querySelectorAll("[data-download]")) {
   link.addEventListener("click", event => {
     event.preventDefault();
     download.showModal();
+    measure("download_options_opened");
   });
+}
+for (const link of download.querySelectorAll("[data-architecture]")) {
+  link.addEventListener("click", () => measure("download_clicked", { architecture: link.dataset.architecture }));
 }
 for (const dialog of document.querySelectorAll("dialog")) {
   dialog.querySelector(".dismiss").addEventListener("click", () => dialog.close());
@@ -63,6 +79,7 @@ function selectView(view) {
   screenshot.alt = "Agent Crew " + view.textContent + " with sample sessions";
   screenButton.setAttribute("aria-label", "Enlarge the " + view.textContent + " screenshot");
   caption.textContent = view.dataset.caption;
+  measure("tour_view_selected", { view: view.dataset.view });
 }
 
 for (const view of views) view.addEventListener("click", () => selectView(view));
@@ -93,7 +110,10 @@ function selectMethod(index) {
     "Use Node.js 20+ with " + (name === "Yarn" ? "Yarn 4" : name) + ". Append --user to install in ~/Applications.";
 }
 
-methods.forEach((method, index) => method.addEventListener("click", () => selectMethod(index)));
+methods.forEach((method, index) => method.addEventListener("click", () => {
+  selectMethod(index);
+  measure("install_method_selected", { method: method.dataset.method });
+}));
 selectMethod(0);
 
 copy.addEventListener("click", async () => {
@@ -102,6 +122,7 @@ copy.addEventListener("click", async () => {
   const command = commands[index];
   try {
     await navigator.clipboard.writeText(command.textContent);
+    measure("install_command_copied", { method: methods[index].dataset.method });
     if (index !== activeMethod) return;
     copy.classList.add("copied");
     hint.textContent = "Copied. Paste into Terminal to install Agent Crew.";

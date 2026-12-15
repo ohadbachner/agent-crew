@@ -8,6 +8,23 @@ const readme = read("README.md");
 const { version } = JSON.parse(read("installer/package.json"));
 const matches = (content, regex) => Array.from(content.matchAll(regex), m => m[1]);
 
+test("the app, README, site and installers agree on the public domain", () => {
+  const url = "https://agentcrew.space/";
+  for (const file of ["package.json", "installer/package.json"]) assert.equal(JSON.parse(read(file)).homepage, url);
+  for (const file of ["README.md", "installer/README.md", "docs/development.md", "docs/guide.md", "src-tauri/Cargo.toml", "Casks/agent-crew.rb"]) {
+    assert.ok(read(file).includes(url), file);
+    assert.ok(!read(file).includes("ohadbachner.github.io/agent-crew"), file);
+  }
+  assert.ok(read("src/Settings.tsx").includes("openUrl(homepage)"));
+  assert.ok(html.includes(`rel="canonical" href="${url}"`));
+  for (const anchor of matches(readme, /https:\/\/agentcrew\.space\/#([\w-]+)/g)) {
+    assert.ok(html.includes('id="' + anchor + '"'), anchor);
+  }
+  assert.match(html, /data-architecture="apple_silicon".+_aarch64\.dmg/);
+  assert.match(html, /data-architecture="intel".+_x64\.dmg/);
+  assert.match(html, /Drag Agent Crew to Applications/);
+});
+
 test("website offers both Mac downloads and the verified README commands", () => {
   const release = "https://github.com/ohadbachner/agent-crew/releases/";
   const links = matches(html, /href="([^"]+)"/g);

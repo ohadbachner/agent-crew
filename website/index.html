@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Agent Crew — Mission control for coding agents on Mac</title>
+  <link rel="canonical" href="https://agentcrew.space/">
+  <meta property="og:url" content="https://agentcrew.space/">
   <meta name="description" content="Track Claude Code, Codex, and Cursor in one Mac dashboard. Catch overlapping edits, review commands, and message agents from the side panel. Free and open source.">
   <meta name="theme-color" content="#030610">
   <link rel="icon" href="./assets/mark.svg">
@@ -48,7 +50,7 @@
           <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
         </div>
-        <div class="compatibility">Free and open source <span>·</span> Apple silicon &amp; Intel</div>
+        <div class="compatibility">Built with Rust <span>·</span> Free and open source <span>·</span> Apple silicon &amp; Intel</div>
       </div>
     </section>
 
@@ -134,6 +136,15 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
           <p>Yes. Open Settings → Set up approvals and follow the instructions for your CLI. You can approve once, reject with feedback, or hand a verified live request back to the original tool. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#optional-approvals-on-macos">Set up the optional hooks</a>.</p>
         </details>
         <details>
+          <summary>How does Agent Crew stay lightweight?</summary>
+          <p>The Rust monitor remembers its place in Claude Code and Codex logs, so it can skip unchanged files and read only new entries. The dashboard uses WebKit, which already ships with your Mac.</p>
+        </details>
+        <details id="privacy">
+          <summary>What usage data does Agent Crew collect?</summary>
+          <p>This site uses PostHog without analytics cookies to count visits, referring sites, device types, product tour views and install actions. We skip analytics when your browser sends Do Not Track or Global Privacy Control. We don’t record sessions or store IP addresses in analytics events.</p>
+          <p>Mac usage sharing is off by default. If you turn it on in Settings, the app sends launches, selected views, version and a random ID. Turn it off to forget that ID and stop sharing. Prompts, code, paths and decisions stay out of analytics.</p>
+        </details>
+        <details>
           <summary>How do I get updates?</summary>
           <p>Agent Crew checks GitHub Releases at launch and every six hours. Open Settings → Updates to check manually or turn on automatic installation. A blue dot on the edge tab signals a new version.</p>
         </details>
@@ -142,7 +153,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
   </main>
   <footer class="wrap">
     <a class="brand" href="#home"><img src="./assets/mark.svg" width="38" height="38" alt="">Agent Crew</a>
-    <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Privacy</a>
+    <a href="#privacy">Privacy</a>
     <a href="https://github.com/ohadbachner/agent-crew/releases">Releases</a>
     <a href="https://github.com/ohadbachner/agent-crew/issues">Report an issue</a>
     <a href="https://github.com/ohadbachner/agent-crew"><svg aria-hidden="true" class="icon github"><use href="#i-github"/></svg> GitHub</a>
@@ -152,9 +163,18 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
     <button class="dismiss" aria-label="Close download options"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
     <h2 id="download-title">Download for Mac</h2>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
-    <a class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
-    <a class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
-    <p>Open the disk image and drag Agent Crew to Applications. This release is ad hoc signed and hasn’t been notarized by Apple. <a href="https://support.apple.com/en-us/102445">First launch help</a></p>
+    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <div class="drag-guide">
+      <strong>Open the .dmg and drag the app</strong>
+      <div class="drag-icons" aria-label="Drag Agent Crew to Applications">
+        <span><img src="./assets/app-icon.png" width="52" height="52" alt="">Agent Crew</span>
+        <svg aria-hidden="true" width="54" height="20" viewBox="0 0 54 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 10h48m-8-8 8 8-8 8"/></svg>
+        <span><svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52"><path fill="#3394d4" d="M2 12q0-4 4-4h13l5 5h22q4 0 4 4v23q0 4-4 4H6q-4 0-4-4Z"/><rect x="2" y="16" width="48" height="28" rx="4" fill="#77ceff"/><path fill="none" stroke="#247bae" stroke-width="3" stroke-linecap="round" d="m25 23 9 15m-7-15-9 15m-1-4h18"/></svg>Applications</span>
+      </div>
+      <p>Wait for the copy to finish. Eject the disk image, then open Agent Crew from Applications.</p>
+    </div>
+    <p>This release is ad hoc signed and hasn’t been notarized by Apple. <a href="https://support.apple.com/en-us/102445">First launch help</a></p>
     <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0">v0.2.0 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
   </dialog>
   <dialog id="viewer" aria-label="Dashboard screenshot">

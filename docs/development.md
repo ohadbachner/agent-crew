@@ -38,9 +38,15 @@ For a masked diagnostic snapshot, run `src-tauri/target/debug/agent-crew --dump 
 
 ## Product website
 
-The [live website](https://ohadbachner.github.io/agent-crew/) runs on GitHub Pages. When changes to `website/` or the [publishing workflow](../.github/workflows/website.yml) reach `main`, the workflow checks the site and publishes just that directory. To retry, run **Publish website** on `main`. To roll back a broken update, revert the website change on `main` and confirm the next deployment succeeds.
+The [live website](https://agentcrew.space/) runs on GitHub Pages. The [publishing workflow](../.github/workflows/website.yml) checks and publishes the site from `main`. To retry, run **Publish website** on `main`. To roll back a broken update, revert the website change on `main` and confirm the next deployment succeeds.
 
-The [website](../website/) is a standalone static site. Preview it from the repository root with `python3 -m http.server 4173 --bind 127.0.0.1 --directory website` and open [localhost](http://127.0.0.1:4173/). Only the contents of `website/` are needed for hosting. There is no build step or API key.
+Preview the [static site](../website/) with `python3 -m http.server 4173 --bind 127.0.0.1 --directory website` and open [localhost](http://127.0.0.1:4173/). The Pages workflow runs `npm run build:website` and publishes only `website-dist/`.
+
+### Optional analytics
+
+Set the public PostHog project token and ingestion origin in the GitHub Actions repository variables `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`. For local builds use `.env.local` as shown in [.env.example](../.env.example). Never use a personal API key. Missing settings leave both builds functional with analytics disabled. The website only measures visits on the production domain. Set the project to stateless cookieless counting, discard IP addresses and leave session replay off.
+
+The website measures pageviews, referrer domains, tour and installer selections, download clicks and successful clipboard copies. A click does not confirm installation. The Mac app uses a separate opt-in and sends only the fixed events in [usage.ts](../src/usage.ts) directly to PostHog. Keep browser analytics out of the Tauri windows. Run `npm test` before deploying changes.
 
 Use fictional sessions for all screenshots. The tour uses 1120 × 580 views at 2× resolution. Keep the font licenses beside the self-hosted Space Grotesk and DM Sans files. When the installer changes, update the links and commands in [website/index.html](../website/index.html) and the README together. Run `npm test` and check the Mac downloads, copy buttons and gallery on desktop and mobile.
 
@@ -49,6 +55,8 @@ Use fictional sessions for all screenshots. The tour uses 1120 × 580 views at 2
 1. Update the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and both lockfiles. Refresh **What’s new**. Run the tests and verify the merged commit on main.
 2. Tag that commit with a matching `v` prefix. The [Release workflow](../.github/workflows/release.yml) builds both Mac targets and prepares a draft on GitHub. It needs the repository secrets `AFFECTUI_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Preserve the updater key that existing installations trust.
 3. Verify each full app bundle with `codesign --verify --deep --strict`. Check both disk images, the updater archives and signatures, and all Mac entries in `latest.json`. The updater signature, Apple code signing, and notarization are separate checks. Test an upgrade from the previous version before publishing.
+
+The workflow uses Tauri for the app and signed updater archive, then builds the drag-to-install disk image from the verified app bundle. To preview the release layout on macOS, create a temporary Python virtual environment, install `scripts/requirements-dmg.txt` there and run `python scripts/package-dmg.py "/path/to/Agent Crew.app" preview.dmg`. The script mounts the image read-only and checks the signature, Finder layout and Applications shortcut before detaching it.
 
 ## Distribute the installer
 

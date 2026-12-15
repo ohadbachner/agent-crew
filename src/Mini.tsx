@@ -1,4 +1,5 @@
 import { PageButtons, Settings, type Page } from "./Settings";
+import { usage } from "./usage";
 import { DailyReport } from "./DailyReport";
 import { DRAFTS, UpdateButton, WhatsNew } from "./Updater";
 import { BreakNotice, usePromptActivity } from "./Pace";
@@ -130,7 +131,11 @@ export default function Mini() {
           size="sm"
           aria-label="Side panel view"
           value={mode}
-          onChange={next => { setPage(null); setMode(next); }}
+          onChange={next => {
+            setPage(null);
+            setMode(next);
+            void usage?.({ event: "mac_view_selected", surface: "panel", view: next });
+          }}
           options={[
             { value: "board", label: "Board" },
             { value: "graph", label: "Graph" },

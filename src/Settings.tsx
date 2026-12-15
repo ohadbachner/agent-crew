@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { homepage } from "../package.json";
+import { usage } from "./usage";
 import { Button } from "./affect/button";
 import { IconButton } from "./affect/icon-button";
 import { aliasKey, changePreferences, displayName, intervals, preferences, saveName, usePreferences, writeLocal, type Preferences } from "./personal";
@@ -86,12 +89,32 @@ export function Settings({ onClose, onUpdates }: { onClose: () => void; onUpdate
       <div className="pref-action"><span>Claude Code and Codex</span><button className="personal-link" aria-expanded={setup} onClick={() => setSetup(!setup)}>Set up approvals</button></div>
       {setup && <ReviewSetup onClose={() => setSetup(false)} />}
     </div>
+    {(usage || p.usageId) && <>
+      <h3>Privacy</h3>
+      <div className="pref-group">
+        <label><span>Share anonymous usage
+          <small>Send launches, selected views, app version and a random ID to PostHog. Session content stays private. Turning this off forgets the ID.</small>
+        </span>
+          <input type="checkbox" role="switch" checked={!!p.usageId} onChange={e => {
+            const enabled = e.target.checked;
+            try {
+              if (!changePreferences({ usageId: enabled ? crypto.randomUUID() : null })) { setError(true); return; }
+              setError(false);
+            } catch { setError(true); return; }
+            if (enabled) void usage?.({ event: "mac_usage_enabled" });
+          }} />
+        </label>
+      </div>
+    </>}
     <h3>Updates</h3>
     <div className="pref-group">
       <UpdateControls />
       <label><span>Install updates automatically<small>Check at launch and every six hours. Signed updates take effect when you restart.</small></span>
         <input type="checkbox" role="switch" checked={p.autoUpdate} onChange={e => update({ autoUpdate: e.target.checked })} /></label>
-      <div className="pref-action"><button className="personal-link" onClick={onUpdates}>What’s new</button></div>
+      <div className="pref-action">
+        <button className="personal-link" onClick={onUpdates}>What’s new</button>
+        <button className="personal-link" onClick={() => void openUrl(homepage).catch(() => window.open(homepage, "_blank", "noopener,noreferrer"))}>agentcrew.space ↗</button>
+      </div>
     </div>
     <div className="pref-foot">
       <button className="personal-link" onClick={() => update({ ...preferences(null), aliases: p.aliases })}>Restore defaults</button>
