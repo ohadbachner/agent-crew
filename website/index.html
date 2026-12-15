@@ -43,11 +43,11 @@
     <section class="hero" aria-labelledby="title">
       <img class="art" src="./assets/orbit.webp" alt="" width="1859" height="846" fetchpriority="high">
       <div class="wrap intro">
-        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><span>v0.2.0</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
+        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><span>v0.3.0</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
         <h1 id="title">Mission control<br>for coding agents<span>.</span></h1>
         <p>Track Claude Code, Codex, and Cursor on your Mac. Spot conflicting edits, review commands, and message agents from one side panel.</p>
         <div class="actions">
-          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
         </div>
         <div class="compatibility">Built with Rust <span>·</span> Free and open source <span>·</span> Apple silicon &amp; Intel</div>
@@ -92,7 +92,7 @@
       <div>
         <h2 id="install-title">Get Agent Crew<span>.</span></h2>
         <p>Download the Mac app or install it in Terminal. Both include every dashboard view.</p>
-        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
       </div>
       <div class="cli">
         <div class="methods" role="group" aria-label="Choose a package manager">
@@ -105,15 +105,15 @@
         <div class="shell">
           <pre><code>brew tap ohadbachner/agent-crew https://github.com/ohadbachner/agent-crew
 brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
-          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz</code></pre>
-          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz</code></pre>
-          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz agent-crew-install</code></pre>
-          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/agent-crew-mac-0.2.0.tgz</code></pre>
+          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/agent-crew-mac-0.3.0.tgz</code></pre>
+          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/agent-crew-mac-0.3.0.tgz</code></pre>
+          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/agent-crew-mac-0.3.0.tgz agent-crew-install</code></pre>
+          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/agent-crew-mac-0.3.0.tgz</code></pre>
           <button id="copy" aria-label="Copy install command"><svg aria-hidden="true" class="icon copy"><use href="#i-copy"/></svg><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg></button>
         </div>
         <p class="hint" aria-live="polite">Run both lines in Terminal with Homebrew installed.</p>
       </div>
-      <p class="notice">Agent Crew is ad hoc signed and hasn’t been notarized by Apple. macOS may block the first launch. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a></p>
+      <p class="notice" id="first-launch"><strong>First launch on Mac</strong> — Apple hasn’t notarized this release. If macOS says “Agent Crew” Not Opened because Apple couldn’t verify it, choose <strong>Done</strong>. Only if you trust the source and have verified your copy, go to <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. Stop if macOS reports malware or a damaged app. <a href="https://support.apple.com/en-us/102445">Read Apple’s guidance <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a></p>
     </section>
 
     <section class="wrap faq" id="faq" aria-labelledby="questions">
@@ -162,9 +162,10 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
   <dialog id="download" aria-labelledby="download-title">
     <button class="dismiss" aria-label="Close download options"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
     <h2 id="download-title">Download for Mac</h2>
+    <p class="launch-warning"><strong>First launch</strong> — Apple hasn’t notarized this release. macOS may block it. <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener noreferrer">Apple’s guidance</a></p>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
-    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
-    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.2.0/Agent.Crew_0.2.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
     <div class="drag-guide">
       <strong>Open the .dmg and drag the app</strong>
       <div class="drag-icons" aria-label="Drag Agent Crew to Applications">
@@ -174,8 +175,8 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
       </div>
       <p>Wait for the copy to finish. Eject the disk image, then open Agent Crew from Applications.</p>
     </div>
-    <p>This release is ad hoc signed and hasn’t been notarized by Apple. <a href="https://support.apple.com/en-us/102445">First launch help</a></p>
-    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.2.0">v0.2.0 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+    <p>If Apple can’t verify the app, choose <strong>Done</strong>. Only if you trust and have verified your copy, use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
+    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0">v0.3.0 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
   </dialog>
   <dialog id="viewer" aria-label="Dashboard screenshot">
     <button class="dismiss" aria-label="Close screenshot"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
