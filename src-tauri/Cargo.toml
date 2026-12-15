@@ -1,6 +1,6 @@
 [package]
 name = "agent-crew"
-version = "0.2.0"
+version = "0.3.0"
 homepage = "https://agentcrew.space/"
 edition = "2021"
 

@@ -97,11 +97,13 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
-      <article><strong>Work from the edge of your screen</strong><p>Open the right tab or press ⌥⌘J to see your missions and a compact board. Click the message icon to contact a Claude Code or Codex session.</p></article>
-      <article><strong>Review commands here</strong><p>Connect your tools in Settings to approve a command once or reject it with feedback. You control which hooks are enabled.</p></article>
-      <article><strong>Make it yours</strong><p>Rename sessions, change the appearance and choose reminders for breaks or quick approvals.</p></article>
-      <article><strong>Catch up on your work</strong><p>Daily report shows today’s and yesterday’s recorded updates by project. Session status, Linear matching and shared file alerts are more accurate.</p></article>
-      <article><strong>Stay up to date</strong><p>A blue dot on the edge tab means an update is available. Turn on automatic installation in Settings and restart when you’re ready.</p></article>
+      <article><strong>Move the green tab</strong><p>Drag it up or down the right edge. Agent Crew remembers its position when you close the panel or restart the app. Click the tab to open the panel.</p></article>
+      <article><strong>Choose what you share</strong><p>Anonymous usage sharing is off by default. Settings → Privacy lets you share app launches and view choices. Your messages, code and session names stay private.</p></article>
+      <article><strong>Find the install guide</strong><p>Open agentcrew.space from Settings. The new disk image shows where to drag Agent Crew into Applications.</p></article>
+    </div>
+    <h3>Also in 0.2</h3>
+    <div className="pref-group release-list">
+      <article><strong>Work from the side panel</strong><p>Press ⌥⌘J to message a Claude Code or Codex session or review a command with optional hooks. Daily report shows today’s and yesterday’s activity.</p></article>
     </div>
   </section>;
 }
