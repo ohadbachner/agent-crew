@@ -115,6 +115,9 @@ test("Settings makes updates opt-in and release notes are accessible without a n
   assert.match(controls, /Install updates automatically.*?<input(?:(?!checked).)*?\/>/);
   assert.match(controls, /What’s new/);
   const notes = renderToStaticMarkup(createElement(ui.WhatsNew));
+  assert.match(notes, /Drag it up or down the right edge/);
+  assert.match(notes, /Anonymous usage sharing is off by default/);
+  assert.match(notes, /agentcrew\.space/);
   assert.match(notes, /Daily report/);
   assert.match(notes, /Claude Code or Codex/);
 });
