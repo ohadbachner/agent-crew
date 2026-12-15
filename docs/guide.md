@@ -11,7 +11,7 @@
 | **Fleet** | Every session side by side, with cost, time and its sub-agent tree |
 | **Timeline** | A lane per agent for the last 2 hours, with handoffs to sub-agents |
 | **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
-| **Side panel** | Click the green tab on the right edge, press **⌥⌘J** or click the menu bar icon. Board follows the main filter. Board and Graph include all missions in the time window below the diagram. List jumps straight to the missions. |
+| **Side panel** | Drag the green tab up or down the right edge. Agent Crew remembers its position. Click the tab, press **⌥⌘J** or click the menu bar icon to open the panel. Board follows the main filter. Board and Graph include all missions in the time window below the diagram. List jumps straight to the missions. |
 
 ## Personal settings and daily reports
 

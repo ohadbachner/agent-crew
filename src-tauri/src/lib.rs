@@ -190,7 +190,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, open_main, set_tray_status,
+            get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, open_main, set_tray_status,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
             approvals::review_command, messages::message_history, messages::message_target, messages::send_message

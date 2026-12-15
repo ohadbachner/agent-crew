@@ -3,6 +3,7 @@ import { useUpdateStatus } from "./Updater";
 import type { Agent } from "./types";
 import { useEffect, useRef, useState } from "react";
 import { call, isMock } from "./api";
+import { edgeDrag } from "./edgeDrag";
 import { Button } from "./affect/button";
 import { HARNESS, harnessLogo } from "./logos";
 
@@ -37,13 +38,17 @@ function useLive<T>(cmd: string, empty: T) {
 }
 
 export function Edge() {
+  const [handlers] = useState(() => edgeDrag(
+    (top, save) => void call("move_edge", { top, save }),
+    () => void call("toggle_mini"),
+  ));
   const { due } = useBreak();
   const count = useLive("review_count", 0);
   const update = useUpdateStatus();
   const base = count ? `Open Agent Crew, ${count} request${count === 1 ? "" : "s"}` : due ? "Open Agent Crew panel for a break reminder" : "Open Agent Crew panel";
   const label = !update.version ? base : base + (update.phase === "installed" ? ", restart to update" : ", update available");
   return (
-    <button className="edge" aria-label={label} title={label + " (⌥⌘J)"} onClick={() => void call("toggle_mini")}>
+    <button className="edge" aria-label={label} title={label + " (⌥⌘J) · Drag up or down to move"} {...handlers}>
       {update.version && <i aria-hidden="true" className="edge-update" />}
       <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         {[0,1,2,3,4,5,6,7,8].map(i => <rect key={i} x={2 + i % 3 * 7} y={2 + Math.floor(i / 3) * 7}
