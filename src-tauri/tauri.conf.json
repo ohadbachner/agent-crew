@@ -41,6 +41,7 @@
         "label": "edge",
         "title": "Open Agent Crew panel",
         "url": "index.html?edge",
+        "acceptFirstMouse": true,
         "width": 38,
         "height": 64,
         "resizable": false,

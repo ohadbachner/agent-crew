@@ -2,37 +2,83 @@
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Monitor, Runtime, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const TRAY_ID: &str = "agent-crew";
-// Work in physical pixels so the edge stays on screen on scaled and offset displays.
-fn right_edge(origin: i32, extent: u32, span: u32, inset: u32) -> i32 {
-    origin.saturating_add(extent.saturating_sub(span.saturating_add(inset)) as i32)
+
+fn right_edge(origin: f64, extent: f64, span: f64, inset: f64) -> f64 {
+    origin + (extent - span - inset).max(0.0)
 }
 
-fn dock<R: Runtime>(w: &WebviewWindow<R>, edge: bool) {
-    let monitor = w.cursor_position().ok().and_then(|pt| w.monitor_from_point(pt.x, pt.y).ok().flatten())
-        .or_else(|| w.current_monitor().ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
-    let Some(m) = monitor else { return };
-    let area = m.work_area();
-    let Ok(mut size) = w.outer_size() else { return };
-    let margin = if edge { 0 } else { (10.0 * m.scale_factor()) as u32 };
-    if !edge {
-        let height = area.size.height.saturating_sub(2 * margin);
-        if height > 0 && size.height > height {
+// Persist a fraction of the available travel so changing displays, resolution
+// or Dock size can't strand the tab outside the work area.
+fn edge_height(origin: f64, height: f64, tab: f64, top: Option<f64>, saved: Option<f64>) -> (f64, f64) {
+    let travel = (height - tab).max(0.0);
+    let fraction = top.filter(|y| y.is_finite() && travel > 0.0)
+        .map(|y| ((y - origin) / travel).clamp(0.0, 1.0))
+        .or_else(|| saved.filter(|v| (0.0..=1.0).contains(v)))
+        .unwrap_or(0.5);
+    (origin + (travel * fraction).round(), fraction)
+}
+
+fn place<R: Runtime>(w: &WebviewWindow<R>, monitor: &Monitor, top: Option<f64>, save: bool) {
+    let (Ok(size), Ok(scale)) = (w.outer_size(), w.scale_factor()) else { return };
+    // Pointer screen coordinates and macOS window positions are in points.
+    let mut size = size.to_logical::<f64>(scale);
+    let area = monitor.work_area();
+    let origin = area.position.to_logical::<f64>(monitor.scale_factor());
+    let bounds = area.size.to_logical::<f64>(monitor.scale_factor());
+    if w.label() == "mini" {
+        let height = bounds.height - 20.0;
+        if height > 0.0 && size.height > height {
             size.height = height;
             let _ = w.set_size(size);
         }
+        let x = right_edge(origin.x, bounds.width, size.width, 10.0);
+        let y = origin.y + (bounds.height - size.height).max(0.0) / 2.0;
+        let _ = w.set_position(LogicalPosition::new(x, y));
+        return;
     }
-    let x = right_edge(area.position.x, area.size.width, size.width, margin);
-    let y = area.position.y + (area.size.height.saturating_sub(size.height) / 2) as i32;
-    let _ = w.set_position(PhysicalPosition::new(x, y));
+
+    let path = || w.path().app_config_dir().ok().map(|d| d.join("edge-height"));
+    let saved = if top.is_none() {
+        path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| s.trim().parse().ok())
+    } else { None };
+    let (y, fraction) = edge_height(origin.y, bounds.height, size.height, top, saved);
+    let x = right_edge(origin.x, bounds.width, size.width, 0.0);
+    if w.set_position(LogicalPosition::new(x, y)).is_ok() && save {
+        if let Some(file) = path() {
+            if let Some(dir) = file.parent() { let _ = std::fs::create_dir_all(dir); }
+            let _ = std::fs::write(file, fraction.to_string());
+        }
+    }
+}
+
+#[tauri::command]
+pub fn move_edge(window: WebviewWindow, top: f64, save: bool) {
+    if window.label() != "edge" || !top.is_finite() { return; }
+    // Keep the tab on its own display even if the pointer strays past the bezel.
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        place(&window, &monitor, Some(top), save);
+    }
+}
+
+fn dock<R: Runtime>(w: &WebviewWindow<R>) {
+    let monitor = w.cursor_position().ok().and_then(|pt| {
+        // On macOS Tao scales cursor coordinates by the primary display's
+        // factor, but looks up a display using Core Graphics points.
+        #[cfg(target_os = "macos")]
+        let pt = pt.to_logical::<f64>(w.primary_monitor().ok().flatten()?.scale_factor());
+        w.monitor_from_point(pt.x, pt.y).ok().flatten()
+    })
+        .or_else(|| w.current_monitor().ok().flatten()).or_else(|| w.primary_monitor().ok().flatten());
+    if let Some(m) = monitor { place(w, &m, None, false); }
 }
 
 fn show_edge<R: Runtime>(app: &AppHandle<R>) {
     if let Some(edge) = app.get_webview_window("edge") {
-        dock(&edge, true);
+        dock(&edge);
         let _ = edge.show();
     }
 }
@@ -49,7 +95,7 @@ pub fn toggle_mini<R: Runtime>(app: &AppHandle<R>) {
     if w.is_visible().unwrap_or(false) {
         collapse(app);
     } else {
-        dock(&w, false);
+        dock(&w);
         if w.show().is_ok() {
             if let Some(edge) = app.get_webview_window("edge") { let _ = edge.hide(); }
             let _ = w.set_focus();
@@ -58,10 +104,24 @@ pub fn toggle_mini<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[test]
+fn edge_drag_clamps_to_the_work_area_and_restores_proportionally() {
+    assert_eq!(edge_height(25., 864., 64., None, None), (425., 0.5));
+    assert_eq!(edge_height(25., 864., 64., Some(-10.), None), (25., 0.));
+    assert_eq!(edge_height(25., 864., 64., Some(1000.), None), (825., 1.));
+    let (y, fraction) = edge_height(-900., 864., 64., Some(-700.), None);
+    assert_eq!((y, fraction), (-700., 0.25));
+    assert_eq!(edge_height(32., 1064., 64., None, Some(fraction)), (282., 0.25));
+    assert_eq!(edge_height(0., 32., 64., Some(10.), None), (0., 0.5));
+    for invalid in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
+        assert_eq!(edge_height(0., 864., 64., None, Some(invalid)), (400., 0.5));
+    }
+}
+
+#[test]
 fn dock_uses_visible_bounds_on_offset_displays() {
-    assert_eq!(right_edge(-1920, 1920, 38, 0), -38);
-    assert_eq!(right_edge(1080, 2880, 752, 20), 3188);
-    assert_eq!(right_edge(10, 200, 300, 10), 10);
+    assert_eq!(right_edge(-1920., 1920., 38., 0.), -38.);
+    assert_eq!(right_edge(1080., 2880., 752., 20.), 3188.);
+    assert_eq!(right_edge(10., 200., 300., 10.), 10.);
 }
 
 pub fn show_main<R: Runtime>(app: &AppHandle<R>, agent: Option<String>) {

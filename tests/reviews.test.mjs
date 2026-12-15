@@ -26,8 +26,55 @@ function review(overrides) {
 test("the edge and log-only views expose no decisions", () => {
   const edge = renderToStaticMarkup(createElement(ui.Edge));
   assert.match(edge, /Open Agent Crew panel/);
+  assert.match(edge, /Drag up or down/);
   assert.doesNotMatch(edge, /Approve once|Reject|Send reply/);
   assert.equal(renderToStaticMarkup(createElement(ui.Reviews)), "");
+});
+
+test("the collapsed tab follows the original grab point and saves only the release", async () => {
+  const { edgeDrag } = await server.ssrLoadModule("/src/edgeDrag.ts");
+  const moves = [], captures = [];
+  let opens = 0;
+  const tab = edgeDrag((top, save) => moves.push([top, save]), () => opens++);
+  const down = { pointerId: 3, isPrimary: true, button: 0, screenX: 510, screenY: 230, clientY: 30,
+    currentTarget: { setPointerCapture: id => captures.push(id) } };
+  tab.onPointerDown(down);
+  tab.onPointerMove({ ...down, screenY: 232 });
+  tab.onPointerMove({ ...down, pointerId: 7, screenY: 450 });
+  assert.deepEqual(moves, []);
+  tab.onPointerMove({ ...down, screenY: 265, clientY: 65 });
+  tab.onPointerMove({ ...down, screenY: 311, clientY: 76 });
+  tab.onPointerUp({ ...down, screenY: 315 });
+  tab.onLostPointerCapture(down);
+  tab.onClick({ detail: 1 });
+  assert.deepEqual(captures, [3]);
+  assert.deepEqual(moves, [[235, false], [281, false], [285, true]]);
+  assert.equal(opens, 0);
+  tab.onClick({ detail: 0 }); // keyboard
+  tab.onPointerDown(down);
+  tab.onPointerUp({ ...down, screenY: 228 });
+  tab.onClick({ detail: 1 });
+  assert.equal(opens, 2);
+  assert.equal(moves.length, 3);
+});
+
+test("cancelling a drag restores the starting height and ignores stray events", async () => {
+  const { edgeDrag } = await server.ssrLoadModule("/src/edgeDrag.ts");
+  const moves = [];
+  const tab = edgeDrag((top, save) => moves.push([top, save]), () => assert.fail("unexpected open"));
+  const down = { pointerId: 1, isPrimary: true, button: 0, screenX: 10, screenY: -325, clientY: 15,
+    currentTarget: { setPointerCapture() {} } };
+  for (const end of [tab.onLostPointerCapture, tab.onPointerCancel]) {
+    tab.onPointerDown({ ...down, button: 2 });
+    tab.onPointerDown({ ...down, isPrimary: false });
+    tab.onPointerMove({ ...down, screenY: -200 });
+    tab.onPointerDown(down);
+    tab.onPointerMove({ ...down, screenY: -120 });
+    end(down);
+    tab.onPointerUp(down);
+    tab.onClick({ detail: 1 });
+  }
+  assert.deepEqual(moves, [[-135, false], [-340, false], [-135, false], [-340, false]]);
 });
 
 test("a command shows its exact scope and escapes content before offering one decision", () => {
