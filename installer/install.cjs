@@ -11,8 +11,8 @@ const { version } = require("./package.json");
 const app = "Agent Crew.app";
 const base = "https://github.com/ohadbachner/agent-crew/releases/download/v" + version;
 const hashes = {
-  aarch64: "9efd9b1b7fc1f6fa0767f699362f1670afe0d9ed456e891fb084980ccac71523",
-  x64: "1c3bab28ee2c3bc92b7599c2b678518f4aa9df5c1353040b0f0642725188dcb7",
+  aarch64: "46b744ef4c44b909bf21ba1efbca4223bbb9b9ed7177757beef173ba57493adb",
+  x64: "7960fc57ac09a61acc84249a7ce47eafb22b673242dd43daec039542bf46aadc",
 };
 
 function command(file, args) {
@@ -95,6 +95,7 @@ function main(args) {
     return;
   }
   console.log("Installed " + path + ". Open it in Finder, then press ⌥⌘J for the side panel.");
+  console.log("Apple has not notarized this release. If macOS blocks first launch, see https://agentcrew.space/#first-launch");
 }
 
 if (require.main === module) {

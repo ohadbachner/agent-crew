@@ -66,3 +66,14 @@ test("all website resources, including every screenshot, ship in the static fold
   }
   assert.doesNotMatch(html, /(?:src|href)="\//);
 });
+
+test("first launch warning precedes Mac downloads and includes Apple’s instructions", () => {
+  const dialog = html.slice(html.indexOf('<dialog id="download"')).split("</dialog>")[0];
+  assert.match(dialog, /hasn’t notarized[^]*?data-architecture=/);
+  assert.match(dialog, /https:\/\/support\.apple\.com\/en-us\/102445/);
+  assert.ok(html.includes('id="first-launch"'));
+  for (const page of [dialog, readme]) {
+    assert.match(page, /Privacy .* Security → Open Anyway/);
+    assert.match(page, /trust/);
+  }
+});
