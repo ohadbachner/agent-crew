@@ -3,12 +3,34 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, renameSync, mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { model } from "./model.mjs";
 
 const app = resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/agent-crew");
+
+// In a temporary profile only, reproduce the Desktop layout observed when
+// Claude switches projects. Keep the real CLI, session ID and inbox socket.
+function desktopLayout(home, pid) {
+  const root = join(home, ".claude/projects");
+  const record = join(home, ".claude/sessions", pid + ".json");
+  if (!existsSync(record) || !existsSync(root)) return false;
+  const info = JSON.parse(readFileSync(record, "utf8"));
+  const name = info.sessionId + ".jsonl";
+  const log = readdirSync(root).map(dir => join(root, dir, name)).find(existsSync);
+  if (!log) return false;
+  const data = readFileSync(log, "utf8");
+  if (!data.includes(home)) return false;
+  // Redirect subsequent CLI appends to the same top-level transcript.
+  // Discovery itself must never follow this symlink.
+  renameSync(dirname(log), join(home, "initial"));
+  symlinkSync(root, dirname(log));
+  const old = JSON.stringify({ sessionId: info.sessionId, cwd: "/old", type: "user" });
+  writeFileSync(join(root, name), old + "\n" + data);
+  writeFileSync(record, JSON.stringify({ ...info, cwd: "" }));
+  return true;
+}
 
 for (const manager of ["claude", "codex"]) {
   test(manager + " invites, assigns, reviews and answers in a verified room", { timeout: 45000 }, async (t) => {
@@ -42,12 +64,20 @@ for (const manager of ["claude", "codex"]) {
 
     const config = { command: app, args: ["--mission-mcp"] };
 
+    let desktop = false;
     async function client(provider) {
       const lead = manager === provider;
       let step = 0, retries = 0;
       const { url } = await model(t, provider, async body => {
         step++;
         try {
+          if (manager === "codex" && provider === "claude" && step === 1) {
+            for (let i = 0; i < 40 && !desktop; i++) {
+              await new Promise(resolve => setTimeout(resolve, 25));
+              desktop = desktopLayout(home, child.pid);
+            }
+            assert.ok(desktop, "could not stage the desktop registry and transcript");
+          }
           let state;
           if (step > 1) {
             const result = provider === "claude" ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content :
@@ -59,7 +89,7 @@ for (const manager of ["claude", "codex"]) {
           }
           // Observe a real receipt for the notice, independently of reading
           // the content via MCP. A busy client may take several polls.
-          if (state && ((lead && [3, 5].includes(step)) || (!lead && [3, 5].includes(step)))) {
+          if (state && [3, 5].includes(step)) {
             if (state.recent[0].delivery === "sending" && retries++ < 20) {
               step--;
               await new Promise(resolve => setTimeout(resolve, 100));

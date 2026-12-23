@@ -129,12 +129,12 @@ impl Rooms {
         let index = self
             .0
             .iter()
-            .position(|r| r.members.iter().any(|m| m.chat.session == caller.session));
+            .position(|r| r.members.iter().any(|m| m.chat.name()==caller.name() && m.chat.session.id == caller.session.id));
         if let Some(i) = index {
             let room = &mut self.0[i];
             if !room.members.iter().any(|m| &m.chat == caller) {
                 return Err(
-                    "This chat restarted. Disconnect the old room in Agent Crew and pair again.",
+                    "This chat restarted or changed project. Disconnect the old room in Agent Crew and pair again.",
                 );
             }
             if a.action == "leave" {

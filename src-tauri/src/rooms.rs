@@ -104,8 +104,12 @@ impl Hub {
                 .iter()
                 .find(|r| r.members.len() == 1 && r.matches(&request.action.code))
                 .map(|r| r.members[0].chat.clone());
-            if origin.is_some_and(|origin| !running(&origin)) {
-                return Err("The inviting session closed. Create a new invitation.");
+            if origin.is_some_and(|origin| {
+                identify(origin.name(), origin.pid, &origin.session.id).as_ref() != Ok(&origin)
+            }) {
+                return Err(
+                    "The inviting chat closed or changed project. Create a new invitation.",
+                );
             }
         }
         let (result, notices) =
