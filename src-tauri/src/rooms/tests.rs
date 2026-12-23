@@ -37,6 +37,181 @@ fn paired() -> (Rooms, Chat, Chat) {
     (rooms, manager, worker)
 }
 
+fn use_code(kind: &str, code: &str) -> Action {
+    Action {
+        action: kind.into(),
+        code: code.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn app_rooms_accept_either_chat_first_and_only_show_codes_in_the_ui() {
+    for (first, second) in [("codex", "claude"), ("claude", "codex")] {
+        let folder = Folder::new();
+        let mut rooms = Rooms::open(folder.file());
+        let id = rooms.create("Plan release".into(), "codex".into()).unwrap();
+        let empty = rooms.0[0].snapshot();
+        assert_eq!(empty["members"], json!([]));
+        assert_eq!(empty["id"], id);
+        assert!(empty.get("invitation").is_none());
+        let setup = &empty["setup"];
+        let a = setup[first].as_str().unwrap();
+        let b = setup[second].as_str().unwrap();
+        assert_ne!(a, b);
+        assert_eq!((a.len(), b.len()), (12, 12));
+        assert!((1..=600).contains(&setup["expiresInSeconds"].as_u64().unwrap()));
+        rooms.save();
+        assert!(!folder.file().exists());
+        let (one, two) = (chat(first), chat(second));
+        assert!(rooms
+            .process(&one, "bad".into(), use_code("join", b))
+            .is_err());
+        assert!(rooms
+            .process(&two, "bad".into(), use_code("decline", a))
+            .is_err());
+        assert!(rooms
+            .process(&one, "bad".into(), use_code("join", "  "))
+            .is_err());
+        assert!(rooms.human(&id, action("pause")).is_err());
+        assert!(rooms.0[0].members.is_empty());
+
+        let started = rooms.0[0].created;
+        let (waiting, notices) = rooms
+            .process(&one, "first".into(), use_code("join", &a.to_lowercase()))
+            .unwrap();
+        assert!(notices.is_empty());
+        assert_eq!(waiting["room"], id);
+        assert!(rooms
+            .process(&one, "change".into(), action("invite"))
+            .is_err());
+        assert_eq!(rooms.0[0].created, started);
+        let check = rooms
+            .process(&one, "check".into(), action("check"))
+            .unwrap()
+            .0;
+        let single = rooms.0[0].snapshot();
+        assert!(single.get("setup").is_none());
+        assert_eq!(single["invitation"]["code"], b);
+        assert!(!single.to_string().contains(a));
+        for seen in [waiting, check, json!(rooms.0)] {
+            assert!(!seen.to_string().contains(a));
+            assert!(!seen.to_string().contains(b));
+        }
+        rooms.save();
+        assert!(!folder.file().exists());
+        let mut wrong_folder = two.clone();
+        wrong_folder.session.cwd = "/".into();
+        assert!(rooms
+            .process(&wrong_folder, "other".into(), use_code("join", b))
+            .is_err());
+        let mut duplicate = one.clone();
+        duplicate.session.id.push_str("-other");
+        for code in [a, b] {
+            assert!(rooms
+                .process(&duplicate, "dup".into(), use_code("join", code))
+                .is_err());
+        }
+        let (joined, notices) = rooms
+            .process(&two, "second".into(), use_code("join", b))
+            .unwrap();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].target, one);
+        assert_eq!(joined["room"], id);
+        assert_eq!(joined["manager"], "codex");
+        assert_eq!(rooms.0[0].members[0].chat.name(), "codex");
+        assert_eq!(joined["managerCanAssign"], false);
+        rooms.save();
+        let saved = folder.text();
+        assert!(saved.contains("Plan release"));
+        for code in [a, b] {
+            assert!(!joined.to_string().contains(code));
+            assert!(!rooms.0[0].snapshot().to_string().contains(code));
+            assert!(!saved.contains(code));
+        }
+    }
+}
+
+#[test]
+fn app_invites_share_one_deadline_and_can_be_canceled_before_either_join() {
+    for first_joined in [false, true] {
+        for end in ["decline", "disconnect", "expire"] {
+            let mut rooms = Rooms::default();
+            let id = rooms.create("Build".into(), "claude".into()).unwrap();
+            let snapshot = rooms.0[0].snapshot();
+            let a = snapshot["setup"]["codex"].as_str().unwrap();
+            let b = snapshot["setup"]["claude"].as_str().unwrap();
+            rooms.0[0].created -= Duration::from_secs(590);
+            if first_joined {
+                rooms
+                    .process(&chat("codex"), "1".into(), use_code("join", a))
+                    .unwrap();
+                assert!(
+                    rooms.0[0].snapshot()["invitation"]["expiresInSeconds"]
+                        .as_u64()
+                        .unwrap()
+                        <= 10
+                );
+            }
+            match end {
+                "disconnect" => {
+                    rooms.human(&id, action("disconnect")).unwrap();
+                }
+                "decline" => {
+                    rooms
+                        .process(&chat("claude"), "d".into(), use_code("decline", b))
+                        .unwrap();
+                }
+                _ => {
+                    rooms.0[0].created -= Duration::from_secs(11);
+                }
+            }
+            assert!(rooms
+                .process(&chat("claude"), "2".into(), use_code("join", b))
+                .is_err());
+            assert!(rooms
+                .process(&chat("codex"), "3".into(), use_code("join", a))
+                .is_err());
+            assert!(rooms.0.is_empty());
+        }
+    }
+}
+
+#[test]
+fn app_creation_validates_inputs_and_shares_the_room_limit_and_session_rules() {
+    let (mut rooms, manager, worker) = paired();
+    for (goal, lead) in [
+        (" ", "codex"),
+        ("a\nb", "claude"),
+        ("Goal", ""),
+        ("Goal", "other"),
+    ] {
+        assert!(rooms.create(goal.into(), lead.into()).is_err());
+    }
+    assert!(rooms
+        .process(&chat("claude"), "c".into(), action("create"))
+        .is_err());
+    assert_eq!(rooms.0.len(), 1);
+    for i in 1..16 {
+        rooms.create(format!("Room {i}"), "claude".into()).unwrap();
+    }
+    assert!(rooms.create("Too many".into(), "codex".into()).is_err());
+    let mut fresh = chat("codex");
+    fresh.session.id.push_str("-new");
+    assert!(rooms.process(&fresh, "i".into(), action("invite")).is_err());
+    let snapshot = rooms.0[1].snapshot();
+    for user in [&manager, &worker] {
+        let code = snapshot["setup"][user.name()].as_str().unwrap();
+        assert!(rooms
+            .process(user, "x".into(), use_code("join", code))
+            .is_err());
+    }
+    assert!(rooms.0[1].members.is_empty());
+    rooms.0[1].created -= Duration::from_secs(601);
+    rooms.create("New room".into(), "codex".into()).unwrap();
+    assert_eq!(rooms.0.len(), 16);
+}
+
 #[test]
 fn only_the_chosen_project_and_other_provider_can_use_a_code_once() {
     let (mut rooms, a, b) = (Rooms::default(), chat("claude"), chat("codex"));
@@ -963,6 +1138,66 @@ fn saved_rooms_leave_out_private_messages_codes_requests_and_permissions() {
     let back = restarted(&worker);
     rooms.process(&back, "b".into(), action("check")).unwrap();
     assert_eq!(rooms.0[0].entries.last().unwrap().id, last + 1);
+}
+
+#[test]
+fn updater_allows_saved_pairs_but_protects_invitations_and_open_requests() {
+    let folder = Folder::new();
+    let (manager, worker) = (chat("codex"), chat("claude"));
+    let mut rooms = Rooms::open(folder.file());
+    assert_eq!(rooms.restart_block(), None);
+    let invite = rooms.create("Example".into(), "codex".into()).unwrap();
+    assert!(rooms.restart_block().is_some());
+    rooms.human(&invite, action("disconnect")).unwrap();
+    let id = pair_in(&mut rooms, &manager, &worker, "Project");
+    assert_eq!(rooms.restart_block(), None);
+    assert!(folder.text().contains("Project"));
+    rooms.human(&id, action("invite_architect")).unwrap();
+    assert!(rooms.restart_block().is_some());
+    rooms.human(&id, action("remove_architect")).unwrap();
+    rooms
+        .process(&manager, "ask".into(), action("ask"))
+        .unwrap();
+    assert!(rooms.restart_block().is_some());
+    let answer = Action {
+        reply_to: rooms.0[0].pending,
+        ..action("reply")
+    };
+    rooms.process(&worker, "answer".into(), answer).unwrap();
+    assert_eq!(rooms.restart_block(), None);
+    std::fs::write(folder.file(), "changed by another process").unwrap();
+    say(&mut rooms, &id, "both", "A new message");
+    assert!(rooms.restart_block().is_some());
+    assert_eq!(folder.text(), "changed by another process");
+}
+
+#[test]
+fn pending_delegated_work_is_not_restored_as_a_task() {
+    let folder = Folder::new();
+    let (manager, worker) = (chat("codex"), chat("claude"));
+    let mut rooms = Rooms::open(folder.file());
+    let id = pair_in(&mut rooms, &manager, &worker, "Project");
+    rooms.human(&id, action("delegate")).unwrap();
+    rooms
+        .process(&manager, "assign".into(), action("assign"))
+        .unwrap();
+    rooms.save();
+    assert!(!folder.text().contains("Check discounts"));
+    assert!(Rooms::open(folder.file()).0[0].members[1].task.is_empty());
+    rooms
+        .human(
+            &id,
+            Action {
+                target: "claude".into(),
+                ..action("task")
+            },
+        )
+        .unwrap();
+    rooms.save();
+    assert_eq!(
+        Rooms::open(folder.file()).0[0].members[1].task,
+        "Check discounts"
+    );
 }
 
 #[test]

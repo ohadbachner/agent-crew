@@ -12,8 +12,11 @@ use std::{
 
 const VERSION: u32 = 1;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
+const LOAD_FAILED: &str = "Agent Crew couldn’t read saved rooms. New rooms are temporary. The original file won’t expire while unreadable. To start fresh, quit Agent Crew and move rooms.json out of ~/Library/Application Support/com.sizo.agentcrew/rooms/ in Finder.";
+const SAVE_FAILED: &str = "Agent Crew couldn’t save room changes. Keep the app open and check rooms.json and available disk space. Agent Crew will retry.";
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SavedMember {
     pub session: Session,
     pub task: String,
@@ -23,6 +26,7 @@ pub(super) struct SavedMember {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SavedRoom {
     pub id: String,
     pub goal: String,
@@ -35,6 +39,7 @@ pub(super) struct SavedRoom {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct File {
     version: u32,
     rooms: Vec<SavedRoom>,
@@ -45,82 +50,321 @@ struct File {
 pub struct Store {
     path: Option<PathBuf>,
     written: Option<String>,
+    warning: Option<&'static str>,
 }
 
-fn read(path: &Path) -> Option<Vec<SavedRoom>> {
-    let file = fs::OpenOptions::new()
+// Only a genuinely absent file represents a new store. The listener owns the
+// directory lock, but the user or another program may still change the file.
+fn read(path: &Path) -> io::Result<Option<String>> {
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let file = match fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
-        .ok()?;
-    let meta = file.metadata().ok()?;
+    {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+    let meta = file.metadata()?;
     if !meta.is_file()
         || meta.uid() != unsafe { libc::geteuid() }
         || meta.mode() & 0o077 != 0
         || meta.len() > MAX_FILE
     {
-        return None;
+        return Err(io::ErrorKind::InvalidData.into());
     }
-    let saved: File = serde_json::from_reader(BufReader::new(file.take(MAX_FILE))).ok()?;
-    (saved.version == VERSION).then_some(saved.rooms)
+    let mut text = String::new();
+    file.take(MAX_FILE + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_FILE {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(Some(text))
 }
 
 // Replace the file in one step so a crash cannot leave half a room behind.
 fn write(path: &Path, text: &str) -> io::Result<()> {
-    let temp = path.with_extension("tmp");
-    match fs::remove_file(&temp) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    if text.len() as u64 > MAX_FILE {
+        return Err(io::ErrorKind::FileTooLarge.into());
     }
+    let temp = path.with_extension(format!("{:032x}.tmp", rand::random::<u128>()));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&temp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(temp, path)
+    let result = file
+        .write_all(text.as_bytes())
+        .and_then(|_| file.sync_all());
+    // Clean up only the temporary file created by this save.
+    let ours = file.metadata()?;
+    let current = temp.symlink_metadata()?;
+    if (ours.dev(), ours.ino()) != (current.dev(), current.ino()) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let result = result.and_then(|_| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
 }
 
 impl Rooms {
-    /// A missing, damaged or unsafe file starts with no rooms.
     pub(super) fn open(path: PathBuf) -> Self {
+        Self::load(path).unwrap_or_else(|_| {
+            // A failed read must never turn into a subsequent overwrite.
+            let mut rooms = Self::default();
+            rooms.1.warning = Some(LOAD_FAILED);
+            rooms
+        })
+    }
+
+    fn load(path: PathBuf) -> io::Result<Self> {
         let mut rooms = Self::default();
-        for room in read(&path).unwrap_or_default() {
-            if let Some(room) = Room::restore(room) {
+        let original = read(&path)?;
+        if let Some(text) = &original {
+            let saved: File = serde_json::from_str(text)?;
+            if saved.version != VERSION {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            for saved_room in saved.rooms {
+                let count = saved_room.entries.len();
+                if saved_room.touched < 0
+                    || saved_room.next == 0
+                    || saved_room.next > i64::MAX as u64
+                    || saved_room.entries.iter().any(|e| e.id >= saved_room.next)
+                {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                let room = Room::restore(saved_room).ok_or(io::ErrorKind::InvalidData)?;
+                if room.entries.len() != count {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                let before = rooms.0.len();
                 rooms.add_restored(room);
+                if rooms.0.len() == before {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
             }
         }
         rooms.1.path = Some(path);
+        rooms.1.written = original;
+        let before = rooms.0.len();
         rooms.expire();
-        rooms.save();
-        rooms
+        if rooms.0.len() < before {
+            rooms.save();
+        }
+        Ok(rooms)
+    }
+
+    pub(super) fn storage_warning(&self) -> Option<&'static str> {
+        self.1.warning
     }
 
     /// Unchanged rooms are not rewritten. A failed write is retried next time.
     pub(super) fn save(&mut self) {
-        let Some(path) = self.1.path.clone() else {
+        let Some(path) = self.1.path.as_deref() else {
             return;
         };
         let rooms: Vec<_> = self.0.iter().filter_map(Room::saved).collect();
-        let empty = rooms.is_empty();
-        let Ok(text) = serde_json::to_string(&File {
-            version: VERSION,
-            rooms,
-        }) else {
-            return;
+        let next = if rooms.is_empty() {
+            None
+        } else {
+            let Ok(text) = serde_json::to_string(&File {
+                version: VERSION,
+                rooms,
+            }) else {
+                self.1.warning = Some(SAVE_FAILED);
+                return;
+            };
+            Some(text)
         };
-        if self.1.written.as_ref() == Some(&text) {
+        if self.1.written == next && self.1.warning.is_none() {
             return;
         }
-        let result = if empty {
-            match fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
+        let result = read(path).and_then(|current| {
+            if current != self.1.written {
+                return Err(io::ErrorKind::InvalidData.into());
             }
+            if current == next {
+                Ok(())
+            } else if let Some(text) = &next {
+                write(path, text)
+            } else {
+                fs::remove_file(path)
+            }
+        });
+        if result.is_ok() {
+            self.1.written = next;
+            self.1.warning = None;
         } else {
-            write(&path, &text)
+            self.1.warning = Some(SAVE_FAILED);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("crew-store-{:032x}", rand::random::<u128>()));
+            fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn file(&self) -> PathBuf {
+            self.0.join("rooms.json")
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn paired() -> Room {
+        let chat = |provider: &str| Chat {
+            session: Session {
+                provider: provider.into(),
+                id: format!("{provider}-session"),
+                cwd: "/tmp".into(),
+            },
+            pid: 22,
+            helper: 23,
         };
-        self.1.written = result.is_ok().then_some(text);
+        let mut rooms = Rooms::default();
+        let invite = Action {
+            action: "invite".into(),
+            text: "Test store".into(),
+            ..Action::default()
+        };
+        let (invited, _) = rooms.process(&chat("codex"), "i".into(), invite).unwrap();
+        let join = Action {
+            action: "join".into(),
+            code: invited["code"].as_str().unwrap().into(),
+            ..Action::default()
+        };
+        rooms.process(&chat("claude"), "j".into(), join).unwrap();
+        rooms.0.pop().unwrap()
+    }
+
+    #[test]
+    fn invalid_or_unsupported_files_survive_load_and_later_saves() {
+        let dir = Folder::new();
+        let path = dir.file();
+        let room = json!(paired().saved().unwrap());
+        let mut invalid = room.clone();
+        invalid["entries"][0]["id"] = json!(u64::MAX);
+        for text in [
+            "{".to_owned(),
+            json!({"version": VERSION + 1, "rooms":[]}).to_string(),
+            json!({"version": VERSION, "rooms":[room, room]}).to_string(),
+            json!({"version": VERSION, "rooms":[invalid]}).to_string(),
+            json!({"version": VERSION, "rooms":[room, {"members":[]}]}).to_string(),
+        ] {
+            write(&path, &text).unwrap();
+            let mut rooms = Rooms::open(path.clone());
+            assert!(rooms.0.is_empty());
+            assert_eq!(rooms.storage_warning(), Some(LOAD_FAILED));
+            rooms.0.push(paired());
+            rooms.save();
+            assert_eq!(rooms.storage_warning(), Some(LOAD_FAILED));
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        assert_eq!(
+            Rooms::open(path.clone()).storage_warning(),
+            Some(LOAD_FAILED)
+        );
+        assert_eq!(path.metadata().unwrap().len(), MAX_FILE + 1);
+    }
+
+    #[test]
+    fn links_and_unrelated_temporary_files_are_untouched() {
+        let dir = Folder::new();
+        let path = dir.file();
+        let target = path.with_extension("tmp");
+        fs::write(&target, "unrelated").unwrap();
+        symlink(&target, &path).unwrap();
+        let mut rooms = Rooms::open(path.clone());
+        assert_eq!(rooms.storage_warning(), Some(LOAD_FAILED));
+        rooms.0.push(paired());
+        rooms.save();
+        assert!(path.is_symlink());
+        fs::remove_file(&path).unwrap();
+
+        let mut rooms = Rooms::open(path.clone());
+        rooms.0.push(paired());
+        symlink(&target, &path).unwrap();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), Some(SAVE_FAILED));
+        assert!(path.is_symlink());
+        fs::remove_file(&path).unwrap();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), None);
+        assert_eq!(Rooms::open(path).0.len(), 1);
+        assert_eq!(fs::read_to_string(target).unwrap(), "unrelated");
+    }
+
+    #[test]
+    fn a_failed_save_or_removal_retries_without_overwriting_a_changed_file() {
+        let dir = Folder::new();
+        let path = dir.file();
+        let mut rooms = Rooms::open(path.clone());
+        rooms.0.push(paired());
+        rooms.save();
+        let original = fs::read_to_string(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        rooms.0[0].goal = "Changed goal".into();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), Some(SAVE_FAILED));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), None);
+        let changed = fs::read_to_string(&path).unwrap();
+        assert!(changed.contains("Changed goal"));
+
+        fs::write(&path, "different").unwrap();
+        rooms.0.clear();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), Some(SAVE_FAILED));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "different");
+        fs::write(&path, changed).unwrap();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), None);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_oversized_snapshot_does_not_replace_a_readable_file() {
+        let dir = Folder::new();
+        let path = dir.file();
+        let mut rooms = Rooms::open(path.clone());
+        rooms.0.push(paired());
+        rooms.save();
+        let original = fs::read_to_string(&path).unwrap();
+        rooms.0[0].goal = "a".repeat(MAX_FILE as usize);
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), Some(SAVE_FAILED));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        rooms.0[0].goal = "Smaller".into();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), None);
+        assert_eq!(Rooms::open(path).0[0].goal, "Smaller");
     }
 }

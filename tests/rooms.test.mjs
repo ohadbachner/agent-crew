@@ -38,6 +38,50 @@ test("both tool commands quote the same installed path", () => {
   assert.ok(commands[1].includes("'\\''"));
 });
 
+test("creating a room uses the app and requires a goal", () => {
+  const html = renderToStaticMarkup(createElement(ui.Start, { command: "/app", create: async () => {}, cancel: () => {} }));
+  assert.match(html, /Room goal/);
+  assert.match(html, /Who manages the room/);
+  assert.match(html, /type="submit"[^>]*disabled/);
+  assert.match(html, /Create room/);
+  assert.match(html, /Cancel/);
+  assert.doesNotMatch(html, /Use the Agent Crew mission tool to invite/);
+});
+
+test("app-created rooms show both provider invitations and retire each used code", () => {
+  const room = { ...fixture(), entries: [], conflicts: [], pending: null };
+  const setup = { codex: "ABCDEF000001", claude: "ABCDEF000002", expiresInSeconds: 541 };
+  const empty = show({ ...room, members: [], setup });
+  assert.match(empty, /Copy for Codex/);
+  assert.match(empty, /Copy for Claude Code/);
+  assert.match(empty, /10 min left/);
+  assert.doesNotMatch(empty, /Mission message/);
+  for (const [first, other] of [[0, 1], [1, 0]]) {
+    const joined = room.members[first], next = room.members[other];
+    const second = show({ ...room, members: [joined], invitation: { code: setup[next.provider], expiresInSeconds: 60 } });
+    assert.ok(second.includes(setup[next.provider]));
+    assert.ok(!second.includes(setup[joined.provider]));
+    assert.match(second, /1 min left/);
+  }
+  assert.doesNotMatch(show(room), /Copy invitation|Join Agent Crew/);
+});
+
+test("a room list distinguishes same-goal rooms and hides message and invitation content", () => {
+  const active = fixture();
+  const both = { ...active, id:"room-two", members:[], setup:{codex:"CODEX_SECRET",claude:"CLAUDE_SECRET",expiresInSeconds:180} };
+  const html = renderToStaticMarkup(createElement(ui.RoomList, {rooms:[active, both], id:active.id, open:()=>{}}));
+  assert.match(html, /aria-current="page"/);
+  assert.match(html, /Invite both chats/);
+  assert.match(html, /File conflict/);
+  assert.match(html, /om-two/);
+  assert.doesNotMatch(html, /SECRET|Refunds/);
+  assert.equal(ui.roomStatus({...active,paused:true}).label, "Paused");
+  assert.equal(ui.roomStatus({...active,conflicts:[]}).label, "Review by Codex");
+  assert.equal(ui.roomStatus({...active,conflicts:[],notices:8}).label, "Notices on hold");
+  active.members[0].connected = false;
+  assert.equal(ui.roomStatus(active).label, "Reconnect");
+});
+
 test("show the manager, worker, review, separate edit evidence and overlap", () => {
   const room = fixture();
   const html = show(room);

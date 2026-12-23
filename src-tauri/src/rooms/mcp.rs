@@ -45,17 +45,59 @@ fn request(params: &Value, claude_session: Option<String>) -> Result<Request, &'
     })
 }
 
-fn exchange(req: Request) -> io::Result<Value> {
-    let mut socket = UnixStream::connect(path()?)?;
-    if !peer::same_app(&socket) {
-        return Err(io::ErrorKind::PermissionDenied.into());
+#[derive(Debug, PartialEq, Eq)]
+enum ConnectionError {
+    Unavailable,
+    Unverified,
+    Unconfirmed,
+}
+
+impl ConnectionError {
+    fn message(&self, provider: &str) -> String {
+        let client = if provider == "claude" {
+            "Claude Code"
+        } else {
+            "Codex"
+        };
+        match self {
+            Self::Unavailable => format!(
+                "{client} can’t reach Agent Crew. Open Agent Crew on this Mac and check that Rooms is available."
+            ),
+            Self::Unverified => format!(
+                "{client} couldn’t verify the running copy of Agent Crew. Check that {client} uses the same installation, then reload its agent_crew connector."
+            ),
+            Self::Unconfirmed => format!(
+                "{client} couldn’t confirm the result from Agent Crew. Check Rooms before repeating the action. If this continues, reload the agent_crew connector in {client}."
+            ),
+        }
     }
+}
+
+fn exchange(req: &Request) -> Result<Value, ConnectionError> {
+    let socket = path()
+        .and_then(UnixStream::connect)
+        .map_err(|_| ConnectionError::Unavailable)?;
+    if !peer::same_app(&socket) {
+        return Err(ConnectionError::Unverified);
+    }
+    // A failed read may follow a successful mutation. Never replay the call.
+    transfer(socket, req).map_err(|_| ConnectionError::Unconfirmed)
+}
+
+fn transfer(mut socket: UnixStream, req: &Request) -> io::Result<Value> {
     socket.set_write_timeout(Some(TIMEOUT))?;
     socket.set_read_timeout(Some(TIMEOUT))?;
-    writeln!(socket, "{}", serde_json::to_string(&req)?)?;
+    writeln!(socket, "{}", serde_json::to_string(req)?)?;
     let mut buf = Vec::new();
     BufReader::new(socket.take(MAX_BYTES)).read_until(b'\n', &mut buf)?;
-    Ok(serde_json::from_slice(&buf)?)
+    if buf.last() != Some(&b'\n') {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    let reply: Value = serde_json::from_slice(&buf)?;
+    match (reply.get("data"), reply.get("error")) {
+        (Some(_), None) | (None, Some(Value::String(_))) => Ok(reply),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
 }
 
 fn tool() -> Value {
@@ -94,7 +136,9 @@ fn handle(msg: &Value) -> Value {
         "tools/call" if msg["params"]["name"] == "mission" => {
             let response =
                 match request(&msg["params"], std::env::var("CLAUDE_CODE_SESSION_ID").ok()) {
-                    Ok(req) => exchange(req).unwrap_or_else(|_| json!({"error":OFFLINE})),
+                    Ok(req) => {
+                        exchange(&req).unwrap_or_else(|e| json!({"error":e.message(&req.provider)}))
+                    }
                     Err(e) => json!({"error":e}),
                 };
             let error = response["error"].as_str();
@@ -149,5 +193,53 @@ fn negotiate_only_supported_protocol_versions() {
         let reply =
             handle(&json!({"id":1,"method":"initialize","params":{"protocolVersion":requested}}));
         assert_eq!(reply["result"]["protocolVersion"], expected);
+    }
+}
+
+#[test]
+fn recovery_guidance_depends_on_client_and_failure_stage() {
+    for (provider, name) in [("claude", "Claude Code"), ("codex", "Codex")] {
+        let unavailable = ConnectionError::Unavailable.message(provider);
+        let unverified = ConnectionError::Unverified.message(provider);
+        let unconfirmed = ConnectionError::Unconfirmed.message(provider);
+        for message in [&unavailable, &unverified, &unconfirmed] {
+            assert!(message.contains(name));
+            assert!(!message.contains("outdated"));
+        }
+        assert!(unavailable.contains("Open Agent Crew"));
+        assert!(unverified.contains("same installation") && unverified.contains("reload"));
+        assert!(unconfirmed.contains("Check Rooms before repeating"));
+    }
+}
+
+#[test]
+fn room_transport_sends_once_and_requires_a_complete_response() {
+    let req = request(
+        &json!({"_meta":{"threadId":"a","callId":"i"},"arguments":{"action":"invite","text":"Test"}}),
+        None,
+    )
+    .unwrap();
+    let run = |response: &str| {
+        let (client, mut host) = UnixStream::pair().unwrap();
+        host.write_all(response.as_bytes()).unwrap();
+        host.shutdown(std::net::Shutdown::Write).unwrap();
+        let result = transfer(client, &req);
+        let mut sent = String::new();
+        host.read_to_string(&mut sent).unwrap();
+        assert_eq!(sent, format!("{}\n", serde_json::to_string(&req).unwrap()));
+        result
+    };
+    for valid in [json!({"data":{"room":"r"}}), json!({"error":UNVERIFIED})] {
+        assert_eq!(run(&format!("{valid}\n")).unwrap(), valid);
+    }
+    for invalid in [
+        "",
+        "{\"data\":true}",
+        "{\n",
+        "{}\n",
+        "{\"error\":42}\n",
+        "{\"data\":null,\"error\":\"bad\"}\n",
+    ] {
+        assert!(run(invalid).is_err());
     }
 }

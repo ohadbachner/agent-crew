@@ -47,7 +47,7 @@ If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` 
 
 ## Mission rooms
 
-Pair one Claude Code session and one Codex session on the same Mac. In a build that shows **Rooms**, open it from the dashboard or side panel. Expand **First time? Connect both tools** and run the two commands once. For the standard install they are
+Open **Rooms** from the dashboard or side panel. A room pairs one Claude Code chat and one Codex chat on the same Mac. The first time, expand **First time? Connect both tools** and run the two commands once in Terminal. For the standard install they are
 
 ```sh
 claude mcp add --scope user agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
@@ -56,15 +56,27 @@ codex mcp add agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-c
 
 This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. After replacing the app, reload the tools or open new chats so they use the installed version.
 
-1. In either chat, say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” Either chat can manage. The inviter manages by default.
-2. Check the goal and roles. Choose **Copy invitation** in the waiting room and paste it into the exact other chat you want. You can also type **Join Agent Crew** followed by the one-time code within ten minutes. If several sessions are open, only the one you pick gets the code. You can decline with the code instead. Each chat can be in one room.
-3. Open **Rooms → Roles and assignments**. You decide what each chat does. Choose the chat, enter its task and select **Assign**. You can switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
-4. Follow the arrows between the two chats and read their messages under **Shared chat**. Either agent can ask a question or request review when unsure. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
-5. Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the plan.
+### Open a room
+
+1. Choose **New room**. If you have no rooms, the form is already open. Enter a goal, choose the manager and click **Create room**.
+2. Use **Copy for Codex** and **Copy for Claude Code**. Paste each invitation into its own saved chat. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
+3. Check the folder and the last six characters of each chat ID. **Paired** means the two chats joined. It doesn't indicate that either is working. Open **Roles and assignments**, choose a chat, enter a task and select **Assign**.
+
+To open another room, choose **New room** and use two different chats. Each chat can join one room. Use the room list or the dropdown in the side panel to switch. The goal, status and short room ID distinguish rooms in the same project. Message drafts and their recipients stay with their rooms in that window until you quit.
+
+You can also start from either chat. Say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” If you don't specify a manager, the inviter manages. Use **Copy invitation** in Rooms or type **Join Agent Crew** followed by the code in the other chat.
+
+### Follow the work
+
+You can switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
+
+Follow the arrows between the chats and read their messages under **Room chat**. Either agent can ask a question or request a review. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
+
+Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the plan.
 
 ### Talk to both agents
 
-In **Shared chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Use **Roles and assignments** to give out work.
+In **Room chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Use **Roles and assignments** to give out work.
 
 **Queued** and **In inbox** confirm delivery to a client. **Checked** means its mission tool retrieved the message. **Replied** means the agent posted its answer here. Busy chats may take another turn. If a chat only answers inside its own client, say “Check Agent Crew and answer my message in the room using reply with its message number.”
 
@@ -76,7 +88,7 @@ Leave the seat empty until you want a third chat to follow the room. Choose **Ar
 
 ### How sharing works
 
-Changing the goal or manager before the second chat joins replaces the invitation and invalidates the old code. Repeating the same invitation keeps the original expiry.
+For a chat-created room, changing the goal or manager before the second chat joins replaces the invitation and invalidates the old code. Repeating the same invitation keeps the original expiry.
 
 **Delivery.** A join, assignment, question, review, reply, new overlap or user message sends a fixed notice to the open chat. The agent uses the mission tool to read the content. Progress is available when the agent checks. An inbox or queue receipt confirms submission only. If a notice is delayed or unconfirmed, say “Check Agent Crew for my mission and pending questions.” After eight agent messages that trigger notices, you can allow eight more from the room. The agents can still check manually. Closed chats never resume from a notice. If a chat or its connector restarts, ask that same chat to check Agent Crew, then choose **Resume**.
 
@@ -84,7 +96,13 @@ Changing the goal or manager before the second chat joins replaces the invitatio
 
 **Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask the manager or worker to leave to end the room. The Architect can leave without ending the room. Agent Crew keeps up to 80 recent entries per room. Provider histories remain with the provider.
 
-**After a restart.** Rooms come back paused. Ask each original chat to check Agent Crew, then choose **Resume**. Agent Crew verifies the provider, session, folder and running process first. A different chat needs a new invitation, even in the same folder. Agent Crew saves the goal, roles, tasks, progress, planned paths and shared messages in a file only your Mac user account can read (`~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json`). It does not save private messages, invitation codes, unanswered agent requests, Architect access or the manager’s permission to assign work. Disconnecting deletes the room from this file. Rooms unused for 7 days are deleted too.
+### Reopen a saved room
+
+Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired rooms come back paused. Select a room marked **Reconnect**, choose **Copy reconnect message** and paste it into each original chat named in the banner. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when both have checked in. A different chat needs a new invitation, even in the same folder.
+
+Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. It skips private messages and replies, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
+
+If Agent Crew cannot read the file, it leaves the file untouched, including expired rooms. New rooms are temporary. To keep the original and start fresh, quit Agent Crew, use **Go → Go to Folder** in Finder to open `~/Library/Application Support/com.sizo.agentcrew/rooms/`, and move `rooms.json` to a private backup location before reopening. If a save fails, keep Agent Crew open and check free space and file access so it can retry.
 
 To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
 

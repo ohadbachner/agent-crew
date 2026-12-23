@@ -1,5 +1,6 @@
-//! Missions with two participants and an optional observer. Only the invitation's creator sees the code
-//! before it is handed to the other chat. Each session can join one room.
+//! Missions with two participants and an optional observer. The app can issue
+//! separate codes for both chats, or one chat can invite the other directly.
+//! Each session can join one room.
 use super::store::{SavedMember, SavedRoom, Store};
 use super::*;
 use std::time::{Duration, Instant};
@@ -153,6 +154,16 @@ impl Entry {
     }
 }
 
+// Only the trusted app sees codes for rooms it created. After the first
+// join, discard its code and pin the project for the other provider.
+#[derive(Clone)]
+enum Invitation {
+    Setup { codex: String, claude: String },
+    App { code: String, project: PathBuf },
+    Chat(String),
+    Closed,
+}
+
 #[derive(Serialize, Clone)]
 pub struct Room {
     pub id: String,
@@ -171,7 +182,7 @@ pub struct Room {
     #[serde(skip)]
     pub(super) created: Instant,
     #[serde(skip)]
-    code: String,
+    invite: Invitation,
     #[serde(skip)]
     seen: Vec<String>,
     // Message numbers are never reused, even when a private message was not saved.
@@ -229,17 +240,23 @@ fn add_path(paths: &mut Vec<String>, file: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn invitation_details(a: &Action, caller: &Chat) -> Result<String, &'static str> {
-    if !clean(&a.text, 160) || !matches!(a.manager.as_str(), "" | "claude" | "codex") {
+fn validate_invite(goal: &str, manager: &str) -> Result<(), &'static str> {
+    if !clean(goal, 160) || !matches!(manager, "claude" | "codex") {
         return Err(
             "Give a short mission goal without credentials and choose claude or codex as manager.",
         );
     }
-    Ok(if a.manager.is_empty() {
-        caller.name().to_owned()
+    Ok(())
+}
+
+fn invitation_details(a: &Action, caller: &Chat) -> Result<String, &'static str> {
+    let manager = if a.manager.is_empty() {
+        caller.name()
     } else {
-        a.manager.clone()
-    })
+        &a.manager
+    };
+    validate_invite(&a.text, manager)?;
+    Ok(manager.to_owned())
 }
 fn hour() -> i64 {
     chrono::Utc::now().timestamp() / 3600
@@ -249,6 +266,74 @@ fn new_code() -> String {
 }
 
 impl Rooms {
+    pub(super) fn restart_block(&mut self) -> Option<&'static str> {
+        self.expire();
+        self.save();
+        if let Some(warning) = self.storage_warning() {
+            return Some(warning);
+        }
+        if self
+            .0
+            .iter()
+            .any(|r| r.members.len() < 2 || r.architect_code.is_some())
+        {
+            return Some("Finish pairing or cancel open invitations in Rooms before restarting.");
+        }
+        if self.0.iter().any(|r| r.pending.is_some()) {
+            return Some("Finish or close the open request in Rooms before restarting.");
+        }
+        None
+    }
+
+    // Local UI only. MCP clients must join using their own invitation.
+    pub(super) fn create(&mut self, goal: String, manager: String) -> Result<String, &'static str> {
+        self.expire();
+        validate_invite(&goal, &manager)?;
+        let room = self.start(goal, manager, None)?;
+        Ok(room.id.clone())
+    }
+
+    fn start(
+        &mut self,
+        goal: String,
+        manager: String,
+        inviter: Option<&Chat>,
+    ) -> Result<&Room, &'static str> {
+        if self.0.len() >= MAX_ROOMS {
+            return Err("Disconnect an unused mission before inviting another chat.");
+        }
+        let invite = if inviter.is_some() {
+            Invitation::Chat(new_code())
+        } else {
+            let codex = new_code();
+            let mut claude = new_code();
+            while claude == codex {
+                claude = new_code();
+            }
+            Invitation::Setup { codex, claude }
+        };
+        self.0.push(Room {
+            id: format!("{:016x}", rand::random::<u64>()),
+            goal,
+            invite,
+            created: Instant::now(),
+            members: inviter.cloned().map(Member::new).into_iter().collect(),
+            delegate: false,
+            architect: None,
+            architect_code: None,
+            architect_invited: None,
+            manager,
+            entries: vec![],
+            paused: false,
+            pending: None,
+            notices: 0,
+            seen: vec![],
+            next: 1,
+            touched: hour(),
+        });
+        Ok(self.0.last().unwrap())
+    }
+
     pub fn expire(&mut self) {
         for room in &mut self.0 {
             if room
@@ -320,13 +405,19 @@ impl Rooms {
                 return Ok((json!("Disconnected."), vec![]));
             }
             if room.members.len() == 1 {
+                if matches!(room.invite, Invitation::App { .. }) {
+                    return match a.action.as_str() {
+                        "check" => Ok((room.waiting(), vec![])),
+                        _ => Err("The user created this room. Use check or leave while waiting for the other chat."),
+                    };
+                }
                 if a.action == "invite" {
                     let manager = invitation_details(&a, caller)?;
                     let changed = room.goal != a.text || room.manager != manager;
                     if changed {
                         room.goal = a.text;
                         room.manager = manager;
-                        room.code = new_code();
+                        room.invite = Invitation::Chat(new_code());
                         room.created = Instant::now();
                     }
                     let mut response = room.invitation();
@@ -360,34 +451,9 @@ impl Rooms {
         }
         match a.action.as_str() {
             "invite" => {
-                if self.0.len() >= MAX_ROOMS {
-                    return Err("Disconnect an unused mission before inviting another chat.");
-                }
                 let manager = invitation_details(&a, caller)?;
-                let id = format!("{:016x}", rand::random::<u64>());
-                let code = new_code();
-                let room = Room {
-                    id,
-                    goal: a.text,
-                    code,
-                    created: Instant::now(),
-                    members: vec![Member::new(caller.clone())],
-                    delegate: false,
-                    architect: None,
-                    architect_code: None,
-                    architect_invited: None,
-                    manager,
-                    entries: vec![],
-                    paused: false,
-                    pending: None,
-                    notices: 0,
-                    seen: vec![],
-                    next: 1,
-                    touched: hour(),
-                };
-                let invitation = room.invitation();
-                self.0.push(room);
-                Ok((invitation, vec![]))
+                let room = self.start(a.text, manager, Some(caller))?;
+                Ok((room.invitation(), vec![]))
             }
             "join" | "decline" => {
                 if let Some(room) = self.0.iter_mut().find(|r| r.matches_architect(&a.code)) {
@@ -416,14 +482,32 @@ impl Rooms {
                 let i = self
                     .0
                     .iter()
-                    .position(|r| {
-                        r.members.len() == 1 && r.code.eq_ignore_ascii_case(a.code.trim())
-                    })
+                    .position(|r| r.matches(caller.name(), &a.code))
                     .ok_or(CODE_ERROR)?;
                 let room = &mut self.0[i];
+                if let Invitation::Setup { codex, claude } = &room.invite {
+                    if a.action == "decline" {
+                        self.0.remove(i);
+                        return Ok((json!("Invitation declined."), vec![]));
+                    }
+                    let project = caller.project().filter(|p| p.is_dir()).ok_or(CODE_ERROR)?;
+                    let other = if caller.name() == "codex" {
+                        claude
+                    } else {
+                        codex
+                    };
+                    room.invite = Invitation::App {
+                        code: other.clone(),
+                        project,
+                    };
+                    room.members.push(Member::new(caller.clone()));
+                    return Ok((room.waiting(), vec![]));
+                }
                 let origin = &room.members[0].chat;
+                let project = caller.project().ok_or(CODE_ERROR)?;
                 if origin.name() == caller.name()
-                    || caller.project().ok_or(CODE_ERROR)? != origin.project().ok_or(CODE_ERROR)?
+                    || project != origin.project().ok_or(CODE_ERROR)?
+                    || matches!(&room.invite, Invitation::App {project: original, ..} if original != &project)
                 {
                     return Err(CODE_ERROR);
                 }
@@ -432,7 +516,7 @@ impl Rooms {
                     return Ok((json!("Invitation declined."), vec![]));
                 }
                 let inviter = origin.name().to_owned();
-                room.code.clear();
+                room.invite = Invitation::Closed;
                 room.touched = hour();
                 room.members.push(Member::new(caller.clone()));
                 room.members.sort_by_key(|m| m.chat.name() != room.manager);
@@ -560,6 +644,16 @@ impl Room {
     }
 
     pub(super) fn saved(&self) -> Option<SavedRoom> {
+        // An unanswered delegated assignment is also mirrored on the worker.
+        // A later task entered by the user takes precedence over that mirror.
+        let outstanding = self.entries.iter().find(|e| {
+            e.kind == "assign"
+                && Some(e.id) == self.pending
+                && !self
+                    .entries
+                    .iter()
+                    .any(|later| later.id > e.id && later.kind == "task" && later.to == e.to)
+        });
         (self.members.len() == 2).then(|| SavedRoom {
             id: self.id.clone(),
             goal: self.goal.clone(),
@@ -569,7 +663,12 @@ impl Room {
                 .iter()
                 .map(|m| SavedMember {
                     session: m.chat.session.clone(),
-                    task: m.task.clone(),
+                    task: if outstanding.is_some_and(|e| e.to == m.chat.name() && e.text == m.task)
+                    {
+                        String::new()
+                    } else {
+                        m.task.clone()
+                    },
                     progress: m.progress.clone(),
                     files: m.files.clone(),
                     excluded: m.excluded.clone(),
@@ -658,7 +757,7 @@ impl Room {
             pending: None,
             notices: saved.notices.min(MAX_NOTICES),
             created: Instant::now(),
-            code: String::new(),
+            invite: Invitation::Closed,
             seen: vec![],
             touched: saved.touched.min(hour()),
         })
@@ -673,12 +772,49 @@ impl Room {
             .as_ref()
             .is_some_and(|c| c.eq_ignore_ascii_case(code.trim()))
     }
-    pub fn matches(&self, code: &str) -> bool {
-        self.code.eq_ignore_ascii_case(code.trim())
+    pub(super) fn matches(&self, provider: &str, code: &str) -> bool {
+        let expected = match (&self.invite, provider) {
+            (Invitation::Setup { codex, .. }, "codex") => codex,
+            (Invitation::Setup { claude, .. }, "claude") => claude,
+            (Invitation::Chat(code) | Invitation::App { code, .. }, "codex" | "claude")
+                if self.members.len() == 1 && self.members[0].chat.name() != provider =>
+            {
+                code
+            }
+            _ => return false,
+        };
+        !expected.is_empty() && expected.eq_ignore_ascii_case(code.trim())
     }
 
-    pub(super) fn invitation(&self) -> Value {
-        json!({"goal":self.goal,"manager":self.manager,"code":self.code,"expiresInSeconds":INVITE_TTL.saturating_sub(self.created.elapsed()).as_secs(),
+    fn expires_in(&self) -> u64 {
+        INVITE_TTL.saturating_sub(self.created.elapsed()).as_secs()
+    }
+
+    // Never call this from the MCP response path.
+    pub(super) fn snapshot(&self) -> Value {
+        let mut value = json!(self);
+        value["conflicts"] = json!(self.conflicts());
+        match &self.invite {
+            Invitation::Setup { codex, claude } => {
+                value["setup"] =
+                    json!({"codex":codex,"claude":claude,"expiresInSeconds":self.expires_in()});
+            }
+            Invitation::App { .. } | Invitation::Chat(_) => value["invitation"] = self.invitation(),
+            Invitation::Closed => {}
+        }
+        value
+    }
+
+    fn waiting(&self) -> Value {
+        json!({"room":self.id,"goal":self.goal,"manager":self.manager,"expiresInSeconds":self.expires_in(),
+            "status":"Joined. Waiting for the other chat. The user has its invitation in Agent Crew."})
+    }
+
+    fn invitation(&self) -> Value {
+        let (Invitation::Chat(code) | Invitation::App { code, .. }) = &self.invite else {
+            return Value::Null;
+        };
+        json!({"goal":self.goal,"manager":self.manager,"code":code,"expiresInSeconds":self.expires_in(),
         "otherChat":if self.members[0].chat.name()=="codex" {"Claude Code"} else {"Codex"},
         "instruction":"Show the user the goal, manager and this one-time code. Have them type 'Join Agent Crew CODE' in the chosen other chat in the same folder within ten minutes. Never send the code yourself. Mission updates, reported file names and messages will be shared and notifications can use model quota."})
     }

@@ -117,9 +117,9 @@ impl Hub {
                 .map_err(|_| OFFLINE)?
                 .0
                 .iter()
-                // Only a chat-issued invitation requires a live inviter. The
-                // user can invite an Architect to read an existing room.
-                .find(|r| r.members.len() == 1 && r.matches(&request.action.code))
+                // The first participant must still be live when the second
+                // joins, regardless of who originally created the room.
+                .find(|r| r.members.len() == 1 && r.matches(chat.name(), &request.action.code))
                 .map(|r| r.members[0].chat.clone());
             if origin.is_some_and(|origin| {
                 identify(
@@ -248,6 +248,20 @@ pub fn fixture_host() -> io::Result<()> {
 }
 
 #[tauri::command]
+pub fn mission_create(
+    window: WebviewWindow,
+    hub: State<'_, Hub>,
+    goal: String,
+    manager: String,
+) -> Result<String, &'static str> {
+    if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
+        return Err(OFFLINE);
+    }
+    let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+    rooms.create(goal, manager)
+}
+
+#[tauri::command]
 pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value, &'static str> {
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
@@ -259,17 +273,9 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     let snapshot = rooms
         .0
         .iter()
-        .map(|room| {
-            let mut value = json!(room);
-            value["conflicts"] = json!(room.conflicts());
-            // Only trusted local windows get the copyable invite.
-            if room.members.len() == 1 {
-                value["invitation"] = room.invitation();
-            }
-            value
-        })
+        .map(state::Room::snapshot)
         .collect::<Vec<_>>();
-    Ok(json!({"command":exe,"rooms":snapshot}))
+    Ok(json!({"command":exe,"rooms":snapshot,"storageWarning":rooms.storage_warning()}))
 }
 
 #[tauri::command]
@@ -293,12 +299,11 @@ pub fn mission_action(
 }
 
 #[tauri::command]
-pub fn mission_count(hub: State<'_, Hub>) -> usize {
-    let Ok(mut rooms) = hub.0.lock() else {
-        return 0;
-    };
-    rooms.expire();
-    rooms.0.len()
+pub fn mission_restart_block(hub: State<'_, Hub>) -> Option<&'static str> {
+    match hub.0.lock() {
+        Ok(mut rooms) => rooms.restart_block(),
+        Err(_) => Some("Agent Crew couldn’t check your saved rooms. Try again before restarting."),
+    }
 }
 
 // A terminal launch with --rooms reports the last row in the viewport.

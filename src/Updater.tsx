@@ -24,8 +24,7 @@ export function startUpdates() {
     restartBlock: async () => {
       if (await call<number>("review_count")) return "Finish your pending reviews before restarting.";
       if (readLocal(DRAFTS) === "true") return "Send or clear your side panel drafts before restarting.";
-      if (await call<number>("mission_count")) return "Disconnect your mission rooms before restarting. Restarting clears shared messages.";
-      return null;
+      return call<string | null>("mission_restart_block");
     },
   });
   void listen<Action>(COMMAND, e => void run(e.payload));
@@ -54,7 +53,7 @@ function message(s: Status) {
     case "available": return "Version " + s.version + " is available.";
     case "downloading": return s.percent == null ? "Downloading…" : "Downloading " + s.percent + "%";
     case "installing": return "Installing update…";
-    case "installed": return "Version " + s.version + " is installed. Restart when you’re ready.";
+    case "installed": return "Version " + s.version + " is installed. Paired rooms reopen paused. Private messages and unsent room drafts won’t carry over.";
     default: return isMock ? "Open the Mac app to check for updates." : "";
   }
 }
