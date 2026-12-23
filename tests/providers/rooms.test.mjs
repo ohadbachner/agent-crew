@@ -49,17 +49,24 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
       symlinkSync(execFileSync("/usr/bin/which", [cli], { encoding: "utf8" }).trim(), join(home, ".local/bin", cli));
     }
     const children = [];
-    const host = spawn(app, ["--mission-test-host"], { cwd: home, env });
-    children.push(host);
-    t.after(() => { if (host.exitCode == null) host.kill(); });
-    const [ready] = await Promise.race([
-      once(host.stdout, "data"),
-      once(host, "close").then(() => { throw Error("Mission host closed before startup"); }),
-    ]);
-    assert.match(ready.toString(), /ready/);
+    async function start() {
+      const host = spawn(app, ["--mission-test-host"], { cwd: home, env });
+      children.push(host);
+      t.after(() => { if (host.exitCode == null) host.kill(); });
+      const [ready] = await Promise.race([
+        once(host.stdout, "data"),
+        once(host, "close").then(() => { throw Error("Mission host closed before startup"); }),
+      ]);
+      assert.match(ready.toString(), /ready/);
+      return host;
+    }
+    const host = await start();
+    const saved = () => readFileSync(join(home, "Library/Application Support/com.sizo.agentcrew/rooms/rooms.json"), "utf8");
+    let code;
     const invite = Promise.withResolvers(), joined = Promise.withResolvers(), assigned = Promise.withResolvers();
     const concern = Promise.withResolvers(), reply = Promise.withResolvers(), done = Promise.withResolvers();
-    const gates = [invite, joined, assigned, concern, reply, done];
+    const restarted = Promise.withResolvers();
+    const gates = [invite, joined, assigned, concern, reply, done, restarted];
     const failure = Promise.withResolvers();
 
     const config = { command: app, args: ["--mission-mcp"] };
@@ -107,7 +114,7 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
             if (step === 1) return { action: "invite", text: "Test discounts" };
             if (step === 2) {
               assert.match(state.code, /^[A-F0-9]{12}$/);
-              invite.resolve(state.code);
+              invite.resolve(code = state.code);
               await joined.promise;
               return { action: "check" };
             }
@@ -125,9 +132,21 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
               assert.equal(state.recent[0].text, "Unsure about refunds");
               return { action: "review", text: "Skip refunds?" };
             }
-            assert.equal(state.pending.kind, "review");
-            reply.resolve();
-            await done.promise;
+            if (step === 6) {
+              assert.equal(state.pending.kind, "review");
+              reply.resolve();
+              await done.promise;
+              // Restart the host while both real chats stay open.
+              host.kill();
+              await once(host, "close");
+              const text = saved();
+              assert.ok(text.includes("Unsure about refunds"));
+              for (const hidden of [code, "Skip refunds?"]) assert.ok(!text.includes(hidden));
+              await start();
+              restarted.resolve();
+              return { action: "check" };
+            }
+            assert.deepEqual(state, { paused: true });
           } else {
             if (step === 1) return { action: "join", code: await invite.promise };
             if (step === 2) {
@@ -146,8 +165,13 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
               await reply.promise;
               return { action: "check" };
             }
-            assert.equal(state.recent[0].text, "Skip refunds?");
-            done.resolve(true);
+            if (step === 5) {
+              assert.equal(state.recent[0].text, "Skip refunds?");
+              done.resolve(true);
+              await restarted.promise;
+              return { action: "check" };
+            }
+            assert.deepEqual(state, { paused: true });
           }
         } catch (error) {
           failure.reject(error);
@@ -183,6 +207,7 @@ approval_mode = "approve"
     }
     try {
       await Promise.race([failure.promise, Promise.all([client("claude"), client("codex"), done.promise])]);
+      for (const name of ["Claude Code", "Codex"]) assert.ok(saved().includes(name + " reconnected"));
     } finally {
       gates.forEach(g => g.resolve(null));
       for (const child of children) if (child.exitCode == null) child.kill("SIGKILL");

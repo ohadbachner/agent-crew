@@ -8,7 +8,7 @@ import "./rooms.css";
 
 type Provider = "claude" | "codex";
 type Chat = { provider: Provider; id: string; cwd: string };
-type Member = Chat & { progress: string; task: string; files: string[]; excluded: string[] };
+type Member = Chat & { connected?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
 type Entry = { id: number; from: Provider | "you" | "crew"; to: Provider | "both" | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: Provider[] };
 export type Room = {
   id: string; goal: string; manager: Provider; members: Member[]; entries: Entry[];
@@ -68,7 +68,7 @@ function Start({ command }: { command: string }) {
       <p>With the installed app open, run these commands once in Terminal. Start fresh chats or reload the tools. Keep normal permission prompts enabled.</p>
       <pre>{instructions(command)}</pre><Copy value={instructions(command)} label="Copy commands" />
     </details>
-    <p className="rm-note">Roles, shared updates, planned file names and messages are visible to both agents. Each provider can process what you share and use quota. Rooms clear when Agent Crew quits.</p>
+    <p className="rm-note">Roles, shared updates, planned file names and messages are visible to both agents. Each provider can process what you share and use quota. Shared messages are saved on this Mac until you disconnect or leave the room unused for 7 days.</p>
   </section>;
 }
 
@@ -87,6 +87,7 @@ function Person({ member: m, lead, agents }: { member: Member; lead: boolean; ag
     <div>{harnessLogo(m.provider, 21)}<strong>{HARNESS[m.provider].name}</strong>
       <span className="rm-role" data-lead={lead}>{lead ? "Manager" : "Worker"}</span>
     </div>
+    {m.connected === false && <p><strong>Waiting to reconnect</strong></p>}
     <h3>{m.task || "Waiting for your assignment"}</h3>
     {m.progress && <p>{m.progress}</p>}
     {m.files.map(file => <div key={file} className="rm-file">Plans to edit <code>{file}</code></div>)}
@@ -219,6 +220,7 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
     else drafts.delete(room.id);
   }
   const disabled = busy || room.paused;
+  const missing = waiting ? [] : room.members.filter(m => m.connected === false);
   const recent = history ? room.entries : room.entries.slice(-8);
   const latest = useRef<HTMLDivElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
@@ -246,7 +248,7 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
     <div className="rm-title">
       <div><h2>{room.goal}</h2><small>{room.members[0].cwd}</small></div>
       <div className="rm-actions">
-        {!waiting && <Button size="sm" disabled={busy} variant="secondary" onClick={() => post({ action: room.paused ? "resume" : "pause" })}>{room.paused ? "Resume" : "Pause"}</Button>}
+        {!waiting && <Button size="sm" disabled={busy || missing.length > 0} variant="secondary" onClick={() => post({ action: room.paused ? "resume" : "pause" })}>{room.paused ? "Resume" : "Pause"}</Button>}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(!confirm)}>{confirm ? "Cancel" : "Disconnect"}</Button>
       </div>
     </div>
@@ -270,7 +272,8 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
       </div>
       <Architect room={room} post={post} disabled={disabled} />
       <Assignments room={room} post={post} disabled={disabled} />
-      {room.paused && <div className="rm-alert">Sharing paused. Notices already submitted may still arrive.</div>}
+      {missing.length > 0 ? <div className="rm-alert">Agent Crew restarted. Open the same {missing.map(m => names[m.provider]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and say “Check Agent Crew”. Then choose Resume. To use a different chat, disconnect and pair again.</div> :
+        room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
       {room.notices >= 8 && <div className="rm-alert">Automatic notices are on hold. Both chats can still check the room.
         <Button size="sm" disabled={disabled} onClick={() => post({action:"renew"})}>Allow 8 more notices</Button></div>}
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>

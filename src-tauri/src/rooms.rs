@@ -3,6 +3,7 @@
 mod codex_call;
 mod mcp;
 mod state;
+mod store;
 #[cfg(test)]
 mod tests;
 
@@ -136,11 +137,13 @@ impl Hub {
                 );
             }
         }
-        let (result, notices) =
-            self.0
-                .lock()
-                .map_err(|_| OFFLINE)?
-                .process(chat, request.call, request.action)?;
+        let (result, notices) = {
+            let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
+            // A reconnected chat is saved even when its action is refused.
+            let outcome = rooms.process(chat, request.call, request.action);
+            rooms.save();
+            outcome?
+        };
         self.dispatch(notices);
         Ok(result)
     }
@@ -173,6 +176,7 @@ impl Hub {
                     {
                         entry.delivery = receipts.join(", ");
                     }
+                    state.save();
                 }
             }
         });
@@ -226,6 +230,10 @@ pub fn listen(app: &tauri::AppHandle) {
         return;
     };
     let hub = app.state::<Hub>().inner().clone();
+    // Holding the listener's lock means no other copy is using this file.
+    if let Ok(mut rooms) = hub.0.lock() {
+        *rooms = Rooms::open(path.with_file_name("rooms.json"));
+    }
     app.manage(Ready);
     std::thread::spawn(move || serve(hub, listener, lock));
 }
@@ -233,8 +241,9 @@ pub fn listen(app: &tauri::AppHandle) {
 #[cfg(debug_assertions)]
 pub fn fixture_host() -> io::Result<()> {
     let (listener, lock) = peer::bind(&path()?)?;
+    let rooms = Rooms::open(path()?.with_file_name("rooms.json"));
     println!("ready");
-    serve(Hub::default(), listener, lock);
+    serve(Hub(Arc::new(Mutex::new(rooms))), listener, lock);
     Ok(())
 }
 
@@ -245,6 +254,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
     rooms.expire();
+    rooms.save();
     let exe = std::env::current_exe().map_err(|_| OFFLINE)?;
     let snapshot = rooms
         .0
@@ -272,7 +282,12 @@ pub fn mission_action(
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
     }
-    let (_, notices) = hub.0.lock().map_err(|_| OFFLINE)?.human(&id, action)?;
+    let notices = {
+        let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+        let outcome = rooms.human(&id, action);
+        rooms.save();
+        outcome?.1
+    };
     hub.dispatch(notices);
     Ok(())
 }

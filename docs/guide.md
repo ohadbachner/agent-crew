@@ -78,11 +78,15 @@ Leave the seat empty until you want a third chat to follow the room. Choose **Ar
 
 Changing the goal or manager before the second chat joins replaces the invitation and invalidates the old code. Repeating the same invitation keeps the original expiry.
 
-**Delivery.** A join, assignment, question, review, reply, new overlap or user message sends a fixed notice to the open chat. The agent uses the mission tool to read the content. Progress is available when the agent checks. An inbox or queue receipt confirms submission only. If a notice is delayed or unconfirmed, say “Check Agent Crew for my mission and pending questions.” After eight agent messages that trigger notices, you can allow eight more from the room. The agents can still check manually. Closed chats never resume from a notice. If a chat restarts, disconnect and pair again.
+**Delivery.** A join, assignment, question, review, reply, new overlap or user message sends a fixed notice to the open chat. The agent uses the mission tool to read the content. Progress is available when the agent checks. An inbox or queue receipt confirms submission only. If a notice is delayed or unconfirmed, say “Check Agent Crew for my mission and pending questions.” After eight agent messages that trigger notices, you can allow eight more from the room. The agents can still check manually. Closed chats never resume from a notice. If a chat or its connector restarts, ask that same chat to check Agent Crew, then choose **Resume**.
 
 **Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the room. A room message cannot authorize commands.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask the manager or worker to leave to end the room. The Architect can leave without ending the room. Agent Crew keeps up to 80 recent entries per room in memory. Quitting clears the rooms. Provider histories remain with the provider. To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
+**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask the manager or worker to leave to end the room. The Architect can leave without ending the room. Agent Crew keeps up to 80 recent entries per room. Provider histories remain with the provider.
+
+**After a restart.** Rooms come back paused. Ask each original chat to check Agent Crew, then choose **Resume**. Agent Crew verifies the provider, session, folder and running process first. A different chat needs a new invitation, even in the same folder. Agent Crew saves the goal, roles, tasks, progress, planned paths and shared messages in a file only your Mac user account can read (`~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json`). It does not save private messages, invitation codes, unanswered agent requests, Architect access or the manager’s permission to assign work. Disconnecting deletes the room from this file. Rooms unused for 7 days are deleted too.
+
+To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
 
 ## Optional approvals on macOS
 

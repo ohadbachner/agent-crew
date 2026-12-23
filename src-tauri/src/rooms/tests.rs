@@ -72,9 +72,13 @@ fn only_the_chosen_project_and_other_provider_can_use_a_code_once() {
     assert!(rooms.process(&a, "l".into(), action("invite")).is_err());
     let mut restarted = b.clone();
     restarted.pid += 1;
-    assert!(rooms
-        .process(&restarted, "m".into(), action("check"))
-        .is_err());
+    assert_eq!(
+        rooms
+            .process(&restarted, "m".into(), action("check"))
+            .unwrap()
+            .0,
+        json!({"paused":true})
+    );
     rooms.process(&a, "n".into(), action("leave")).unwrap();
     assert!(rooms.process(&b, "o".into(), action("check")).is_err());
 }
@@ -349,7 +353,7 @@ fn delayed_notice_for_a_closed_recipient_stays_in_the_room() {
 }
 
 #[test]
-fn invitation_replacement_rotates_code_and_old_chat_cannot_switch_folder_or_helper() {
+fn invitation_replacement_rotates_code_and_a_new_helper_pauses_but_cannot_switch_folder() {
     let (mut rooms, a, b) = (Rooms::default(), chat("codex"), chat("claude"));
     let first = rooms.process(&a, "1".into(), action("invite")).unwrap().0;
     let same = rooms.process(&a, "2".into(), action("invite")).unwrap().0;
@@ -378,9 +382,14 @@ fn invitation_replacement_rotates_code_and_old_chat_cannot_switch_folder_or_help
     rooms.process(&b, "5".into(), join(&new)).unwrap();
     let mut changed = a.clone();
     changed.helper += 1;
-    assert!(rooms
-        .process(&changed, "6".into(), action("check"))
-        .is_err());
+    assert_eq!(
+        rooms
+            .process(&changed, "6".into(), action("check"))
+            .unwrap()
+            .0,
+        json!({"paused":true})
+    );
+    assert!(rooms.process(&changed, "6b".into(), action("ask")).is_err());
     changed = a.clone();
     changed.session.cwd = "/".into();
     assert!(rooms
@@ -775,4 +784,262 @@ fn chat_is_independent_of_recent_activity_and_rejects_evicted_requests() {
             }
         )
         .is_err());
+}
+
+/// A private temporary folder that is removed even if the test fails.
+struct Folder(PathBuf);
+impl Folder {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("crew-rooms-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn file(&self) -> PathBuf {
+        self.0.join("rooms.json")
+    }
+    fn text(&self) -> String {
+        std::fs::read_to_string(self.file()).unwrap()
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn pair_in(rooms: &mut Rooms, manager: &Chat, worker: &Chat, goal: &str) -> String {
+    let invite = Action {
+        text: goal.into(),
+        ..action("invite")
+    };
+    let code = rooms.process(manager, "i".into(), invite).unwrap().0["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let join = Action {
+        code,
+        ..action("join")
+    };
+    let state = rooms.process(worker, "j".into(), join).unwrap().0;
+    state["room"].as_str().unwrap().into()
+}
+
+fn say(rooms: &mut Rooms, id: &str, target: &str, text: &str) {
+    let message = Action {
+        target: target.into(),
+        text: text.into(),
+        ..action("message")
+    };
+    rooms.human(id, message).unwrap();
+}
+
+fn restarted(chat: &Chat) -> Chat {
+    Chat {
+        pid: chat.pid + 100,
+        helper: chat.helper + 100,
+        ..chat.clone()
+    }
+}
+
+#[test]
+fn two_rooms_in_one_folder_stay_separate_after_a_restart() {
+    let folder = Folder::new();
+    let (m1, w1) = (chat("codex"), chat("claude"));
+    let (mut m2, mut w2) = (m1.clone(), w1.clone());
+    m2.session.id.push_str("-other");
+    w2.session.id.push_str("-other");
+    let mut rooms = Rooms::open(folder.file());
+    let first = pair_in(&mut rooms, &m1, &w1, "First goal");
+    let second = pair_in(&mut rooms, &m2, &w2, "Second goal");
+    say(&mut rooms, &first, "both", "Only for the first room");
+    say(&mut rooms, &second, "both", "Only for the second room");
+    rooms.save();
+    drop(rooms);
+
+    let mut rooms = Rooms::open(folder.file());
+    assert_eq!(rooms.0.len(), 2);
+    assert!(rooms.0.iter().all(|r| r.paused));
+    assert!(rooms
+        .0
+        .iter()
+        .all(|r| r.members.iter().all(|m| !m.connected)));
+    // Another chat in the same folder gets nothing and changes nothing.
+    let mut stranger = restarted(&m1);
+    stranger.session.id = "stranger".into();
+    for kind in ["check", "leave", "reply"] {
+        assert!(rooms.process(&stranger, "s".into(), action(kind)).is_err());
+    }
+    // The same session in another folder is refused too.
+    let mut moved = restarted(&m1);
+    moved.session.cwd = "/".into();
+    assert!(rooms.process(&moved, "f".into(), action("check")).is_err());
+    assert!(rooms
+        .0
+        .iter()
+        .all(|r| r.members.iter().all(|m| !m.connected)));
+
+    for (id, manager, worker, own, other) in [
+        (&first, &m1, &w1, "Only for the first", "second"),
+        (&second, &m2, &w2, "Only for the second", "first"),
+    ] {
+        let (manager, worker) = (restarted(manager), restarted(worker));
+        let paused = json!({"paused":true});
+        let check =
+            |rooms: &mut Rooms, c: &Chat| rooms.process(c, "c".into(), action("check")).unwrap().0;
+        assert_eq!(check(&mut rooms, &manager), paused);
+        // One verified chat is not enough to resume sharing.
+        assert!(rooms.human(id, action("resume")).is_err());
+        assert_eq!(check(&mut rooms, &worker), paused);
+        rooms.human(id, action("resume")).unwrap();
+        for c in [&manager, &worker] {
+            let seen = check(&mut rooms, c).to_string();
+            assert!(seen.contains(own));
+            assert!(!seen.contains(other));
+        }
+    }
+}
+
+#[test]
+fn saved_rooms_leave_out_private_messages_codes_requests_and_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let (manager, worker) = (chat("codex"), chat("claude"));
+    let mut rooms = Rooms::open(folder.file());
+    let invite = rooms
+        .process(&manager, "i".into(), action("invite"))
+        .unwrap()
+        .0;
+    rooms.save();
+    assert!(!folder.file().exists(), "an open invitation is not saved");
+    let code = invite["code"].as_str().unwrap().to_owned();
+    let join = Action {
+        code: code.clone(),
+        ..action("join")
+    };
+    rooms.process(&worker, "j".into(), join).unwrap();
+    let id = rooms.0[0].id.clone();
+    rooms.human(&id, action("delegate")).unwrap();
+    rooms.human(&id, action("invite_architect")).unwrap();
+    let architect_code = rooms.0[0].architect_code.clone().unwrap();
+    say(&mut rooms, &id, "both", "Shared words");
+    let ask = Action {
+        text: "Open question".into(),
+        ..action("ask")
+    };
+    rooms.process(&worker, "q".into(), ask).unwrap();
+    say(&mut rooms, &id, "claude", "Secret question");
+    let secret = rooms.0[0].entries.last().unwrap().id;
+    let answer = Action {
+        reply_to: Some(secret),
+        text: "Secret answer".into(),
+        ..action("reply")
+    };
+    rooms.process(&worker, "r".into(), answer).unwrap();
+    let last = rooms.0[0].entries.last().unwrap().id;
+    rooms.save();
+
+    let text = folder.text();
+    assert!(text.contains("Shared words"));
+    for hidden in [
+        code.as_str(),
+        architect_code.as_str(),
+        "Secret question",
+        "Secret answer",
+        "Open question",
+    ] {
+        assert!(!text.contains(hidden), "{hidden} was saved");
+    }
+    let mode = std::fs::metadata(folder.file())
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    let mut rooms = Rooms::open(folder.file());
+    let room = &rooms.0[0];
+    assert!(!room.delegate && room.architect.is_none() && room.architect_code.is_none());
+    assert_eq!(room.pending, None);
+    // Private message numbers are not handed out again.
+    let back = restarted(&worker);
+    rooms.process(&back, "b".into(), action("check")).unwrap();
+    assert_eq!(rooms.0[0].entries.last().unwrap().id, last + 1);
+}
+
+#[test]
+fn restarting_only_a_connector_pauses_until_the_user_resumes() {
+    let (mut rooms, manager, worker) = paired();
+    let id = rooms.0[0].id.clone();
+    let helper = Chat {
+        helper: worker.helper + 1,
+        ..worker.clone()
+    };
+    assert!(rooms.process(&helper, "a".into(), action("ask")).is_err());
+    assert!(rooms.0[0].paused);
+    assert!(rooms.process(&manager, "b".into(), action("ask")).is_err());
+    rooms.human(&id, action("resume")).unwrap();
+    let (_, notices) = rooms.process(&manager, "c".into(), action("ask")).unwrap();
+    assert_eq!(notices[0].target, helper);
+}
+
+#[test]
+fn disconnected_and_unused_rooms_are_deleted_from_disk() {
+    let folder = Folder::new();
+    let (manager, worker) = (chat("codex"), chat("claude"));
+    let mut rooms = Rooms::open(folder.file());
+    let id = pair_in(&mut rooms, &manager, &worker, "Goal");
+    rooms.save();
+    assert!(folder.file().exists());
+    rooms.human(&id, action("disconnect")).unwrap();
+    rooms.save();
+    assert!(!folder.file().exists());
+
+    pair_in(&mut rooms, &manager, &worker, "Goal");
+    rooms.0[0].touched -= 7 * 24 - 1;
+    rooms.save();
+    assert_eq!(Rooms::open(folder.file()).0.len(), 1);
+    rooms.0[0].touched -= 1;
+    rooms.save();
+    assert!(folder.file().exists());
+    assert!(Rooms::open(folder.file()).0.is_empty());
+    assert!(!folder.file().exists());
+}
+
+#[test]
+fn damaged_unsafe_or_edited_files_never_open_a_room() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let mut rooms = Rooms::open(folder.file());
+    pair_in(&mut rooms, &chat("codex"), &chat("claude"), "Goal");
+    rooms.save();
+    let good = folder.text();
+    let mode = |m| std::fs::set_permissions(folder.file(), PermissionsExt::from_mode(m)).unwrap();
+    let put = |text: &str| {
+        let _ = std::fs::remove_file(folder.file());
+        std::fs::write(folder.file(), text).unwrap();
+        mode(0o600);
+    };
+    for bad in [
+        String::new(),
+        good[..good.len() / 2].to_owned(),
+        good.replace("\"version\":1", "\"version\":2"),
+        good.replace("\"provider\":\"claude\"", "\"provider\":\"codex\""),
+        good.replace("\"files\":[]", "\"files\":[\"../outside\"]"),
+    ] {
+        assert_ne!(bad, good);
+        put(&bad);
+        assert!(Rooms::open(folder.file()).0.is_empty(), "{bad}");
+    }
+    // Others could have changed a file with open permissions.
+    put(&good);
+    mode(0o666);
+    assert!(Rooms::open(folder.file()).0.is_empty());
+    // A link is never followed.
+    let _ = std::fs::remove_file(folder.file());
+    let target = folder.0.join("target");
+    std::fs::write(&target, &good).unwrap();
+    std::fs::set_permissions(&target, PermissionsExt::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&target, folder.file()).unwrap();
+    assert!(Rooms::open(folder.file()).0.is_empty());
+    put(&good);
+    assert_eq!(Rooms::open(folder.file()).0.len(), 1);
 }

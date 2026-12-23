@@ -63,6 +63,20 @@ test("pause blocks sending, queued notices are explained, waiting shows no compo
   assert.match(invitation,/6 min left/);
 });
 
+test("a restored room names the missing chat and cannot resume without it", () => {
+  const room = { ...fixture(), paused: true };
+  room.members[0].connected = true;
+  room.members[1].connected = false;
+  const html = show(room);
+  assert.equal(html.match(/Waiting to reconnect/g)?.length, 1);
+  assert.match(html, /Open the same Claude Code chat/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume/);
+  room.members[1].connected = true;
+  const ready = show(room);
+  assert.doesNotMatch(ready, /Waiting to reconnect|Agent Crew restarted/);
+  assert.doesNotMatch(ready, /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume/);
+});
+
 test("diagram follows the last speaker, assignments stay with the user and the Architect seat starts empty", () => {
   const room = fixture();
   const html = show(room);
