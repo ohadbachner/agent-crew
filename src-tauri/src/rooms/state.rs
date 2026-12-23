@@ -1018,6 +1018,10 @@ impl Room {
                 {
                     return Err("Only the sender, manager or user can close the request.");
                 }
+                let worker = &mut self.members[1];
+                if let Some(previous) = worker.before_delegation.take() {
+                    worker.task = previous;
+                }
                 self.close_request();
                 self.add(
                     who,

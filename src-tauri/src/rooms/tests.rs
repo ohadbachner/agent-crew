@@ -1264,6 +1264,44 @@ fn pending_delegation_preserves_the_prior_user_task_after_history_rolls_off() {
 }
 
 #[test]
+fn cancelling_a_delegation_restores_the_previous_task_unless_the_user_changed_it() {
+    for changed in [true, false] {
+        let (mut rooms, manager, _) = paired();
+        let id = rooms.0[0].id.clone();
+        let task = |name: &str| Action {
+            text: name.into(),
+            target: "claude".into(),
+            ..action("task")
+        };
+        rooms.human(&id, task("Original task")).unwrap();
+        rooms.human(&id, action("delegate")).unwrap();
+        rooms
+            .process(&manager, "new".into(), action("assign"))
+            .unwrap();
+        if changed {
+            rooms.human(&id, task("New user task")).unwrap();
+        }
+        let reply_to = rooms.0[0].pending;
+        rooms
+            .human(
+                &id,
+                Action {
+                    reply_to,
+                    ..action("cancel")
+                },
+            )
+            .unwrap();
+        let expected = if changed {
+            "New user task"
+        } else {
+            "Original task"
+        };
+        assert_eq!(rooms.0[0].members[1].task, expected);
+        assert_eq!(rooms.0[0].saved().unwrap().members[1].task, expected);
+    }
+}
+
+#[test]
 fn replying_or_requesting_a_review_settles_the_previous_delegation() {
     for response in ["reply", "review"] {
         let (mut rooms, manager, worker) = paired();

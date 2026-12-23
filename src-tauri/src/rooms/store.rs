@@ -92,7 +92,12 @@ fn marker(path: &Path, meta: &fs::Metadata) -> String {
     format!(
         "{}:{}:{}",
         path.file_name().unwrap().to_string_lossy(),
-        meta.dev(),
+        // Device numbers can change on reboot. The creation time and inode
+        // belong to the file, while same_file checks the current device.
+        meta.created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos()),
         meta.ino()
     )
 }
