@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, readdirSync, renameSync, mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import test from "node:test";
 import { model } from "./model.mjs";
 
@@ -32,8 +33,14 @@ function desktopLayout(home, pid) {
   return true;
 }
 
-for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex", true]]) {
-  test(manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room", { timeout: 45000 }, async (t) => {
+for (const { manager, codeMode = false, firstJoin } of [
+  { manager: "claude" }, { manager: "codex" }, { manager: "codex", codeMode: true },
+  { manager: "codex", firstJoin: "claude" }, { manager: "codex", firstJoin: "codex", codeMode: true },
+]) {
+  const scenario = firstJoin
+    ? `App room with ${firstJoin} joining first keeps invitations private and reconnects both chats`
+    : manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room";
+  test(scenario, { timeout: 45000 }, async (t) => {
     // Short path stays within macOS's Unix socket limit.
     const home = realpathSync(mkdtempSync("/tmp/acm-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -49,18 +56,31 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
       symlinkSync(execFileSync("/usr/bin/which", [cli], { encoding: "utf8" }).trim(), join(home, ".local/bin", cli));
     }
     const children = [];
-    async function start() {
-      const host = spawn(app, ["--mission-test-host"], { cwd: home, env });
+    let setup, roomId;
+    async function start(seed = false) {
+      const hostEnv = seed ? { ...env, AGENT_CREW_TEST_CREATE_ROOM: manager } : env;
+      const host = spawn(app, ["--mission-test-host"], { cwd: home, env: hostEnv });
       children.push(host);
       t.after(() => { if (host.exitCode == null) host.kill(); });
+      const lines = createInterface({ input: host.stdout });
       const [ready] = await Promise.race([
-        once(host.stdout, "data"),
+        once(lines, "line"),
         once(host, "close").then(() => { throw Error("Mission host closed before startup"); }),
       ]);
-      assert.match(ready.toString(), /ready/);
+      lines.close();
+      if (seed) {
+        // Do not print the handshake or include it in assertion diagnostics.
+        let data;
+        try { data = JSON.parse(ready); }
+        catch { throw Error("Invalid app room handshake"); }
+        assert.ok(data.ready && data.room && data.setup);
+        ({ setup, room: roomId } = data);
+        assert.ok([setup.claude, setup.codex].every(value => /^[A-F0-9]{12}$/.test(value)));
+        assert.ok(setup.claude !== setup.codex);
+      } else assert.ok(ready === "ready");
       return host;
     }
-    const host = await start();
+    const host = await start(Boolean(firstJoin));
     const saved = () => readFileSync(join(home, "Library/Application Support/com.sizo.agentcrew/rooms/rooms.json"), "utf8");
     let code;
     const invite = Promise.withResolvers(), joined = Promise.withResolvers(), assigned = Promise.withResolvers();
@@ -73,11 +93,18 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
 
     let desktop = false;
     async function client(provider) {
-      const lead = manager === provider;
+      // The first chat starts the exchange, even if it's the worker.
+      const first = (firstJoin ?? manager) === provider;
+      const role = manager === provider ? "manager" : "worker";
+      const other = provider === "claude" ? "codex" : "claude";
+      let checkedWaiting = false;
       let step = 0, retries = 0;
       const { url } = await model(t, provider, async body => {
         step++;
         try {
+          if (setup) {
+            assert.ok(!JSON.stringify(body).includes(setup[other]), "Another chat's invitation reached the model");
+          }
           if (manager === "codex" && provider === "claude" && step === 1) {
             for (let i = 0; i < 40 && !desktop; i++) {
               await new Promise(resolve => setTimeout(resolve, 25));
@@ -92,12 +119,12 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
             if (codeMode && provider === "codex") {
               const output = body.input.findLast(c => c.type === "custom_tool_call_output")?.output;
               const nested = output?.find(c => c.text?.startsWith("["))?.text;
-              assert.ok(nested, JSON.stringify(output)?.slice(0, 260));
+              assert.ok(nested, "Missing code mode result");
               result = JSON.parse(nested);
             }
+            if (setup) assert.ok(!JSON.stringify(result ?? null).includes(setup[provider]), "Join code echoed in mission response");
             const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
-            assert.ok(text, provider + " step " + step + " " + JSON.stringify(result)?.slice(0, 260));
-            assert.ok(text.startsWith("{"), provider + " " + step + " " + text.slice(0, 110));
+            assert.ok(text?.startsWith("{"), provider + " missing room response at step " + step);
             state = JSON.parse(text.split("\n")[0]);
           }
           // Observe a real receipt for the notice, independently of reading
@@ -110,11 +137,24 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
             }
             assert.equal(state.recent[0].delivery, provider === "claude" ? "claude · inbox" : "codex · queued");
           }
-          if (lead) {
-            if (step === 1) return { action: "invite", text: "Test discounts" };
+          if (first) {
+            if (step === 1) return setup ? { action: "join", code: setup[provider] } : { action: "invite", text: "Test discounts" };
             if (step === 2) {
-              assert.match(state.code, /^[A-F0-9]{12}$/);
-              invite.resolve(code = state.code);
+              if (setup) {
+                assert.equal(state.room, roomId);
+                assert.equal(state.manager, manager);
+                assert.match(state.status, /Waiting for the other chat/);
+                if (!checkedWaiting) {
+                  checkedWaiting = true;
+                  step--;
+                  return { action: "check" };
+                }
+                // Supply the other code from the test UI, never from this chat.
+                invite.resolve(setup[other]);
+              } else {
+                assert.match(state.code, /^[A-F0-9]{12}$/);
+                invite.resolve(code = state.code);
+              }
               await joined.promise;
               return { action: "check" };
             }
@@ -123,7 +163,7 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
               return { action: "ask", text: "Test expired codes?" };
             }
             if (step === 4) {
-              assert.equal(state.yourRole, "manager");
+              assert.equal(state.yourRole, role);
               assigned.resolve(state.waitingForReply);
               await concern.promise;
               return { action: "check" };
@@ -141,7 +181,8 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
               await once(host, "close");
               const text = saved();
               assert.ok(text.includes("Unsure about refunds"));
-              for (const hidden of [code, "Skip refunds?"]) assert.ok(!text.includes(hidden));
+              const codes = setup ? [setup.codex, setup.claude] : [code];
+              for (const hidden of [...codes, "Skip refunds?"]) assert.ok(!text.includes(hidden));
               await start();
               restarted.resolve();
               return { action: "check" };
@@ -150,7 +191,8 @@ for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex"
           } else {
             if (step === 1) return { action: "join", code: await invite.promise };
             if (step === 2) {
-              assert.equal(state.yourRole, "worker");
+              if (setup) assert.equal(state.room, roomId);
+              assert.equal(state.yourRole, role);
               joined.resolve();
               await assigned.promise;
               return { action: "check" };

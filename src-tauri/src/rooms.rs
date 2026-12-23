@@ -241,8 +241,27 @@ pub fn listen(app: &tauri::AppHandle) {
 #[cfg(debug_assertions)]
 pub fn fixture_host() -> io::Result<()> {
     let (listener, lock) = peer::bind(&path()?)?;
-    let rooms = Rooms::open(path()?.with_file_name("rooms.json"));
-    println!("ready");
+    let mut rooms = Rooms::open(path()?.with_file_name("rooms.json"));
+    if let Ok(manager) = std::env::var("AGENT_CREW_TEST_CREATE_ROOM") {
+        // Only seed a fresh, disposable host. The test runner reads this
+        // handshake over a private pipe, never from a room or a transcript.
+        use std::os::{fd::AsFd, unix::fs::FileTypeExt};
+        let mut pipe = std::fs::File::from(io::stdout().as_fd().try_clone_to_owned()?);
+        let output = pipe.metadata()?.file_type();
+        if !(output.is_socket() || output.is_fifo())
+            || !rooms.0.is_empty()
+            || rooms.storage_warning().is_some()
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let id = rooms
+            .create("Test discounts".into(), manager)
+            .map_err(io::Error::other)?;
+        let setup = &rooms.0[0].snapshot()["setup"];
+        writeln!(pipe, "{}", json!({"ready":true,"room":id,"setup":setup}))?;
+    } else {
+        println!("ready");
+    }
     serve(Hub(Arc::new(Mutex::new(rooms))), listener, lock);
     Ok(())
 }
