@@ -163,3 +163,55 @@ test("chat distinguishes fetching from answering and labels private answers", ()
   assert.equal(show(room).match(/>Private</g)?.length, 2);
   assert.doesNotMatch(show(room), /Claude Code · In inbox/);
 });
+
+test("the picker searches only goal, project and room ID and never falls back to a different requested room", () => {
+  const room = { ...fixture(), id: "first-720f9b", invitation: { code: "0123456789AF" } };
+  for (const q of ["DISCOUNT", "Project", "#720f9b", " 720f9B "]) assert.ok(ui.matchesRoom(room, q), q);
+  for (const q of ["refunds", "worker", "0123456789AF", "expiry"]) assert.ok(!ui.matchesRoom(room, q), q);
+  assert.equal(ui.selectedRoom([room], ""), room);
+  assert.equal(ui.selectedRoom([room], room.id), room);
+  assert.equal(ui.selectedRoom([room], "expired"), undefined);
+  const html = renderToStaticMarkup(createElement(ui.RoomList, {rooms:[room],id:room.id,open:()=>{}}));
+  assert.match(html, /Find a room/);
+  assert.match(html, /Needs you/);
+  assert.doesNotMatch(html, /0123456789AF|Refunds/);
+});
+
+test("new activity counts only agent entries since the last visit", () => {
+  const room = fixture();
+  room.entries.push({id:8,from:"you"}, {id:9,from:"crew"}, {id:10,from:"codex"});
+  assert.equal(ui.newActivity(room, 6), 2);
+  assert.equal(ui.newActivity(room, 7), 1);
+  assert.equal(ui.newActivity(room, 10), 0);
+  assert.equal(ui.newActivity(room, undefined), 0);
+});
+
+test("search includes earlier messages, keeps open requests visible outside search and stays in the selected room", () => {
+  const room = fixture();
+  room.entries.push(...Array.from({length:15}, (_,i) => ({id:8+i, text:"message " + i})));
+  assert.deepEqual(ui.visibleEntries(room,false,"").map(e=>e.id), [7,15,16,17,18,19,20,21,22]);
+  assert.deepEqual(ui.visibleEntries(room,false,"  MESSAGE 2 ").map(e=>e.id), [10]);
+  assert.deepEqual(ui.visibleEntries({...room,entries:[]},true,"Refunds"), []);
+  assert.equal(ui.visibleEntries(room,true,"").length, 16);
+  assert.match(show(fixture()), /Find messages/);
+});
+
+test("drafts are isolated by room and recipient and late delivery cannot erase a newer edit", async () => {
+  const { createDrafts } = await server.ssrLoadModule("/src/roomDrafts.ts");
+  const drafts = createDrafts();
+  drafts.edit("a", "claude", "Private");
+  const sent = drafts.read("a").values.claude;
+  drafts.edit("a", "both");
+  assert.equal(drafts.read("a").values.both, undefined);
+  drafts.edit("a", "both", "Public");
+  drafts.edit("b", "claude", "Other room");
+  drafts.edit("a", "claude", "Private");
+  drafts.sent("a", "claude", sent);
+  assert.equal(drafts.read("a").values.claude.text, "Private");
+  drafts.sent("a", "claude", drafts.read("a").values.claude);
+  assert.equal(drafts.read("a").values.claude, undefined);
+  assert.equal(drafts.read("a").values.both.text, "Public");
+  assert.equal(drafts.read("b").values.claude.text, "Other room");
+  drafts.retain(new Set(["b"]));
+  assert.equal(drafts.read("a"), undefined);
+});

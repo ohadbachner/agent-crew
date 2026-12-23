@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { call, isMock, pollCrew } from "./api";
+import { call, isMock, pollCrew, type RoomRequest } from "./api";
 import { HARNESS, harnessLogo } from "./logos";
 import { Button } from "./affect/button";
 import { redact } from "./privacy";
+import { createDrafts } from "./roomDrafts";
 import type { Agent } from "./types";
 import "./rooms.css";
 
@@ -196,18 +197,20 @@ function Architect({room, post, disabled}: {room: Room; post: Post; disabled: bo
   </section>;
 }
 
+const tasks = createDrafts<Provider>();
+const messages = createDrafts<Provider | "both">();
+
 function Assignments({ room, post, disabled }: {room: Room; post: Post; disabled: boolean}) {
-  const [target, choose] = useState<Provider>(room.members[0].provider);
-  const [task, edit] = useState("");
+  const { target, choose, text: task, change: edit, clear, hasText } = tasks.useDraft(room.id, room.members[0].provider);
   const worker = room.members[1].provider;
   return <details className="rm-assign">
-    <summary>Roles and assignments <small>{room.delegate ? "Manager can assign" : "You assign work"}</small></summary>
+    <summary>Roles and assignments <small>{providers.some(hasText) ? "Unsent task" : room.delegate ? "Manager can assign" : "You assign work"}</small></summary>
     <form onSubmit={async e => {
       e.preventDefault();
-      if (!disabled && task.trim() && await post({ action: "task", target, text: task })) edit("");
+      if (!disabled && task.trim() && await post({ action: "task", target, text: task })) clear();
     }}>
       <select aria-label="Assign to" value={target} disabled={disabled} onChange={e=>choose(e.target.value as Provider)}>
-        {room.members.map(m=><option key={m.provider} value={m.provider}>{names[m.provider]}</option>)}
+        {room.members.map(m=><option key={m.provider} value={m.provider}>{names[m.provider]}{target !== m.provider && hasText(m.provider) && " · Draft"}</option>)}
       </select>
       <input aria-label="Assignment" placeholder="What should they do?" value={task} maxLength={1000} disabled={disabled} onChange={e=>edit(e.target.value)}/>
       <Button size="sm" type="submit" disabled={disabled || !task.trim()}>Assign</Button>
@@ -253,13 +256,23 @@ function ReplyContext({ entry, room }: {entry: Entry; room: Room}) {
     "Reply to #" + entry.reply_to}</div>;
 }
 
-const drafts = new Map<string, { target: Provider | "both"; text: string }>();
+function SearchIcon() {
+  return <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.8"/><path d="m13 13 4.4 4.4"/></svg>;
+}
+
+export function visibleEntries(room: Room, history: boolean, query: string) {
+  const q = query.trim().toLowerCase();
+  if (q) return room.entries.filter(e => e.text.toLowerCase().includes(q));
+  return history ? room.entries : room.entries.filter((e, i) => i >= room.entries.length - 8 || e.id === room.pending);
+}
+
 export function Mission({ room, agents, send, command }: {room: Room; agents: Agent[]; send: Send; command?: string}) {
-  const [draft, change] = useState(() => drafts.get(room.id) ?? { target: "both" as const, text: "" });
+  const draft = messages.useDraft(room.id, "both");
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, showHistory] = useState(false);
+  const [search, setSearch] = useState<string | null>(null);
 
   const waiting = room.members.length < 2;
   const pending = room.entries.find(e => e.id === room.pending);
@@ -267,23 +280,16 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
     setError(""); setBusy(true);
     try {
       await send(action);
-      if (action.action === "message" || action.action === "disconnect") {
-        drafts.delete(room.id); change({ ...draft, text: "" });
-      }
+      if (action.action === "message") draft.clear();
       return true;
     } catch (e) {
       setError(typeof e === "string" ? e : "Check the room before trying again.");
       return false;
     } finally { setBusy(false); }
   };
-  function edit(next: typeof draft) {
-    change(next);
-    if (next.text) drafts.set(room.id, next);
-    else drafts.delete(room.id);
-  }
   const disabled = busy || room.paused;
   const missing = waiting ? [] : room.members.filter(m => m.connected === false);
-  const recent = history ? room.entries : room.entries.slice(-8);
+  const recent = visibleEntries(room, history, search ?? "");
   const latest = useRef<HTMLDivElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -291,6 +297,10 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   useEffect(() => {
     // A direct Rooms launch follows the exchange until the user starts
     // typing or opens the earlier history. No message text leaves this view.
+    if (search?.trim()) {
+      if (timeline.current) timeline.current.scrollTop = 0;
+      return;
+    }
     if (!lastId || history) return;
     const frame = requestAnimationFrame(() => {
       const row = latest.current;
@@ -305,10 +315,15 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [history, lastId, room.paused]);
+  }, [history, lastId, room.paused, search]);
+  function closeSearch() {
+    following.current = true;
+    setSearch(null);
+    showHistory(false);
+  }
   return <article className="rm-active">
     <div className="rm-title">
-      <div><h2>{room.goal}</h2>
+      <div><h2 aria-live="polite">{room.goal}</h2>
         <small>{room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
       </div>
       <div className="rm-actions">
@@ -338,16 +353,25 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           onClick={() => post({ action:"handoff", target:m.provider, file })}>{names[m.provider]}</Button>)}</div>
       </div>)}
       <section className="rm-thread">
-        <header><strong>Room chat</strong><small aria-live="polite">{pending ? (pending.kind === "review" ? "Review requested from " : "Waiting for ") + names[pending.to] : draft.target === "both" ? "Both agents can answer" : "Private to " + names[draft.target]}</small>
+        <header><strong>Room chat</strong>
+          <small aria-live="polite">{pending ? (pending.kind === "review" ? "Review requested from " : "Waiting for ") + names[pending.to] : draft.target === "both" ? "Both agents can answer" : "Private to " + names[draft.target]}</small>
           {pending && <Button size="sm" disabled={disabled} variant="secondary" onClick={()=>post({action:"cancel", reply_to:pending.id})}>Close request</Button>}
+          <button className="rm-find" type="button" aria-label="Find messages" title="Find messages" aria-expanded={search !== null}
+            onClick={() => search === null ? setSearch("") : closeSearch()}><SearchIcon/></button>
         </header>
-        {room.entries.length > 8 && <button className="personal-link" onClick={()=>showHistory(!history)}>{history ? "Show latest" : "Show earlier messages"}</button>}
-        <div ref={timeline} className="rm-log" role="log" aria-label="Room messages" aria-relevant="additions"
+        {search !== null ? <div className="rm-query">
+          <input type="search" aria-label="Search this room" placeholder="Search this room" autoFocus value={search}
+            onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if (e.key === "Escape") closeSearch();}}/>
+          {search.trim() && <small role="status">{recent.length} {recent.length === 1 ? "match" : "matches"}</small>}
+          <Button size="sm" variant="ghost" onClick={closeSearch}>Done</Button>
+        </div> : room.entries.length > 8 && <button className="personal-link" onClick={()=>{following.current = true; showHistory(!history);}}>{history ? "Show latest" : "Show earlier messages"}</button>}
+        <div ref={timeline} className="rm-log" role="log" tabIndex={0} aria-label="Room messages" aria-relevant="additions"
           onScroll={e => {
             const log = e.currentTarget;
             following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
           }}>
-        {room.entries.filter(e => recent.includes(e) || e.id === room.pending).map(e=><div ref={e.id===lastId?latest:undefined} className="rm-entry" key={e.id} data-pending={e.id === room.pending}>
+        {!recent.length && search?.trim() && <p className="rm-note">No messages match your search.</p>}
+        {recent.map(e=><div ref={e.id===lastId?latest:undefined} className="rm-entry" key={e.id} data-pending={e.id === room.pending}>
           <span className="rm-avatar">{e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(e.from,17)}</span>
           <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
@@ -360,11 +384,11 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           </div>
         </div>)}
         </div>
-        <form className="rm-compose" onSubmit={e=>{e.preventDefault();if (!disabled && draft.text.trim()) { following.current = true; showHistory(false); void post({ action:"message", ...draft }); }}}>
-          <select aria-label="Recipient" disabled={disabled} value={draft.target} onChange={e=>edit({...draft,target:e.target.value as typeof draft.target})}>
-            <option value="both">Both</option><option value="claude">Claude Code</option><option value="codex">Codex</option>
+        <form className="rm-compose" data-private={draft.target !== "both"} onSubmit={e=>{e.preventDefault();if (!disabled && draft.text.trim()) { closeSearch(); void post({ action:"message", target:draft.target, text:draft.text }); }}}>
+          <select aria-label="Recipient" disabled={disabled} value={draft.target} onChange={e=>draft.choose(e.target.value as typeof draft.target)}>
+            {(["both", "claude", "codex"] as const).map(p => <option key={p} value={p}>{names[p]}{draft.target !== p && draft.hasText(p) && " · Draft"}</option>)}
           </select>
-          <input aria-label="Mission message" disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>edit({...draft,text:e.target.value})}/>
+          <input aria-label="Mission message" disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
           <button type="submit" disabled={disabled || !draft.text.trim()} aria-label="Send message">↑</button>
         </form>
       </section>
@@ -387,46 +411,100 @@ export function roomStatus(room: Room) {
   return { label: "Paired", tone: "ok" };
 }
 
+// Only counters live here. Never use message content to populate or filter
+// the room picker. The main window and the side panel track visits separately.
+const seenThrough = new Map<string, number>();
+export function newActivity(room: Room, since = seenThrough.get(room.id)) {
+  if (since === undefined) return 0;
+  return room.entries.filter(e => e.id > since && (e.from === "claude" || e.from === "codex")).length;
+}
+
+export function matchesRoom(room: Room, query: string) {
+  const q = query.trim().toLowerCase();
+  return [room.goal, room.members[0]?.cwd, room.id, "#" + room.id.slice(-6)]
+    .some(value => value?.toLowerCase().includes(q));
+}
+
+function lastActivity(room: Room) {
+  const last = room.entries.at(-1);
+  if (!last) return null;
+  const time = new Date(last.at);
+  return <time title={time.toLocaleString()}>{time.toDateString() === new Date().toDateString()
+    ? time.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})
+    : time.toLocaleDateString([], {month:"short", day:"numeric"})}</time>;
+}
+
 export function RoomList({ rooms, id, open }: { rooms: Room[]; id: string; open: (id: string) => void }) {
+  const [query, search] = useState("");
+  const [attention, filter] = useState(false);
   const items = rooms.map(room => ({
     ...roomStatus(room), room,
+    activity: id === room.id ? 0 : newActivity(room),
     project: room.members[0]?.cwd.split("/").filter(Boolean).at(-1),
   }));
+  const needsYou = items.filter(i => i.tone === "warn");
+  const visible = (attention ? needsYou : items).filter(i => matchesRoom(i.room, query));
+  const reset = () => { filter(false); search(""); };
+  const choose = (roomId: string) => { reset(); open(roomId); };
   return <nav className="rm-list" aria-label="Open rooms">
-    <div className="rm-links">{items.map(({room, label, tone, project}) =>
-      <button type="button" key={room.id} onClick={() => open(room.id)} aria-current={room.id === id ? "page" : undefined}>
+    <div className="rm-filter">
+      <label><SearchIcon/><input type="search" aria-label="Find a room" placeholder="Find a room" value={query}
+        onChange={e=>search(e.target.value)} onKeyDown={e=>{ if (e.key === "Escape") reset(); }}/></label>
+      <div className="rm-tabs">
+        <button aria-pressed={!attention} onClick={()=>filter(false)}>All <span>{rooms.length}</span></button>
+        <button aria-pressed={attention} onClick={()=>filter(true)}>Needs you <span>{needsYou.length}</span></button>
+      </div>
+    </div>
+    <div className="rm-links">
+      {!visible.length && <div className="rm-no-results" role="status">
+        <small>{query.trim() ? "No matching rooms" : "Nothing needs attention"}</small>
+        <button className="personal-link" onClick={reset}>Show all rooms</button>
+      </div>}
+      {visible.map(({room, label, tone, project, activity}) =>
+      <button type="button" key={room.id} onClick={() => choose(room.id)} aria-current={room.id === id ? "page" : undefined}>
         <strong>{room.goal}</strong>
         <small>{project && project + " · "}#{room.id.slice(-6)}</small>
-        <span className="rm-state" data-tone={tone}>{label}</span>
+        <span className="rm-activity">
+          <span className="rm-state" data-tone={tone}>{label}</span>
+          {activity ? <span className="rm-new">{activity} new</span> : lastActivity(room)}
+        </span>
       </button>)}
     </div>
-    <select value={id} aria-label="Choose mission" onChange={e => open(e.target.value)}>
+    <select value={id} aria-label="Choose mission" onChange={e => choose(e.target.value)}>
       {!id && <option value="" disabled>Choose an open room</option>}
-      {items.map(({room,label}) => <option key={room.id} value={room.id}>{room.goal} · {label} · #{room.id.slice(-6)}</option>)}
+      {items.map(({room,label,activity}) => <option key={room.id} value={room.id}>{activity ? activity + " new · " : ""}{room.goal} · {label} · #{room.id.slice(-6)}</option>)}
     </select>
   </nav>;
 }
 
-// Remember the last room in this window without storing room text or codes.
+// A stale selection must never silently open a different conversation.
+export function selectedRoom(rooms: Room[], id: string) {
+  return id ? rooms.find(r => r.id === id) : rooms[0];
+}
+
 let lastRoom = "";
-export function Rooms({ agents, close }: { agents: Agent[]; close: () => void }) {
+type RoomsProps = {
+  agents: Agent[];
+  close: () => void;
+  requestedRoom?: RoomRequest;
+  onRoomChange?: (id: string | null) => void;
+};
+export function Rooms({ agents, close, requestedRoom, onRoomChange }: RoomsProps) {
   const [data, setData] = useState<Snapshot>();
   const [offline, setOffline] = useState(false);
-  const [id, select] = useState(lastRoom);
-  const [creating, setCreating] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [id, select] = useState(requestedRoom?.id ?? lastRoom);
+  const [creating, setCreating] = useState(requestedRoom?.id === null);
   const top = useRef<HTMLDivElement>(null);
   const version = useRef(0);
-  const open = (next: string) => {
-    setNotice("");
+  const open = useCallback((next: string) => {
     setCreating(false);
     select(next);
     top.current?.scrollIntoView({block:"start"});
-  };
+  }, []);
   const create: Create = async (goal, manager) => {
     const room = await call<string>("mission_create", { goal, manager });
-    open(room);
     await refresh(() => true);
+    open(room);
   };
   const refresh = useCallback(async (current: () => boolean) => {
     const now = ++version.current;
@@ -434,43 +512,60 @@ export function Rooms({ agents, close }: { agents: Agent[]; close: () => void })
       const snapshot = await call<Snapshot>("mission_rooms");
       if (!current() || now !== version.current) return;
       if (!snapshot) throw Error();
+      const active = new Set(snapshot.rooms.map(r => r.id));
+      messages.retain(active);
+      tasks.retain(active);
+      for (const key of seenThrough.keys()) if (!active.has(key)) seenThrough.delete(key);
+      for (const r of snapshot.rooms) {
+        if (!seenThrough.has(r.id)) seenThrough.set(r.id, r.entries.at(-1)?.id ?? 0);
+      }
       setOffline(false);
       setData(snapshot);
-      for (const key of drafts.keys()) if (!snapshot.rooms.some(r => r.id === key)) drafts.delete(key);
     } catch {
       if (current() && now === version.current) setOffline(true);
     }
   }, []);
   useEffect(() => pollCrew(refresh), [refresh]);
   useEffect(() => {
-    if (!data) return;
-    if (id && !data.rooms.some(r => r.id === id)) setNotice("The previous room closed or its invitation expired.");
-    const current = data.rooms.find(r => r.id === id)?.id ?? data.rooms[0]?.id ?? "";
-    select(current);
-  }, [data]);
-  useEffect(() => { lastRoom = id; }, [id]);
-  const selected = creating ? undefined : data?.rooms.find(r=>r.id===id);
-  const showList = data && (data.rooms.length > 1 || (creating && !!data.rooms.length));
+    if (!requestedRoom) return;
+    if (requestedRoom.id) open(requestedRoom.id);
+    else setCreating(true);
+  }, [requestedRoom, open]);
+  const selected = !creating && data ? selectedRoom(data.rooms, id) : undefined;
+  const missing = !creating && !!id && !!data && !selected;
+  const showList = data && (data.rooms.length > 1 || (!selected && !!data.rooms.length));
+  useEffect(() => {
+    if (!selected) return;
+    lastRoom = selected.id;
+    if (!id) select(selected.id);
+    seenThrough.set(selected.id, selected.entries.at(-1)?.id ?? 0);
+  }, [selected, id]);
+  useEffect(() => {
+    onRoomChange?.(selected?.id ?? null);
+  }, [selected?.id, onRoomChange]);
   return <div className="rm" ref={top}>
     <header className="rm-title">
       <h1>Mission rooms{data && data.rooms.length > 0 && <small> · {data.rooms.length}</small>}</h1>
       <div className="rm-actions">
-        {data && !offline && !creating && !!data.rooms.length && <Button size="sm" onClick={() => { setCreating(true); setNotice(""); }}>
+        {data && !offline && !creating && !!data.rooms.length && <Button size="sm" onClick={() => setCreating(true)}>
           <span aria-hidden="true">＋ </span>New room
         </Button>}
         <Button variant="ghost" size="sm" onClick={close}>Back</Button>
       </div>
     </header>
     {data?.storageWarning && <div className="rm-alert" role="alert">{data.storageWarning}</div>}
-    {notice && <div role="status" className="rm-alert">{notice}</div>}
+    {missing && <div role="status" className="rm-alert">This room closed or its invitation expired. {data?.rooms.length ? "Choose another room or start a new one." : "Start a new room below."}</div>}
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
         {selected ? <Mission key={selected.id} room={selected} agents={agents} command={data.command} send={async action => {
           await call("mission_action", { id:selected.id, action });
-          if (action.action === "disconnect") select(previous => previous === selected.id ? "" : previous);
           await refresh(()=>true);
-        }}/> : <Start command={data.command} create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
+          if (action.action === "disconnect") {
+            if (lastRoom === selected.id) lastRoom = "";
+            select(previous => previous === selected.id ? "" : previous);
+          }
+        }}/> : (!missing || !data.rooms.length) && <Start command={data.command} create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
       </div>}
   </div>;
 }

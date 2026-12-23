@@ -62,7 +62,11 @@ This registers a local MCP tool with each client. Keep Agent Crew running. Open 
 2. Use **Copy for Codex** and **Copy for Claude Code**. Paste each invitation into its own saved chat. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
 3. Check the folder and the last six characters of each chat ID. **Paired** means the two chats joined. It doesn't indicate that either is working. Open **Roles and assignments**, choose a chat, enter a task and select **Assign**.
 
-To open another room, choose **New room** and use two different chats. Each chat can join one room. Use the room list or the dropdown in the side panel to switch. The goal, status and short room ID distinguish rooms in the same project. Message drafts and their recipients stay with their rooms in that window until you quit.
+To open another room, choose **New room** and use two different chats. Each chat can join one room. Use the room list or the dropdown in the side panel to switch. Expand the side panel to open the same room on the dashboard.
+
+In the dashboard, **Find a room** searches goals, project folders and room IDs. **Needs you** shows invitations, reconnects, file conflicts and paused notices. A **new** count shows agent activity since your last visit to that room in this window. Use the magnifying glass beside **Room chat** to search the room’s recent messages, including earlier entries.
+
+Unsent messages and assignments stay in memory, separately for each room and recipient. Changing from one agent to **Both** keeps the private draft with its original recipient. Choose that agent again to continue. Drafts stay in the window where you typed them and disappear when you disconnect or quit.
 
 You can also start from either chat. Say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” If you don't specify a manager, the inviter manages. Use **Copy invitation** in Rooms or type **Join Agent Crew** followed by the code in the other chat.
 
@@ -102,7 +106,7 @@ Before restarting to update, finish or cancel invitations and open agent request
 
 Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. It skips private messages and replies, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
 
-If you quit while a delegated task is unanswered, the previous task returns when you reopen the room. Any newer task you assign directly takes priority.
+If you close an unanswered delegated request, the previous task returns. The same applies if you quit and reopen the room while the request is still unanswered. Any newer task you assign directly takes priority.
 
 While Agent Crew is running, removing `rooms.json` causes it to recreate the file from paired rooms on the next save. Use **Disconnect** to remove a room permanently. After an interrupted save, Agent Crew cleans up temporary files it can verify it created. It leaves unmarked files alone.
 

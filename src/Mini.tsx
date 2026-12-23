@@ -16,7 +16,7 @@ import { SegmentedControl } from "./affect/segmented-control";
 import { IconButton } from "./affect/icon-button";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { Tooltip } from "./affect/tooltip";
-import { call, isMock, pollCrew, readCrew } from "./api";
+import { call, isMock, openRoomInDashboard, pollCrew, readCrew } from "./api";
 import { HARNESS, harnessLogo } from "./logos";
 import type { Agent, Status } from "./types";
 import { FILTER_KEY, FILTER_NAMES, filterAgents, selectedFilter, activityText, flatten, groupByStatus, isBusy, isOpenAgent, selectedHours, trayCounts } from "./status";
@@ -36,6 +36,8 @@ function ago(ms: number) {
 
 export default function Mini() {
   const [page, setPage] = useState<Page>(null);
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [expandFailed, setExpandFailed] = useState(false);
   const prefs = usePreferences();
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [finding, setFinding] = useState(false);
@@ -115,12 +117,22 @@ export default function Mini() {
   const onMessage = sending || isMock ? undefined : select;
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
   const hide = () => void call("toggle_mini").catch(() => {});
+  const expandLabel = page !== "rooms" ? "Open Agent Crew" :
+    roomId ? "Open this room in the dashboard" : "Open Rooms in the dashboard";
+
+  function expand() {
+    if (page !== "rooms") return openAgent();
+    setExpandFailed(false);
+    void openRoomInDashboard(roomId).catch(() => setExpandFailed(true));
+  }
 
   function show(next: Page) {
     if (sending) return;
     setSetup(false);
     setFinding(false);
     setRecipient(null);
+    setRoomId(null);
+    setExpandFailed(false);
     setPage(next);
     body.current?.scrollTo(0, 0);
   }
@@ -157,8 +169,8 @@ export default function Mini() {
               </svg>
             } />
         </Tooltip>
-        <Tooltip content="Open Agent Crew">
-          <IconButton label="Open Agent Crew" variant="ghost" size="sm" onClick={() => openAgent()} icon={<ExpandGlyph />} />
+        <Tooltip content={expandLabel}>
+          <IconButton label={expandLabel} variant="ghost" size="sm" onClick={expand} icon={<ExpandGlyph />} />
         </Tooltip>
         <Tooltip content="Hide (⌥⌘J)">
           <IconButton label="Hide" variant="ghost" size="sm" onClick={hide} icon={<CloseGlyph />} />
@@ -168,7 +180,8 @@ export default function Mini() {
       <Reviews agents={agents} />
       {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
-        {page === "rooms" ? <Rooms agents={agents ?? []} close={() => show(null)} /> :
+        {page === "rooms" && expandFailed && <p role="alert" className="mini__empty">Couldn’t open Rooms in the dashboard. Please try again.</p>}
+        {page === "rooms" ? <Rooms agents={agents ?? []} onRoomChange={setRoomId} close={() => show(null)} /> :
           page === "settings" ? <Settings onClose={() => show(null)} onUpdates={() => show("updates")} /> :
           page === "updates" ? <WhatsNew onClose={() => show(null)} /> :
           page === "report" ? <DailyReport onClose={() => show(null)} /> : <>
