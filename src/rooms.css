@@ -117,3 +117,10 @@
   .rm-flow { display: flex; }
   .rm-flow div { transform: none; }
 }
+
+.rm-log { display: grid; gap: 14px; align-content: start; max-height: clamp(240px, 45vh, 530px); overflow-y: auto; padding-right: 4px; scroll-padding: 6px; }
+.rm-bubble { padding: 8px 11px; border-radius: 0 12px 12px; background: var(--chip); }
+.rm-bubble[data-mine=true] { background: color-mix(in srgb, var(--ok) 8%, var(--panel)); }
+.rm-quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 2px solid var(--muted); padding-left: 8px; color: var(--muted); font-size: 12px; margin: 6px 0; }
+.rm-receipts { display: flex; gap: 2px 13px; flex-wrap: wrap; margin-top: 5px; }
+.rm-receipts [data-answered=true] { color: var(--ok); }

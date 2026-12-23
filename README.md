@@ -86,7 +86,7 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 | --- | --- |
 | See a lead agent and its subagents | **Crew** shows handoffs. **Fleet** compares sessions. **Timeline** shows recent work. |
 | Check for conflicting edits | **Same code** lists shared files and branches, including work across Git worktrees. |
-| Pair Claude Code and Codex | In builds with **Rooms**, pair two chats, assign each a task and follow the exchange. Invite a third chat as a read-only Architect if you want. [Set up a mission room](docs/guide.md#mission-rooms) |
+| Pair Claude Code and Codex | In builds with **Rooms**, pair two chats, ask both agents a question or message one privately, then assign each a task. Invite a third chat as a read-only Architect if you want. [Set up a mission room](docs/guide.md#mission-rooms) |
 | Message Claude Code or Codex | Click the message icon beside a mission or use **Find session**. **Resume & send** restarts a closed session and can use model quota. [Messaging guide](docs/guide.md#message-a-session-from-the-side-panel) |
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |
 | Review today or yesterday | **Daily report** groups saved Claude Code and Codex activity by project. |

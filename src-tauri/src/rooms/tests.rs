@@ -629,3 +629,150 @@ fn architect_is_a_separate_read_only_chat_without_private_messages() {
     assert!(r.0[0].architect.is_none());
     assert!(r.process(&m, "z".into(), action("check")).is_ok());
 }
+
+#[test]
+fn each_recipient_can_reply_to_a_user_while_a_peer_review_is_pending() {
+    let (mut rooms, m, w) = paired();
+    let id = rooms.0[0].id.clone();
+    let request = rooms.process(&m, "a".into(), action("review")).unwrap().0;
+    let open = request["waitingForReply"].as_u64();
+    let (_, notices) = rooms
+        .human(
+            &id,
+            Action {
+                target: "both".into(),
+                text: "Who can help?".into(),
+                ..action("message")
+            },
+        )
+        .unwrap();
+    assert_eq!(notices.len(), 2);
+    let number = notices[0].entry;
+    for n in notices {
+        assert!(n.text.contains(&format!("reply_to {number}")));
+        assert!(!n.text.contains("Who can help?"));
+    }
+    for chat in [&m, &w] {
+        let state = rooms
+            .process(chat, "check".into(), action("check"))
+            .unwrap()
+            .0;
+        assert_eq!(
+            state["awaitingYourReply"],
+            json!([{"id":number,"text":"Who can help?","private":false}])
+        );
+        let reply = || Action {
+            reply_to: Some(number),
+            text: format!("{} can help", chat.name()),
+            ..action("reply")
+        };
+        let (result, alerts) = rooms
+            .process(chat, format!("answer-{}", chat.name()), reply())
+            .unwrap();
+        assert!(alerts.is_empty());
+        assert_eq!(open, result["waitingForReply"].as_u64());
+        assert_eq!(result["awaitingYourReply"], json!([]));
+        assert_eq!(result["recent"][0]["reply_to"], number);
+        assert_eq!(result["recent"][0]["to"], "both");
+        assert!(rooms.process(chat, "again".into(), reply()).is_err());
+    }
+    let message = rooms.0[0].entries.iter().find(|e| e.id == number).unwrap();
+    assert_eq!(message.fetched_by, vec!["codex", "claude"]);
+    assert!(rooms.0[0].members.iter().all(|m| m.task.is_empty()));
+    let (state, notices) = rooms.process(&m, "say".into(), action("say")).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].target, w);
+    assert_eq!(open, state["waitingForReply"].as_u64());
+}
+
+#[test]
+fn private_chat_answers_are_hidden_from_the_peer_and_architect() {
+    let (mut rooms, m, w) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms.human(&id, action("invite_architect")).unwrap();
+    let mut observer = m.clone();
+    observer.session.id = "watcher".into();
+    let code = rooms.0[0].architect_code.clone().unwrap();
+    rooms
+        .process(
+            &observer,
+            "join".into(),
+            Action {
+                code,
+                ..action("join")
+            },
+        )
+        .unwrap();
+    let (_, notices) = rooms
+        .human(
+            &id,
+            Action {
+                target: "claude".into(),
+                text: "Only Claude can see this question".into(),
+                ..action("message")
+            },
+        )
+        .unwrap();
+    let n = notices[0].entry;
+    let answer = || Action {
+        reply_to: Some(n),
+        text: "Only the user may see my answer".into(),
+        target: "both".into(),
+        ..action("reply")
+    };
+    for c in [&m, &observer] {
+        assert!(rooms.process(c, "no".into(), answer()).is_err());
+    }
+    rooms.human(&id, action("pause")).unwrap();
+    assert!(rooms.process(&w, "paused".into(), answer()).is_err());
+    rooms.human(&id, action("resume")).unwrap();
+    let (view, alerts) = rooms.process(&w, "answer".into(), answer()).unwrap();
+    assert!(alerts.is_empty());
+    assert_eq!(view["recent"][0]["to"], "you");
+    for c in [&m, &observer] {
+        let view = rooms.process(c, "read".into(), action("check")).unwrap().0;
+        assert!(!view
+            .to_string()
+            .contains("Only Claude can see this question"));
+        assert!(!view.to_string().contains("Only the user may see my answer"));
+        assert_eq!(view["awaitingYourReply"], json!([]));
+    }
+    assert!(rooms
+        .process(&observer, "deny".into(), action("say"))
+        .is_err());
+}
+
+#[test]
+fn chat_is_independent_of_recent_activity_and_rejects_evicted_requests() {
+    let (mut rooms, m, _) = paired();
+    let id = rooms.0[0].id.clone();
+    let n = rooms
+        .human(
+            &id,
+            Action {
+                target: "both".into(),
+                ..action("message")
+            },
+        )
+        .unwrap()
+        .1[0]
+        .entry;
+    for i in 0..14 {
+        rooms.process(&m, i.to_string(), action("update")).unwrap();
+    }
+    let view = rooms.process(&m, "read".into(), action("check")).unwrap().0;
+    assert_eq!(view["awaitingYourReply"][0]["id"], n);
+    for i in 14..95 {
+        rooms.process(&m, i.to_string(), action("update")).unwrap();
+    }
+    assert!(rooms
+        .process(
+            &m,
+            "late".into(),
+            Action {
+                reply_to: Some(n),
+                ..action("reply")
+            }
+        )
+        .is_err());
+}

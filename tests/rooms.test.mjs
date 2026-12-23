@@ -57,6 +57,10 @@ test("pause blocks sending, queued notices are explained, waiting shows no compo
   const waiting = show(room);
   assert.match(waiting, /Waiting for Claude Code/);
   assert.doesNotMatch(waiting, /Mission message|Refunds/);
+  const invitation = show({ ...room, invitation:{code:"AACCDDEEFF11",expiresInSeconds:301} });
+  assert.match(invitation,/Copy invitation/);
+  assert.match(invitation,/Join Agent Crew AACCDDEEFF11/);
+  assert.match(invitation,/6 min left/);
 });
 
 test("diagram follows the last speaker, assignments stay with the user and the Architect seat starts empty", () => {
@@ -81,4 +85,23 @@ test("renders every planned path, directory exceptions and each independently ac
   assert.equal(html.match(/Who should edit/g)?.length,2);
   assert.match(html,/Handed off/);
   assert.match(html,/src\/test.ts/);
+});
+
+test("chat distinguishes fetching from answering and labels private answers", () => {
+  const room = fixture();
+  const question = {id: 8, at: 0, from: "you", to: "both", text: "Who can help?", kind: "message",
+    delivery: "codex · queued, claude · inbox", fetched_by: ["codex"]};
+  room.entries.push(question);
+  assert.match(show(room), /Codex · Checked/);
+  assert.match(show(room), /Claude Code · In inbox/);
+  room.entries.push({id: 9, at: 0, from: "codex", to: "both", text: "I can help.", kind: "reply", reply_to: 8, delivery: "room"});
+  const html = show(room);
+  assert.match(html, /Codex · Replied/);
+  assert.match(html, /rm-quote/);
+  assert.match(html, /I can help/);
+  assert.match(html, /role="log"/);
+  room.entries[1].to = "codex";
+  room.entries[2].to = "you";
+  assert.equal(show(room).match(/>Private</g)?.length, 2);
+  assert.doesNotMatch(show(room), /Claude Code · In inbox/);
 });

@@ -57,10 +57,18 @@ codex mcp add agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-c
 This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. After replacing the app, reload the tools or open new chats so they use the installed version.
 
 1. In either chat, say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” Either chat can manage. The inviter manages by default.
-2. Check the goal and roles. In the exact other chat you want, type **Join Agent Crew** followed by the one-time code within ten minutes. If several sessions are open, only the one you pick gets the code. You can decline with the code instead. Each chat can be in one room.
+2. Check the goal and roles. Choose **Copy invitation** in the waiting room and paste it into the exact other chat you want. You can also type **Join Agent Crew** followed by the one-time code within ten minutes. If several sessions are open, only the one you pick gets the code. You can decline with the code instead. Each chat can be in one room.
 3. Open **Rooms → Roles and assignments**. You decide what each chat does. Choose the chat, enter its task and select **Assign**. You can switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
 4. Follow the arrows between the two chats and read their messages under **Shared chat**. Either agent can ask a question or request review when unsure. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
 5. Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the plan.
+
+### Talk to both agents
+
+In **Shared chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Use **Roles and assignments** to give out work.
+
+**Queued** and **In inbox** confirm delivery to a client. **Checked** means its mission tool retrieved the message. **Replied** means the agent posted its answer here. Busy chats may take another turn. If a chat only answers inside its own client, say “Check Agent Crew and answer my message in the room using reply with its message number.”
+
+The mission tool returns unanswered user messages in `awaitingYourReply`. Each recipient can call `reply` with the original message ID in `reply_to` once. Those answers do not trigger a chain of notifications. Participants can use `say` for a shared statement to each other without opening a question.
 
 ### Invite a read-only Architect
 

@@ -252,6 +252,10 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
         .map(|room| {
             let mut value = json!(room);
             value["conflicts"] = json!(room.conflicts());
+            // Only trusted local windows get the copyable invite.
+            if room.members.len() == 1 {
+                value["invitation"] = room.invitation();
+            }
             value
         })
         .collect::<Vec<_>>();

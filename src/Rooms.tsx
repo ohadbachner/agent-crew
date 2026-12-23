@@ -9,11 +9,12 @@ import "./rooms.css";
 type Provider = "claude" | "codex";
 type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { progress: string; task: string; files: string[]; excluded: string[] };
-type Entry = { id: number; from: Provider | "you" | "crew"; to: Provider | "both"; text: string; at: number; kind: string; delivery: string };
+type Entry = { id: number; from: Provider | "you" | "crew"; to: Provider | "both" | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: Provider[] };
 export type Room = {
   id: string; goal: string; manager: Provider; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
   paused: boolean; pending: number | null; notices: number;
+  invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[] };
 type Action = { action: "pause" | "resume" | "disconnect" | "renew" } |
@@ -52,7 +53,7 @@ function Start({ command }: { command: string }) {
   const invalid = redact(goal) !== goal || new TextEncoder().encode(goal.trim()).length > 160;
   const prompt = "Use the Agent Crew mission tool to invite " + names[manager === "codex" ? "claude" : "codex"] +
     " to work on " + (goal.trim() && !invalid ? goal.trim() : "this task") +
-    ". Make " + names[manager] + " the manager. Show me the join code. Once paired, wait for my assignments. Coordinate files and check each other’s work when unsure.";
+    ". Make " + names[manager] + " the manager. Show me the join code. Once paired, answer my chat messages inside Agent Crew and wait for my assignments. Coordinate files and check each other’s work when unsure.";
   return <section className="rm-start">
     <div className="rm-sample" aria-hidden="true">{harnessLogo(manager, 28)}<Link />{harnessLogo(manager === "codex" ? "claude" : "codex", 28)}</div>
     <h2>Pair two chats on this Mac</h2>
@@ -155,11 +156,35 @@ function Assignments({ room, post, disabled }: {room: Room; post: Post; disabled
 }
 
 function receipt(entry: Entry) {
-  if (entry.delivery === "room" && ["update","joined"].includes(entry.kind)) return null;
+  if (entry.delivery === "room" && (["update","joined"].includes(entry.kind) || entry.reply_to)) return null;
   return entry.delivery.split(", ").map(part => {
     const [who, status] = part.split(" · ");
     return status === "unconfirmed" || status === "room" ? names[who as Provider] + " · " + receipts[status] : receipts[status ?? who];
   }).join(" / ");
+}
+
+function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
+  if (entry.kind !== "message" || entry.from !== "you") {
+    const info = receipt(entry);
+    return info ? <small>{info}</small> : null;
+  }
+  return <div className="rm-receipts">{room.members.map(({provider}) => {
+    if (entry.to !== "both" && entry.to !== provider) return null;
+    const answered = room.entries.some(e => e.reply_to === entry.id && e.from === provider);
+    const fetched = entry.fetched_by?.includes(provider);
+    const part = entry.delivery.split(", ").find(s => s.startsWith(provider + " · "));
+    const status = part?.split(" · ")[1] ?? (entry.delivery === "sending" ? "sending" : "room");
+    const label = answered ? "Replied" : fetched ? "Checked" :
+      status === "inbox" ? "In inbox" : status === "queued" ? "Queued" : receipts[status];
+    return <small key={provider} data-answered={answered}>{names[provider]} · {label}</small>;
+  })}</div>;
+}
+
+function ReplyContext({ entry, room }: {entry: Entry; room: Room}) {
+  if (!entry.reply_to) return null;
+  const source = room.entries.find(e => e.id === entry.reply_to);
+  return <div className="rm-quote">{source ? <><strong>{names[source.from]}</strong> {source.text}</> :
+    "Reply to #" + entry.reply_to}</div>;
 }
 
 const drafts = new Map<string, { target: Provider | "both"; text: string }>();
@@ -171,6 +196,9 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
   const [history, showHistory] = useState(false);
 
   const waiting = room.members.length === 1;
+  const invitation = room.invitation;
+  const joinPrompt = invitation && "Join Agent Crew " + invitation.code +
+    " using the mission tool. Check the shared chat and answer my messages inside Agent Crew using reply and reply_to. Wait for my assignments.";
   const pending = room.entries.find(e => e.id === room.pending);
   const post = async (action: Action) => {
     setError(""); setBusy(true);
@@ -193,14 +221,19 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
   const disabled = busy || room.paused;
   const recent = history ? room.entries : room.entries.slice(-8);
   const latest = useRef<HTMLDivElement>(null);
+  const timeline = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
   const lastId = room.entries.at(-1)?.id;
   useEffect(() => {
     // A direct Rooms launch follows the exchange until the user starts
     // typing or opens the earlier history. No message text leaves this view.
-    if (!lastId || history || !new URLSearchParams(location.search).has("rooms")) return;
+    if (!lastId || history) return;
     const frame = requestAnimationFrame(() => {
       const row = latest.current;
-      if (!row || document.activeElement?.matches("input,select,textarea")) return;
+      if (!row || !following.current) return;
+      const log = timeline.current;
+      if (log) log.scrollTop = log.scrollHeight;
+      if (!new URLSearchParams(location.search).has("rooms") || document.activeElement?.matches("input,select,textarea")) return;
       row.scrollIntoView({ block: "nearest" });
       const bounds = row.getBoundingClientRect();
       if (bounds.height && bounds.bottom > 0 && bounds.top < innerHeight) {
@@ -224,7 +257,12 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
     {waiting ? <div className="rm-start">
       <h3>Waiting for {room.members[0].provider === "codex" ? "Claude Code" : "Codex"}</h3>
       <p>{names[room.manager]} will manage. In the other chat, type <strong>Join Agent Crew</strong> and the code from the invitation. Use the same folder within 10 minutes.</p>
-      <p>Ask the first chat to check Agent Crew if you need the code again.</p>
+      {invitation && joinPrompt ? <div className="rm-invite">
+        <code>{joinPrompt}</code>
+        <div className="rm-actions"><Copy value={joinPrompt} label="Copy invitation" />
+          <small>Single use · {Math.max(1, Math.ceil(invitation.expiresInSeconds / 60))} min left</small>
+        </div>
+      </div> : <p>Ask the first chat to check Agent Crew if you need the code again.</p>}
     </div> : <>
       <div className="rm-pair">
         <Person member={room.members[0]} agents={agents} lead /><Flow room={room} />
@@ -241,28 +279,37 @@ export function Mission({ room, agents, send }: {room: Room; agents: Agent[]; se
           onClick={() => post({ action:"handoff", target:m.provider, file })}>{names[m.provider]}</Button>)}</div>
       </div>)}
       <section className="rm-thread">
-        <header><strong>Shared chat</strong><small aria-live="polite">{pending ? (pending.kind === "review" ? "Review requested from " : "Waiting for ") + names[pending.to] : "One reply per question"}</small>
+        <header><strong>Shared chat</strong><small aria-live="polite">{pending ? (pending.kind === "review" ? "Review requested from " : "Waiting for ") + names[pending.to] : "Each recipient can answer"}</small>
           {pending && <Button size="sm" disabled={disabled} variant="secondary" onClick={()=>post({action:"cancel", reply_to:pending.id})}>Close request</Button>}
         </header>
         {room.entries.length > 8 && <button className="personal-link" onClick={()=>showHistory(!history)}>{history ? "Show latest" : "Show earlier messages"}</button>}
+        <div ref={timeline} className="rm-log" role="log" aria-label="Room messages" aria-relevant="additions"
+          onScroll={e => {
+            const log = e.currentTarget;
+            following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+          }}>
         {room.entries.filter(e => recent.includes(e) || e.id === room.pending).map(e=><div ref={e.id===lastId?latest:undefined} className="rm-entry" key={e.id} data-pending={e.id === room.pending}>
           <span className="rm-avatar">{e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(e.from,17)}</span>
-          <div><div className="rm-meta"><strong>{names[e.from]}</strong>
+          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
+            {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
             {kinds[e.kind] && <small>{kinds[e.kind]}</small>}
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
-            <p>{e.text}</p>{e.from==="you" && e.kind==="message" && e.to!=="both" && <small>Private · </small>}{receipt(e) && <small>{receipt(e)}</small>}
+            <ReplyContext entry={e} room={room} />
+            <p>{e.text}</p>
+            <ChatStatus entry={e} room={room} />
           </div>
         </div>)}
-        <form className="rm-compose" onSubmit={e=>{e.preventDefault();if (!disabled && draft.text.trim()) void post({ action:"message", ...draft });}}>
+        </div>
+        <form className="rm-compose" onSubmit={e=>{e.preventDefault();if (!disabled && draft.text.trim()) { following.current = true; showHistory(false); void post({ action:"message", ...draft }); }}}>
           <select aria-label="Recipient" disabled={disabled} value={draft.target} onChange={e=>edit({...draft,target:e.target.value as typeof draft.target})}>
             <option value="both">Both</option><option value="claude">Claude Code</option><option value="codex">Codex</option>
           </select>
-          <input aria-label="Mission message" disabled={disabled} placeholder={room.paused?"Paused":"Message…"} value={draft.text} maxLength={1000} onChange={e=>edit({...draft,text:e.target.value})}/>
+          <input aria-label="Mission message" disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>edit({...draft,text:e.target.value})}/>
           <button type="submit" disabled={disabled || !draft.text.trim()} aria-label="Send message">↑</button>
         </form>
       </section>
-      <p className="rm-note">Agents see the goal, assignments, updates and planned files. Last edits are visible here on your Mac. Delivery can wait for the next turn. Ask either chat to check Agent Crew.</p>
+      <p className="rm-note">Messages to both are shared with the Architect. Direct messages and their replies stay private. Checked means the chat retrieved your message. Use Roles and assignments to give out work.</p>
     </>}
   </article>;
 }
