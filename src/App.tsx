@@ -1,3 +1,4 @@
+import { Rooms } from "./Rooms";
 import { PageButtons, Rename, Settings, type Page } from "./Settings";
 import { DailyReport } from "./DailyReport";
 import { BreakNotice, usePromptActivity } from "./Pace";
@@ -244,7 +245,8 @@ export default function App() {
         {error && <div className="banner">{error}</div>}
 
         {page ? <main className="crew personal-page" key={page}>
-          {page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
+          {page === "rooms" ? <Rooms agents={all} close={() => setPage(null)} /> :
+          page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
             page === "updates" ? <WhatsNew onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
         </main> : <main className="crew" data-view={view}>
           {!projects && <LoadingGrid />}

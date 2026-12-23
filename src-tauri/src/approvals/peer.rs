@@ -125,7 +125,11 @@ fn signed_provider(pid: i32, path: &Path) -> Option<&'static str> {
         Flags, GuestAttributes, SecCode, SecRequirement,
     };
     let (provider, identifier, team) = match path.file_name()?.to_str()? {
+        // The vendor-signed standalone CLI resolves to claude/versions/<version>.
         "claude" => ("claude", "com.anthropic.claude-code", "Q6L2SF6YDW"),
+        _ if path.parent()?.ends_with("claude/versions") => {
+            ("claude", "com.anthropic.claude-code", "Q6L2SF6YDW")
+        }
         "codex" => ("codex", "codex", "2DC432GLL2"),
         _ => return None,
     };
@@ -151,7 +155,7 @@ fn a_matching_filename_cannot_authorize_a_different_process() {
 }
 
 #[cfg(target_os = "macos")]
-pub fn provider(socket: &UnixStream) -> Option<&'static str> {
+pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32)> {
     let pid = app_pid(socket)?;
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = size_of_val(&info) as i32;
@@ -185,6 +189,7 @@ pub fn provider(socket: &UnixStream) -> Option<&'static str> {
             })
         })
         .or_else(|| signed_provider(parent, &path))
+        .map(|provider| (provider, parent))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -192,8 +197,12 @@ pub fn same_app(_: &UnixStream) -> bool {
     false
 }
 #[cfg(not(target_os = "macos"))]
-pub fn provider(_: &UnixStream) -> Option<&'static str> {
+pub fn provider_process(_: &UnixStream) -> Option<(&'static str, i32)> {
     None
+}
+
+pub fn provider(socket: &UnixStream) -> Option<&'static str> {
+    provider_process(socket).map(|(name, _)| name)
 }
 
 pub(crate) fn claude_inbox(socket: &UnixStream, pid: u32) -> bool {

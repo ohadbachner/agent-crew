@@ -7,6 +7,10 @@ mod local;
 mod linear;
 mod model;
 mod messages;
+mod rooms;
+pub use rooms::stdio as mission_mcp;
+#[cfg(debug_assertions)]
+pub use rooms::fixture_host;
 mod privacy;
 mod procs;
 mod session_files;
@@ -172,9 +176,11 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(Shared::default())
         .manage(approvals::Inbox::default())
+        .manage(rooms::Hub::default())
         .setup(|app| {
             windows::setup(app.handle())?;
             approvals::listen(app.handle());
+            rooms::listen(app.handle());
             Ok(())
         })
         // Closing the main window hides it, so the side panel and menu bar icon keep running.
@@ -193,6 +199,7 @@ pub fn run() {
             get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, open_main, set_tray_status,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
+            rooms::mission_rooms, rooms::mission_action, rooms::mission_count,
             approvals::review_command, messages::message_history, messages::message_target, messages::send_message
         ])
         .build(tauri::generate_context!())

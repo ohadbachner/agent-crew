@@ -86,6 +86,7 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 | --- | --- |
 | See a lead agent and its subagents | **Crew** shows handoffs. **Fleet** compares sessions. **Timeline** shows recent work. |
 | Check for conflicting edits | **Same code** lists shared files and branches, including work across Git worktrees. |
+| Pair Claude Code and Codex | In builds with **Rooms**, invite from either chat, choose the manager and join from the other chat. [Set up a mission room](docs/guide.md#mission-rooms) |
 | Message Claude Code or Codex | Click the message icon beside a mission or use **Find session**. **Resume & send** restarts a closed session and can use model quota. [Messaging guide](docs/guide.md#message-a-session-from-the-side-panel) |
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |
 | Review today or yesterday | **Daily report** groups saved Claude Code and Codex activity by project. |
@@ -94,13 +95,13 @@ Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Messaging a
 
 ## Updates and removal
 
-Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on the edge tab signals an update. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish any pending reviews and send or clear drafts before restarting.
+Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on the edge tab signals an update. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish pending reviews, send or clear drafts and disconnect mission rooms before restarting.
 
 **Already on v0.2.0?** Open **Settings → Updates → Check for updates**. Choose **Install 0.3.0**, then restart when you’re ready.
 
 **Already on v0.1.0?** Use **Update to 0.3.0** in the main window. The older app restarts immediately after installation.
 
-To uninstall, remove any Agent Crew hooks you added, then quit from the menu bar. Move **Agent Crew.app** to the Trash, or run `brew uninstall --cask ohadbachner/agent-crew/agent-crew` for a Homebrew install. The one-time installer does not install a global npm package.
+To uninstall, remove any Agent Crew hooks and [mission tools](docs/guide.md#mission-rooms) you added, then quit from the menu bar. Move **Agent Crew.app** to the Trash, or run `brew uninstall --cask ohadbachner/agent-crew/agent-crew` for a Homebrew install. The one-time installer does not install a global npm package.
 
 ## Privacy
 

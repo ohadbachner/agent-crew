@@ -24,6 +24,7 @@ export function startUpdates() {
     restartBlock: async () => {
       if (await call<number>("review_count")) return "Finish your pending reviews before restarting.";
       if (readLocal(DRAFTS) === "true") return "Send or clear your side panel drafts before restarting.";
+      if (await call<number>("mission_count")) return "Disconnect your mission rooms before restarting. Restarting clears shared messages.";
       return null;
     },
   });

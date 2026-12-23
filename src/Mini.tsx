@@ -1,3 +1,4 @@
+import { Rooms } from "./Rooms";
 import { PageButtons, Settings, type Page } from "./Settings";
 import { usage } from "./usage";
 import { DailyReport } from "./DailyReport";
@@ -167,7 +168,8 @@ export default function Mini() {
       <Reviews agents={agents} />
       {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
-        {page === "settings" ? <Settings onClose={() => show(null)} onUpdates={() => show("updates")} /> :
+        {page === "rooms" ? <Rooms agents={agents ?? []} close={() => show(null)} /> :
+          page === "settings" ? <Settings onClose={() => show(null)} onUpdates={() => show("updates")} /> :
           page === "updates" ? <WhatsNew onClose={() => show(null)} /> :
           page === "report" ? <DailyReport onClose={() => show(null)} /> : <>
         <div className="mini-pages">

@@ -1,4 +1,4 @@
-//! Messages are user-initiated and independent of the short-lived permission inbox.
+//! Panel messages and bounded room notices are independent of the short-lived permission inbox.
 use crate::{approvals, privacy::redact, procs};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::WebviewWindow;
 
-mod history;
+pub(crate) mod history;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -25,9 +25,9 @@ const NO_CLI: &str = "Install the provider’s native CLI to continue this sessi
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct Session {
-    provider: String,
-    id: String,
-    cwd: String,
+    pub(crate) provider: String,
+    pub(crate) id: String,
+    pub(crate) cwd: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,4 +189,24 @@ pub(crate) async fn send_message(
     })
     .await
     .map_err(|_| UNKNOWN)?
+}
+
+/// Room notifications are only for a still-open session. Never take the
+/// Resume route, even if a session closed while the host was preparing a turn.
+pub(crate) fn notify_open(s: &Session, text: String) -> Result<&'static str> {
+    validate(&text)?;
+    let _claim = Sending::claim(s)?;
+    let home = dirs::home_dir().ok_or(UNAVAILABLE)?;
+    history::verify(&home, s)?;
+    match route(s, &home)? {
+        (Route::Inbox, Some(pid)) => {
+            live_claude(s, &home, pid, &text)?;
+            Ok("inbox")
+        }
+        (Route::Queue, _) => {
+            worker::submit(s.clone(), home, Route::Queue, text)?;
+            Ok("queued")
+        }
+        _ => Err(UNAVAILABLE),
+    }
 }

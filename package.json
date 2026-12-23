@@ -11,6 +11,7 @@
     "tauri": "tauri",
     "setup": "node scripts/setup.mjs",
     "test": "node --test tests/*.test.mjs",
+    "pretest:providers": "cargo build --locked --manifest-path src-tauri/Cargo.toml",
     "test:providers": "node --test tests/providers/*.test.mjs"
   },
   "dependencies": {

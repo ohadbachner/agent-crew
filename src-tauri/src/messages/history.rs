@@ -13,7 +13,7 @@ pub(crate) struct Candidate {
     updated_at: i64,
 }
 
-fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
+pub(crate) fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
     if !owned(path).ok()?.is_file() {
         return None;
     }

@@ -32,7 +32,9 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-With both native CLIs installed, `npm run test:providers` tests approval and rejection in temporary profiles against a local model fixture. Also test the packaged panel with disposable sessions. Check sending during a turn, after at least 45 seconds of inactivity, and after closing each tool. Verify that the intended session receives the message once.
+With both native Mac CLIs installed, `npm run test:providers` builds the debug binary and tests approval, rejection and both mission-room directions in temporary profiles against a local model fixture. Each pairing covers a join notice, an assignment, a worker asking for review, manager feedback and the actual inbox and queue receipts. The headless test host is available only in debug builds. For the installed app, verify **Rooms** on both the dashboard and side panel. Check that a file handoff requires the current overlap and that pause disables sending.
+
+Also test the packaged panel with disposable sessions. Check sending during a turn, after at least 45 seconds of inactivity, and after closing each tool. Verify that the intended session receives the message once.
 
 For a masked diagnostic snapshot, run `src-tauri/target/debug/agent-crew --dump 24`. [Review the privacy notes](guide.md#privacy) before sharing the output. To preview the UI with synthetic data, put a snapshot in `dev/mock-crew.json`, run `npm run dev`, and open `http://localhost:1420/?mock` or `http://localhost:1420/?mock&mini`. Only the development server serves the masked snapshot. Production builds exclude `dev/`.
 

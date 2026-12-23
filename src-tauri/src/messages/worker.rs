@@ -1,4 +1,4 @@
-//! Start a provider only on a user click. Text goes over stdin, never through
+//! Only resume on a user click. Queue notices and messages over stdin, never through
 //! shell interpolation, process arguments, diagnostics, or a local outbox.
 use super::*;
 use std::io::{BufRead, BufReader};

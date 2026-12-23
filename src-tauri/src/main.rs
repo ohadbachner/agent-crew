@@ -2,6 +2,15 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|s| s == "--mission-mcp") {
+        let _ = agent_crew_lib::mission_mcp();
+        return;
+    }
+    #[cfg(debug_assertions)]
+    if args.get(1).is_some_and(|s| s == "--mission-test-host") {
+        agent_crew_lib::fixture_host().expect("isolated fixture socket");
+        return;
+    }
     if args.get(1).is_some_and(|s| s == "--permission-hook") {
         agent_crew_lib::permission_hook();
         return;

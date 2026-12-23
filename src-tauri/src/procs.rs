@@ -51,7 +51,11 @@ fn sessions(ps: &str, read: impl Fn(u32) -> Option<Record>) -> HashMap<String, L
         let Some(pid) = cols.next().and_then(|p| p.parse::<u32>().ok()) else {
             continue;
         };
-        if cols.next() != Some("claude") {
+        // The standalone installer names the executable after its version.
+        // Only accept those names alongside a matching live registry record.
+        let name = cols.next().unwrap_or("");
+        static VERSION: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d+\.\d+\.\d+$").unwrap());
+        if name != "claude" && !VERSION.is_match(name) {
             continue;
         }
         let start = cols.by_ref().take(5).collect::<Vec<_>>();
@@ -72,6 +76,9 @@ fn sessions(ps: &str, read: impl Fn(u32) -> Option<Record>) -> HashMap<String, L
             continue;
         }
 
+        if name != "claude" {
+            continue;
+        }
         // Older versions may expose only a session flag. Process presence is
         // evidence of an open session, never of an active turn.
         while let Some(arg) = cols.next() {
@@ -127,6 +134,13 @@ mod tests {
         ] {
             assert!(sessions(&wrong, |_| Some(record())).is_empty());
         }
+    }
+
+    #[test]
+    fn versioned_native_cli_requires_a_matching_record() {
+        let ps = PS.replace("42 claude ", "42 2.1.354 ");
+        assert_eq!(sessions(&ps, |_| Some(record()))[ID].pid, Some(42));
+        assert!(sessions(&format!("{ps} --resume {ID}"), |_| None).is_empty());
     }
 
     #[test]

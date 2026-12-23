@@ -1,6 +1,6 @@
 # Using Agent Crew
 
-[Website](https://agentcrew.space/) · [Installation and first run](../README.md#install-on-macos) · [Messaging](#message-a-session-from-the-side-panel) · [Approvals](#optional-approvals-on-macos) · [Privacy](#privacy)
+[Website](https://agentcrew.space/) · [Installation and first run](../README.md#install-on-macos) · [Rooms](#mission-rooms) · [Messaging](#message-a-session-from-the-side-panel) · [Approvals](#optional-approvals-on-macos) · [Privacy](#privacy)
 
 ## Views
 
@@ -44,6 +44,28 @@ Click the speech bubble beside a mission, or use **Find session** to search save
 The panel supports locally saved, independent Claude Code and Codex sessions with a verifiable ID and folder. Use the original tool for missing folders, untrusted Claude workspaces, unavailable inboxes, or unsupported CLI versions. Check there for the result before retrying an unconfirmed message. A message cannot approve a command.
 
 If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` entries. Messaging works without them. Keep the `PermissionRequest` entries for approvals.
+
+## Mission rooms
+
+Pair one Claude Code session and one Codex session on the same Mac. In a build that shows **Rooms**, open it from the dashboard or side panel. Expand **First time? Connect both tools** and run the two commands once. For the standard install they are
+
+```sh
+claude mcp add --scope user agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
+codex mcp add agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
+```
+
+This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required.
+
+1. In either chat, say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” Either chat can manage. The inviter manages by default.
+2. Check the goal and roles. In the exact other chat you want, type **Join Agent Crew** followed by the one-time code within ten minutes. If several sessions are open, only the one you pick gets the code. You can decline with the code instead. Each chat can be in one room.
+3. Ask the manager to assign a task. The worker can flag uncertainty and request review of the assignment. Either can challenge a decision or ask a question. The other chat can reply once to the open request. Ask them to post progress and name their planned file before editing.
+4. Open **Rooms** to follow the conversation or send a message to one or both. If both plan to edit the same file, choose who should edit it. The handoff informs both agents. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the reported plan.
+
+**Delivery.** A join, assignment, question, review, reply or user message sends a fixed notice to the open chat. The agent uses the mission tool to read the content. Progress is available when the agent checks. An inbox or queue receipt confirms submission only. If a notice is delayed or unconfirmed, say “Check Agent Crew for my mission and pending questions.” After eight agent messages that trigger notices, you can allow eight more from the room. The agents can still check manually. Closed chats never resume from a notice. If a chat restarts, disconnect and pair again.
+
+**Privacy.** The two agents share the goal, roles, assignments, reported progress and planned file names. A message sent to one chat is visible to that agent and the local user. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the room. A room message cannot authorize commands.
+
+**Pause** stops new sharing. Notices already submitted may still arrive. **Disconnect** or ask either chat to leave to end the room. Agent Crew keeps up to 80 recent entries per room in memory. Quitting clears the rooms. Provider histories remain with the provider. To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
 
 ## Optional approvals on macOS
 
