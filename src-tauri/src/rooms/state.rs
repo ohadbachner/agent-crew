@@ -58,6 +58,10 @@ pub struct Member {
     /// False after a restart until this exact session is verified again.
     pub connected: bool,
     pub task: String,
+    // Keep the previous task until an open delegation is settled. The entry
+    // that originally set it may already have aged out of the room history.
+    #[serde(skip)]
+    before_delegation: Option<String>,
     pub progress: String,
     pub files: Vec<String>,
     pub excluded: Vec<String>,
@@ -69,6 +73,7 @@ impl Member {
             chat,
             connected: true,
             task: String::new(),
+            before_delegation: None,
             progress: String::new(),
             files: vec![],
             excluded: vec![],
@@ -268,7 +273,7 @@ fn new_code() -> String {
 impl Rooms {
     pub(super) fn restart_block(&mut self) -> Option<&'static str> {
         self.expire();
-        self.save();
+        self.save_before_restart();
         if let Some(warning) = self.storage_warning() {
             return Some(warning);
         }
@@ -594,6 +599,7 @@ impl Rooms {
                     return Err("Give a short, single-line assignment without credentials.");
                 }
                 member.task = a.text.trim().into();
+                member.before_delegation = None;
                 return Ok((
                     Value::Null,
                     room.add("you", "task", a.text.trim(), &a.target, true),
@@ -644,16 +650,6 @@ impl Room {
     }
 
     pub(super) fn saved(&self) -> Option<SavedRoom> {
-        // An unanswered delegated assignment is also mirrored on the worker.
-        // A later task entered by the user takes precedence over that mirror.
-        let outstanding = self.entries.iter().find(|e| {
-            e.kind == "assign"
-                && Some(e.id) == self.pending
-                && !self
-                    .entries
-                    .iter()
-                    .any(|later| later.id > e.id && later.kind == "task" && later.to == e.to)
-        });
         (self.members.len() == 2).then(|| SavedRoom {
             id: self.id.clone(),
             goal: self.goal.clone(),
@@ -663,12 +659,7 @@ impl Room {
                 .iter()
                 .map(|m| SavedMember {
                     session: m.chat.session.clone(),
-                    task: if outstanding.is_some_and(|e| e.to == m.chat.name() && e.text == m.task)
-                    {
-                        String::new()
-                    } else {
-                        m.task.clone()
-                    },
+                    task: m.before_delegation.as_ref().unwrap_or(&m.task).clone(),
                     progress: m.progress.clone(),
                     files: m.files.clone(),
                     excluded: m.excluded.clone(),
@@ -742,6 +733,7 @@ impl Room {
                     },
                     connected: false,
                     task: m.task,
+                    before_delegation: None,
                     progress: m.progress,
                     files: m.files,
                     excluded: m.excluded,
@@ -969,6 +961,11 @@ impl Room {
         notices
     }
 
+    fn close_request(&mut self) {
+        self.pending = None;
+        self.members[1].before_delegation = None;
+    }
+
     fn act(&mut self, who: &str, a: &Action) -> Outcome {
         if self.paused {
             return Err(PAUSED);
@@ -1021,7 +1018,7 @@ impl Room {
                 {
                     return Err("Only the sender, manager or user can close the request.");
                 }
-                self.pending = None;
+                self.close_request();
                 self.add(
                     who,
                     kind,
@@ -1050,9 +1047,12 @@ impl Room {
                     if kind != "review" || a.reply_to != Some(id) || !on_assignment {
                         return Err("An exchange is open. Reply to it, request review with reply_to on an assignment, or post progress.");
                     }
+                    self.close_request();
                 }
                 if kind == "assign" {
-                    self.members[1].task = text.into();
+                    let worker = &mut self.members[1];
+                    worker.before_delegation =
+                        Some(std::mem::replace(&mut worker.task, text.into()));
                 }
                 self.pending = Some(self.next);
                 self.notice(who, kind, text, &target)
@@ -1081,7 +1081,7 @@ impl Room {
                     .find(|e| Some(e.id) == self.pending && e.to == who && a.reply_to == Some(e.id))
                     .ok_or("Check the open request and reply to its number once.")?;
                 let to = request.from.clone();
-                self.pending = None;
+                self.close_request();
                 let notices = self.notice(who, kind, text, &to);
                 self.entries.last_mut().unwrap().reply_to = Some(id);
                 notices

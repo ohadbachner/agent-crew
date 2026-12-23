@@ -102,6 +102,10 @@ Before restarting to update, finish or cancel invitations and open agent request
 
 Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. It skips private messages and replies, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
 
+If you quit while a delegated task is unanswered, the previous task returns when you reopen the room. Any newer task you assign directly takes priority.
+
+While Agent Crew is running, removing `rooms.json` causes it to recreate the file from paired rooms on the next save. Use **Disconnect** to remove a room permanently. After an interrupted save, Agent Crew cleans up temporary files it can verify it created. It leaves unmarked files alone.
+
 If Agent Crew cannot read the file, it leaves the file untouched, including expired rooms. New rooms are temporary. To keep the original and start fresh, quit Agent Crew, use **Go → Go to Folder** in Finder to open `~/Library/Application Support/com.sizo.agentcrew/rooms/`, and move `rooms.json` to a private backup location before reopening. If a save fails, keep Agent Crew open and check free space and file access so it can retry.
 
 To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.

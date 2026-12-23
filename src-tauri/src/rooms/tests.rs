@@ -1198,6 +1198,123 @@ fn pending_delegated_work_is_not_restored_as_a_task() {
         Rooms::open(folder.file()).0[0].members[1].task,
         "Check discounts"
     );
+    // The user chose the same words. That decision must outlive its entry.
+    for _ in 0..81 {
+        say(&mut rooms, &id, "both", "More discussion");
+    }
+    assert!(!rooms.0[0].entries.iter().any(|e| e.kind == "task"));
+    rooms.save();
+    assert_eq!(
+        Rooms::open(folder.file()).0[0].members[1].task,
+        "Check discounts"
+    );
+}
+
+#[test]
+fn pending_delegation_preserves_the_prior_user_task_after_history_rolls_off() {
+    let folder = Folder::new();
+    let (manager, worker) = (chat("codex"), chat("claude"));
+    let mut rooms = Rooms::open(folder.file());
+    let id = pair_in(&mut rooms, &manager, &worker, "Project");
+    rooms.human(&id, action("delegate")).unwrap();
+    rooms
+        .human(
+            &id,
+            Action {
+                target: "claude".into(),
+                text: "Review the checkout".into(),
+                ..action("task")
+            },
+        )
+        .unwrap();
+    for _ in 0..81 {
+        say(&mut rooms, &id, "both", "More discussion");
+    }
+    assert!(!rooms.0[0].entries.iter().any(|e| e.kind == "task"));
+    let live = rooms
+        .process(&manager, "assign".into(), action("assign"))
+        .unwrap()
+        .0;
+    assert_eq!(live["members"][1]["task"], "Check discounts");
+    assert!(!live.to_string().contains("Review the checkout"));
+    assert!(!rooms.0[0]
+        .snapshot()
+        .to_string()
+        .contains("Review the checkout"));
+    // Replying to a separate user message must not settle the assignment.
+    say(&mut rooms, &id, "claude", "Are you available?");
+    let question = rooms.0[0].entries.last().unwrap().id;
+    rooms
+        .process(
+            &worker,
+            "user-reply".into(),
+            Action {
+                reply_to: Some(question),
+                text: "Yes".into(),
+                ..action("reply")
+            },
+        )
+        .unwrap();
+    rooms.save();
+    assert!(!folder.text().contains("Check discounts"));
+    let restored = Rooms::open(folder.file());
+    assert_eq!(restored.0[0].members[1].task, "Review the checkout");
+    assert!(restored.0[0].pending.is_none());
+    assert_eq!(rooms.0[0].members[1].task, "Check discounts");
+}
+
+#[test]
+fn replying_or_requesting_a_review_settles_the_previous_delegation() {
+    for response in ["reply", "review"] {
+        let (mut rooms, manager, worker) = paired();
+        let id = rooms.0[0].id.clone();
+        rooms.human(&id, action("delegate")).unwrap();
+        rooms
+            .process(&manager, "first".into(), action("assign"))
+            .unwrap();
+        let reply_to = rooms.0[0].pending;
+        rooms
+            .process(
+                &worker,
+                "answer".into(),
+                Action {
+                    reply_to,
+                    text: "Checked".into(),
+                    ..action(response)
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            rooms.0[0].saved().unwrap().members[1].task,
+            "Check discounts"
+        );
+        if response == "review" {
+            let reply_to = rooms.0[0].pending;
+            rooms
+                .process(
+                    &manager,
+                    "reviewed".into(),
+                    Action {
+                        reply_to,
+                        ..action("reply")
+                    },
+                )
+                .unwrap();
+        }
+        rooms
+            .process(
+                &manager,
+                "second".into(),
+                Action {
+                    text: "New assignment".into(),
+                    ..action("assign")
+                },
+            )
+            .unwrap();
+        let saved = rooms.0[0].saved().unwrap();
+        assert_eq!(saved.members[1].task, "Check discounts");
+        assert!(!json!(saved).to_string().contains("New assignment"));
+    }
 }
 
 #[test]
