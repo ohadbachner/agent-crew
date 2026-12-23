@@ -8,6 +8,7 @@ fn chat(provider: &str) -> Chat {
             cwd: "/tmp".into(),
         },
         pid: 77,
+        helper: 78,
     }
 }
 
@@ -116,6 +117,9 @@ fn expired_or_declined_invites_do_not_expose_a_room() {
 fn assignment_can_be_challenged_and_manager_can_respond_once() {
     let (mut rooms, m, w) = paired();
     assert!(rooms.process(&w, "a".into(), action("assign")).is_err());
+    let id = rooms.0[0].id.clone();
+    assert!(rooms.process(&m, "no".into(), action("assign")).is_err());
+    rooms.human(&id, action("delegate")).unwrap();
     let (assigned, signals) = rooms.process(&m, "b".into(), action("assign")).unwrap();
     let assignment = assigned["waitingForReply"].as_u64();
     assert_eq!(signals[0].target, w);
@@ -342,4 +346,286 @@ fn delayed_notice_for_a_closed_recipient_stays_in_the_room() {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("delivery status stayed pending for an offline recipient");
+}
+
+#[test]
+fn invitation_replacement_rotates_code_and_old_chat_cannot_switch_folder_or_helper() {
+    let (mut rooms, a, b) = (Rooms::default(), chat("codex"), chat("claude"));
+    let first = rooms.process(&a, "1".into(), action("invite")).unwrap().0;
+    let same = rooms.process(&a, "2".into(), action("invite")).unwrap().0;
+    assert_eq!(first["code"], same["code"]);
+    assert!(same["status"].as_str().unwrap().contains("Same"));
+    let new = rooms
+        .process(
+            &a,
+            "3".into(),
+            Action {
+                text: "Changed".into(),
+                manager: "claude".into(),
+                ..action("invite")
+            },
+        )
+        .unwrap()
+        .0;
+    assert_ne!(first["code"], new["code"]);
+    assert_eq!(new["goal"], "Changed");
+    assert_eq!(new["manager"], "claude");
+    let join = |v: &Value| Action {
+        code: v["code"].as_str().unwrap().into(),
+        ..action("join")
+    };
+    assert!(rooms.process(&b, "4".into(), join(&first)).is_err());
+    rooms.process(&b, "5".into(), join(&new)).unwrap();
+    let mut changed = a.clone();
+    changed.helper += 1;
+    assert!(rooms
+        .process(&changed, "6".into(), action("check"))
+        .is_err());
+    changed = a.clone();
+    changed.session.cwd = "/".into();
+    assert!(rooms
+        .process(&changed, "7".into(), action("invite"))
+        .is_err());
+    assert_eq!(rooms.0.len(), 1);
+}
+
+#[test]
+fn cancel_requires_the_current_request_and_sender_manager_or_human() {
+    let (mut r, m, w) = paired();
+    let id = r.0[0].id.clone();
+    let q = r.process(&m, "q".into(), action("ask")).unwrap().0;
+    let cancel = || Action {
+        reply_to: q["waitingForReply"].as_u64(),
+        text: String::new(),
+        action: "cancel".into(),
+        ..Default::default()
+    };
+    assert!(r.process(&w, "x".into(), cancel()).is_err());
+    r.human(&id, cancel()).unwrap();
+    assert!(r
+        .process(
+            &w,
+            "late".into(),
+            Action {
+                reply_to: cancel().reply_to,
+                ..action("reply")
+            }
+        )
+        .is_err());
+    let q = r.process(&w, "new".into(), action("review")).unwrap().0;
+    assert!(r.human(&id, cancel()).is_err());
+    r.process(
+        &w,
+        "withdraw".into(),
+        Action {
+            reply_to: q["waitingForReply"].as_u64(),
+            ..cancel()
+        },
+    )
+    .unwrap();
+    assert!(r.0[0].pending.is_none());
+    let q = r.process(&w, "ask".into(), action("ask")).unwrap().0;
+    r.process(
+        &m,
+        "close".into(),
+        Action {
+            reply_to: q["waitingForReply"].as_u64(),
+            ..cancel()
+        },
+    )
+    .unwrap();
+    assert!(r.0[0].pending.is_none());
+}
+
+#[test]
+fn path_plans_are_additive_with_boundary_aware_overlaps_and_once_only_alerts() {
+    let (mut r, m, w) = paired();
+    let id = r.0[0].id.clone();
+    let update = |s: &str| Action {
+        file: Some(s.into()),
+        ..action("update")
+    };
+    r.process(&m, "a".into(), update("src/")).unwrap();
+    r.process(&m, "b".into(), update("README.md")).unwrap();
+    assert!(r
+        .process(&w, "c".into(), update("src-v2/main"))
+        .unwrap()
+        .1
+        .is_empty());
+    let (state, notices) = r.process(&w, "d".into(), update("SRC/main.rs")).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].target, m);
+    assert!(!notices[0].text.contains("main.rs"));
+    assert_eq!(state["conflicts"], json!(["SRC/main.rs"]));
+    assert!(r
+        .process(&w, "e".into(), update("src/main.rs"))
+        .unwrap()
+        .1
+        .is_empty());
+    r.process(&w, "f".into(), update("src/other.rs")).unwrap();
+    let handoff = Action {
+        target: "claude".into(),
+        file: Some("SRC/main.rs".into()),
+        ..action("handoff")
+    };
+    let (state, notices) = r.human(&id, handoff).unwrap();
+    assert_eq!(notices.len(), 2);
+    assert_eq!(state["members"][0]["excluded"], json!(["SRC/main.rs"]));
+    assert_eq!(state["conflicts"], json!(["src/other.rs"]));
+    assert_eq!(state["members"][0]["files"], json!(["src", "README.md"]));
+    let files = |v: Vec<&str>| Action {
+        files: Some(v.into_iter().map(String::from).collect()),
+        ..action("update")
+    };
+    assert!(r
+        .process(&w, "g".into(), files(vec!["ok", "../other"]))
+        .is_err());
+    assert!(r.process(&w, "h".into(), files(vec!["a"; 25])).is_err());
+    assert_eq!(r.0[0].conflicts().len(), 1);
+    let (_, alert) = r
+        .process(&w, "i".into(), files(vec!["ReadMe.md", "src"]))
+        .unwrap();
+    assert_eq!(alert.len(), 1);
+    assert_eq!(r.0[0].conflicts().len(), 2);
+    r.process(&w, "clear".into(), files(vec![])).unwrap();
+    assert!(r.0[0].conflicts().is_empty());
+}
+
+#[test]
+fn user_controls_roles_and_tasks_including_revocation() {
+    let (mut r, m, w) = paired();
+    let id = r.0[0].id.clone();
+    for c in [&m, &w] {
+        for kind in [
+            "delegate",
+            "manager",
+            "task",
+            "invite_architect",
+            "remove_architect",
+        ] {
+            assert!(r
+                .process(
+                    c,
+                    kind.into(),
+                    Action {
+                        target: "claude".into(),
+                        ..action(kind)
+                    }
+                )
+                .is_err());
+        }
+    }
+    let (.., notices) = r
+        .human(
+            &id,
+            Action {
+                target: "codex".into(),
+                ..action("task")
+            },
+        )
+        .unwrap();
+    assert_eq!(notices[0].target, m);
+    r.human(&id, action("delegate")).unwrap();
+    r.human(
+        &id,
+        Action {
+            target: "claude".into(),
+            ..action("manager")
+        },
+    )
+    .unwrap();
+    assert_eq!(r.0[0].manager, "claude");
+    assert_eq!(r.0[0].members[1].task, "Check discounts");
+    assert!(!r.0[0].delegate);
+    assert!(r.process(&w, "x".into(), action("assign")).is_err());
+    r.human(&id, action("delegate")).unwrap();
+    r.human(&id, action("revoke")).unwrap();
+    assert!(r.process(&w, "y".into(), action("assign")).is_err());
+}
+
+#[test]
+fn architect_is_a_separate_read_only_chat_without_private_messages() {
+    let (mut r, m, w) = paired();
+    let mut observer = m.clone();
+    observer.session.id = "different".into();
+    observer.helper += 1;
+    let id = r.0[0].id.clone();
+    r.human(&id, action("invite_architect")).unwrap();
+    let code = r.0[0].architect_code.clone().unwrap();
+    let join = || Action {
+        code: code.clone(),
+        ..action("join")
+    };
+    assert!(!r
+        .process(&m, "c".into(), action("check"))
+        .unwrap()
+        .0
+        .to_string()
+        .contains(&code));
+    assert!(r.process(&w, "j".into(), join()).is_err());
+    let mut other = observer.clone();
+    other.session.cwd = "/".into();
+    assert!(r.process(&other, "j".into(), join()).is_err());
+    r.human(
+        &id,
+        Action {
+            target: "codex".into(),
+            text: "Private".into(),
+            ..action("message")
+        },
+    )
+    .unwrap();
+    r.process(&m, "q".into(), action("ask")).unwrap();
+    let (view, notices) = r.process(&observer, "j".into(), join()).unwrap();
+    assert_eq!(view["yourRole"], "architect");
+    assert!(view.to_string().contains("Check discounts"));
+    assert!(notices.is_empty());
+    assert!(!view.to_string().contains("Private"));
+    assert!(r.0[0].architect_code.is_none());
+    for kind in [
+        "ask",
+        "assign",
+        "reply",
+        "update",
+        "cancel",
+        "message",
+        "handoff",
+        "pause",
+        "disconnect",
+        "invite",
+    ] {
+        assert!(r
+            .process(
+                &observer,
+                kind.into(),
+                Action {
+                    reply_to: r.0[0].pending,
+                    ..action(kind)
+                }
+            )
+            .is_err());
+    }
+    r.human(&id, action("pause")).unwrap();
+    assert_eq!(
+        r.process(&observer, "p".into(), action("check")).unwrap().0,
+        json!({"paused":true})
+    );
+    r.human(&id, action("remove_architect")).unwrap();
+    assert!(r.process(&observer, "c".into(), action("check")).is_err());
+    r.human(&id, action("resume")).unwrap();
+    assert!(r.process(&observer, "j".into(), join()).is_err());
+    r.human(&id, action("invite_architect")).unwrap();
+    let next = r.0[0].architect_code.clone().unwrap();
+    r.process(
+        &observer,
+        "k".into(),
+        Action {
+            code: next,
+            ..join()
+        },
+    )
+    .unwrap();
+    r.process(&observer, "l".into(), action("leave")).unwrap();
+    assert!(r.0[0].architect.is_none());
+    assert!(r.process(&m, "z".into(), action("check")).is_ok());
 }

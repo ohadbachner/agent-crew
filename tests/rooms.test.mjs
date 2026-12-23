@@ -14,10 +14,10 @@ before(async () => {
 after(async () => { delete globalThis.location; await server?.close(); });
 
 function fixture() {
-  return { id: "a", goal: "Check discounts", manager: "codex", paused: false, notices: 2,
+  return { id: "a", goal: "Check discounts", manager: "codex", conflicts: ["src/cart.ts"], paused: false, notices: 2,
     members: [
-      { id: "manager", provider: "codex", cwd: "/project", task: "", file: "src/Cart.ts" },
-      { id: "worker", provider: "claude", cwd: "/project", task: "Check expiry", file: "src/cart.ts" },
+      { id: "manager", provider: "codex", cwd: "/project", task: "", files: ["src/Cart.ts"], excluded: [] },
+      { id: "worker", provider: "claude", cwd: "/project", task: "Check expiry", files: ["src/cart.ts"], excluded: [] },
     ],
     entries: [{ id: 7, at: 0, text: "Refunds < 10?", to: "codex", from: "claude", kind: "review", delivery: "codex · queued" }],
     pending: 7 };
@@ -43,9 +43,7 @@ test("show the manager, worker, review, separate edit evidence and overlap", () 
   const html = show(room);
   for (const text of ["Manager", "Worker", "Review requested from Codex", "Check expiry", "Refunds &lt; 10?",
     "Queued in Codex", "Last edit", "src/expiry.ts", "Plans to edit", "Who should edit"]) assert.ok(html.includes(text), text);
-  assert.equal(ui.overlap(room), "src/cart.ts");
-  room.members[1].file = "other.ts";
-  assert.equal(ui.overlap(room), null);
+  room.conflicts = [];
   assert.doesNotMatch(show(room), /Who should edit/);
 });
 
@@ -59,4 +57,28 @@ test("pause blocks sending, queued notices are explained, waiting shows no compo
   const waiting = show(room);
   assert.match(waiting, /Waiting for Claude Code/);
   assert.doesNotMatch(waiting, /Mission message|Refunds/);
+});
+
+test("diagram follows the last speaker, assignments stay with the user and the Architect seat starts empty", () => {
+  const room = fixture();
+  const html = show(room);
+  for (const label of ["Claude Code → Codex · Review requested", "You assign work", "Waiting for your assignment",
+    "Close request", "Open seat", "Read only", "Invite a chat"]) assert.ok(html.includes(label),label);
+  const invited = show({ ...room, architect_code: "ACACACACACAC" });
+  assert.match(invited,/Join Agent Crew ACACACACACAC/);
+  assert.match(invited,/Revoke code/);
+  const watching=show({ ...room, architect:{provider:"codex",id:"observer",cwd:"/project"} });
+  assert.match(watching,/Private messages stay hidden/);
+  assert.doesNotMatch(watching,/Open seat/);
+});
+
+test("renders every planned path, directory exceptions and each independently actionable conflict", () => {
+  const room = fixture();
+  room.members[0].files = ["src", "docs/tips.md"];
+  room.members[0].excluded = ["src/test.ts"];
+  room.conflicts = ["src/cart.ts","docs/tips.md"];
+  const html = show(room);
+  assert.equal(html.match(/Who should edit/g)?.length,2);
+  assert.match(html,/Handed off/);
+  assert.match(html,/src\/test.ts/);
 });

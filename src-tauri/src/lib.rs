@@ -170,6 +170,18 @@ pub fn linear_test() {
 }
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    if std::env::args().nth(1).as_deref() == Some("--rooms") {
+        if let Some(main) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|w| w.label == "main")
+        {
+            main.url = tauri::WebviewUrl::App("index.html?rooms".into());
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -199,10 +211,10 @@ pub fn run() {
             get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, open_main, set_tray_status,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
-            rooms::mission_rooms, rooms::mission_action, rooms::mission_count,
+            rooms::mission_rooms, rooms::mission_action, rooms::mission_count, rooms::mission_rendered,
             approvals::review_command, messages::message_history, messages::message_target, messages::send_message
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Agent Crew")
         .run(|app, e| {
             // Clicking the Dock icon brings the main window back.

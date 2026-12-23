@@ -4,7 +4,7 @@ import { once } from "node:events";
 
 export const command = "/usr/bin/touch ./approval-fixture";
 
-export async function model(t, provider, withCommand = true) {
+export async function model(t, provider, withCommand = true, codeMode = false) {
   const messages = [];
   const server = createServer(async (req, res) => {
     const path = req.url.split("?")[0];
@@ -23,7 +23,7 @@ export async function model(t, provider, withCommand = true) {
       res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
     }
     if (provider === "claude") anthropic(emit, first, action, step);
-    else responses(emit, first, action, step);
+    else responses(emit, first, action, step, codeMode);
     res.end();
   });
   server.listen(0, "127.0.0.1");
@@ -53,8 +53,11 @@ function anthropic(emit, first, action, step) {
   emit("message_stop", {});
 }
 
-function responses(emit, first, action, step) {
-  const item = action ? {
+function responses(emit, first, action, step, codeMode) {
+  const item = action && codeMode ? {
+    type: "custom_tool_call", name: "exec", call_id: "call_" + step, id: "ct_" + step,
+    input: "const result = await tools.mcp__agent_crew__mission(" + JSON.stringify(action) + "); text(result.content)",
+  } : action ? {
     type: "function_call", namespace: "mcp__agent_crew", name: "mission", call_id: "call_" + step,
     id: "fc_" + step, arguments: JSON.stringify(action),
   } : first ? {

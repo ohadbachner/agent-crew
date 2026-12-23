@@ -32,8 +32,8 @@ function desktopLayout(home, pid) {
   return true;
 }
 
-for (const manager of ["claude", "codex"]) {
-  test(manager + " invites, assigns, reviews and answers in a verified room", { timeout: 45000 }, async (t) => {
+for (const [manager, codeMode] of [["claude", false], ["codex", false], ["codex", true]]) {
+  test(manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room", { timeout: 45000 }, async (t) => {
     // Short path stays within macOS's Unix socket limit.
     const home = realpathSync(mkdtempSync("/tmp/acm-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -80,8 +80,14 @@ for (const manager of ["claude", "codex"]) {
           }
           let state;
           if (step > 1) {
-            const result = provider === "claude" ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content :
+            let result = provider === "claude" ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content :
               body.input.findLast(c => c.type === "function_call_output")?.output;
+            if (codeMode && provider === "codex") {
+              const output = body.input.findLast(c => c.type === "custom_tool_call_output")?.output;
+              const nested = output?.find(c => c.text?.startsWith("["))?.text;
+              assert.ok(nested, JSON.stringify(output)?.slice(0, 260));
+              result = JSON.parse(nested);
+            }
             const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
             assert.ok(text, provider + " step " + step + " " + JSON.stringify(result)?.slice(0, 260));
             assert.ok(text.startsWith("{"), provider + " " + step + " " + text.slice(0, 110));
@@ -107,7 +113,7 @@ for (const manager of ["claude", "codex"]) {
             }
             if (step === 3) {
               assert.equal(state.recent[0].kind, "joined");
-              return { action: "assign", text: "Test expired codes" };
+              return { action: "ask", text: "Test expired codes?" };
             }
             if (step === 4) {
               assert.equal(state.yourRole, "manager");
@@ -116,10 +122,10 @@ for (const manager of ["claude", "codex"]) {
               return { action: "check" };
             }
             if (step === 5) {
-              assert.equal(state.pending.text, "Unsure about refunds");
-              return { action: "reply", text: "Skip refunds", reply_to: state.waitingForReply };
+              assert.equal(state.recent[0].text, "Unsure about refunds");
+              return { action: "review", text: "Skip refunds?" };
             }
-            assert.equal(state.waitingForReply, null);
+            assert.equal(state.pending.kind, "review");
             reply.resolve();
             await done.promise;
           } else {
@@ -131,25 +137,26 @@ for (const manager of ["claude", "codex"]) {
               return { action: "check" };
             }
             if (step === 3) {
-              assert.equal(state.members[1].task, "Test expired codes");
-              return { action: "review", text: "Unsure about refunds", reply_to: state.waitingForReply };
+              assert.equal(state.pending.text, "Test expired codes?");
+              return { action: "reply", text: "Unsure about refunds", reply_to: state.waitingForReply };
             }
             if (step === 4) {
-              assert.equal(state.pending.kind, "review");
+              assert.equal(state.recent[0].kind, "reply");
               concern.resolve();
               await reply.promise;
               return { action: "check" };
             }
-            assert.equal(state.recent[0].text, "Skip refunds");
+            assert.equal(state.recent[0].text, "Skip refunds?");
             done.resolve(true);
           }
         } catch (error) {
           failure.reject(error);
         }
-      });
+      }, codeMode);
       const executable = execFileSync("/usr/bin/which", [provider], { encoding: "utf8" }).trim();
       const claude = provider === "claude";
-      if (!claude) writeFileSync(join(env.CODEX_HOME, "config.toml"), `model = "gpt-5.4"
+      if (!claude) writeFileSync(join(env.CODEX_HOME, "config.toml"), `model = "${codeMode ? "gpt-6-astra" : "gpt-5.4"}"
+features.code_mode = ${codeMode}
 model_provider = "fixture"
 [model_providers.fixture]
 name = "fixture"

@@ -54,18 +54,27 @@ claude mcp add --scope user agent_crew -- '/Applications/Agent Crew.app/Contents
 codex mcp add agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
 ```
 
-This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required.
+This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. After replacing the app, reload the tools or open new chats so they use the installed version.
 
 1. In either chat, say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” Either chat can manage. The inviter manages by default.
 2. Check the goal and roles. In the exact other chat you want, type **Join Agent Crew** followed by the one-time code within ten minutes. If several sessions are open, only the one you pick gets the code. You can decline with the code instead. Each chat can be in one room.
-3. Ask the manager to assign a task. The worker can flag uncertainty and request review of the assignment. Either can challenge a decision or ask a question. The other chat can reply once to the open request. Ask them to post progress and name their planned file before editing.
-4. Open **Rooms** to follow the conversation or send a message to one or both. If both plan to edit the same file, choose who should edit it. The handoff informs both agents. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the reported plan.
+3. Open **Rooms → Roles and assignments**. You decide what each chat does. Choose the chat, enter its task and select **Assign**. You can switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
+4. Follow the arrows between the two chats and read their messages under **Shared chat**. Either agent can ask a question or request review when unsure. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
+5. Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the plan.
 
-**Delivery.** A join, assignment, question, review, reply or user message sends a fixed notice to the open chat. The agent uses the mission tool to read the content. Progress is available when the agent checks. An inbox or queue receipt confirms submission only. If a notice is delayed or unconfirmed, say “Check Agent Crew for my mission and pending questions.” After eight agent messages that trigger notices, you can allow eight more from the room. The agents can still check manually. Closed chats never resume from a notice. If a chat restarts, disconnect and pair again.
+### Invite a read-only Architect
 
-**Privacy.** The two agents share the goal, roles, assignments, reported progress and planned file names. A message sent to one chat is visible to that agent and the local user. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the room. A room message cannot authorize commands.
+Leave the seat empty until you want a third chat to follow the room. Choose **Architect → Invite a chat → Copy invitation**. Paste it into a separate Claude Code or Codex chat in the same project folder within ten minutes. The Architect can check recent shared messages, assignments, progress and plans. It cannot post, assign, edit plans or read messages you send privately to one agent. This restriction applies to the mission tool only. The chat keeps its usual tools outside Agent Crew. Use **Revoke code** before it joins or **Remove** afterward.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. **Disconnect** or ask either chat to leave to end the room. Agent Crew keeps up to 80 recent entries per room in memory. Quitting clears the rooms. Provider histories remain with the provider. To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
+### How sharing works
+
+Changing the goal or manager before the second chat joins replaces the invitation and invalidates the old code. Repeating the same invitation keeps the original expiry.
+
+**Delivery.** A join, assignment, question, review, reply, new overlap or user message sends a fixed notice to the open chat. The agent uses the mission tool to read the content. Progress is available when the agent checks. An inbox or queue receipt confirms submission only. If a notice is delayed or unconfirmed, say “Check Agent Crew for my mission and pending questions.” After eight agent messages that trigger notices, you can allow eight more from the room. The agents can still check manually. Closed chats never resume from a notice. If a chat restarts, disconnect and pair again.
+
+**Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the room. A room message cannot authorize commands.
+
+**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask the manager or worker to leave to end the room. The Architect can leave without ending the room. Agent Crew keeps up to 80 recent entries per room in memory. Quitting clears the rooms. Provider histories remain with the provider. To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
 
 ## Optional approvals on macOS
 

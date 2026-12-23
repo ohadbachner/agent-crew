@@ -1,5 +1,6 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod codex_call;
 mod mcp;
 mod state;
 #[cfg(test)]
@@ -64,7 +65,13 @@ fn running(chat: &Chat) -> bool {
             })
 }
 
-fn identify(provider: &str, pid: i32, id: &str) -> Result<Chat, &'static str> {
+fn identify(
+    provider: &str,
+    pid: i32,
+    helper: i32,
+    id: &str,
+    request: Option<&mcp::Request>,
+) -> Result<Chat, &'static str> {
     let home = dirs::home_dir().ok_or(UNVERIFIED)?;
     let mut hits = vec![];
     crate::session_files::visit(&home, provider, |p, found| {
@@ -86,9 +93,16 @@ fn identify(provider: &str, pid: i32, id: &str) -> Result<Chat, &'static str> {
         })
         .ok_or(UNVERIFIED)?
         .session;
-    let chat = Chat { session, pid };
+    let chat = Chat {
+        session,
+        pid,
+        helper,
+    };
     if !running(&chat) {
         return Err(UNVERIFIED);
+    }
+    if provider == "codex" && request.is_some_and(|req| !codex_call::verified(path, req)) {
+        return Err("No matching active mission call in this Codex thread. Retry with the mission tool directly.");
     }
     Ok(chat)
 }
@@ -102,10 +116,20 @@ impl Hub {
                 .map_err(|_| OFFLINE)?
                 .0
                 .iter()
+                // Only a chat-issued invitation requires a live inviter. The
+                // user can invite an Architect to read an existing room.
                 .find(|r| r.members.len() == 1 && r.matches(&request.action.code))
                 .map(|r| r.members[0].chat.clone());
             if origin.is_some_and(|origin| {
-                identify(origin.name(), origin.pid, &origin.session.id).as_ref() != Ok(&origin)
+                identify(
+                    origin.name(),
+                    origin.pid,
+                    origin.helper,
+                    &origin.session.id,
+                    None,
+                )
+                .as_ref()
+                    != Ok(&origin)
             }) {
                 return Err(
                     "The inviting chat closed or changed project. Create a new invitation.",
@@ -157,7 +181,7 @@ impl Hub {
 
 fn serve(hub: Hub, listener: UnixListener, _lock: std::fs::File) {
     for mut stream in listener.incoming().flatten() {
-        let Some((provider, pid)) = peer::provider_process(&stream) else {
+        let Some((provider, pid, helper)) = peer::provider_process(&stream) else {
             continue;
         };
         if stream.set_read_timeout(Some(TIMEOUT)).is_err()
@@ -179,7 +203,8 @@ fn serve(hub: Hub, listener: UnixListener, _lock: std::fs::File) {
         let result = if req.provider != provider {
             Err(UNVERIFIED)
         } else {
-            identify(provider, pid, &req.session).and_then(|chat| hub.agent(&chat, req))
+            identify(provider, pid, helper, &req.session, Some(&req))
+                .and_then(|chat| hub.agent(&chat, req))
         };
         let _ = writeln!(
             stream,
@@ -221,7 +246,16 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
     rooms.expire();
     let exe = std::env::current_exe().map_err(|_| OFFLINE)?;
-    Ok(json!({"command":exe,"rooms":rooms.0}))
+    let snapshot = rooms
+        .0
+        .iter()
+        .map(|room| {
+            let mut value = json!(room);
+            value["conflicts"] = json!(room.conflicts());
+            value
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({"command":exe,"rooms":snapshot}))
 }
 
 #[tauri::command]
@@ -246,6 +280,20 @@ pub fn mission_count(hub: State<'_, Hub>) -> usize {
     };
     rooms.expire();
     rooms.0.len()
+}
+
+// A terminal launch with --rooms reports the last row in the viewport.
+// No chat history, text, identifiers or telemetry are logged.
+#[tauri::command]
+pub fn mission_rendered(window: WebviewWindow, entry: u64) {
+    if std::env::args().nth(1).as_deref() == Some("--rooms")
+        && window.label() == "main"
+        && approvals::trusted_window(&window)
+        && window.is_visible().unwrap_or(false)
+        && !window.is_minimized().unwrap_or(true)
+    {
+        eprintln!("Agent Crew displayed room entry #{entry}");
+    }
 }
 
 pub use mcp::stdio;

@@ -56,7 +56,7 @@ function ago(ms: number) {
 const VIEW_KEY = "agentCrew.view";
 
 export default function App() {
-  const [page, setPage] = useState<Page>(null);
+  const [page, setPage] = useState<Page>(() => new URLSearchParams(location.search).has("rooms") ? "rooms" : null);
   const prefs = usePreferences();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [sources, setSources] = useState<Source[]>([]);

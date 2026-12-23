@@ -155,7 +155,7 @@ fn a_matching_filename_cannot_authorize_a_different_process() {
 }
 
 #[cfg(target_os = "macos")]
-pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32)> {
+pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32, i32)> {
     let pid = app_pid(socket)?;
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = size_of_val(&info) as i32;
@@ -189,7 +189,7 @@ pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32)> {
             })
         })
         .or_else(|| signed_provider(parent, &path))
-        .map(|provider| (provider, parent))
+        .map(|provider| (provider, parent, pid))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -197,12 +197,12 @@ pub fn same_app(_: &UnixStream) -> bool {
     false
 }
 #[cfg(not(target_os = "macos"))]
-pub fn provider_process(_: &UnixStream) -> Option<(&'static str, i32)> {
+pub fn provider_process(_: &UnixStream) -> Option<(&'static str, i32, i32)> {
     None
 }
 
 pub fn provider(socket: &UnixStream) -> Option<&'static str> {
-    provider_process(socket).map(|(name, _)| name)
+    provider_process(socket).map(|(name, _, _)| name)
 }
 
 pub(crate) fn claude_inbox(socket: &UnixStream, pid: u32) -> bool {

@@ -35,7 +35,7 @@ pub fn scan(
             agent.title = read_custom_title(&session_dir)
                 .or_else(|| st.first_prompt.clone())
                 .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
-                .unwrap_or_else(|| crate::privacy::redact(&id).chars().take(8).collect());
+                .unwrap_or_else(|| crate::privacy::redact(id).chars().take(8).collect());
         }
         st.activity.report(&mut agent, now, mtime, false);
         attach_children(&mut agent, children, mtime < since_ms);
