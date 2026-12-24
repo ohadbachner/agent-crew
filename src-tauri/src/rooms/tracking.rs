@@ -137,7 +137,13 @@ fn summary(room: &Room, pipeline: &Value, current: bool) -> String {
     }
     if current {
         for link in room.links.iter().filter(|l| l.valid()) {
-            if let Some(task) = &link.seat.task {
+            if let Some((task, status)) = link.current_work() {
+                rows.push(format!(
+                    "{} ({status}) · {}",
+                    link.seat.app.name(),
+                    title(task)
+                ));
+            } else if let Some(task) = &link.seat.task {
                 let state = if link.active() {
                     "reported"
                 } else {

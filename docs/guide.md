@@ -57,7 +57,7 @@ If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` 
 
 ## Mission crews
 
-Open **Crews** from the dashboard or side panel. Choose any combination of supported agents. A chat-only crew can share messages, report progress and plan responsibilities in subcrews. For example, set up Devin and Antigravity in **Settings → Linked apps**, then deselect both default chats in **New crew** and select those two apps.
+Open **Crews** from the dashboard or side panel. Choose any combination of supported agents. You can lead a crew of linked apps yourself, send tasks, follow progress and plan responsibilities in subcrews. For example, set up Devin and Antigravity in **Settings → Linked apps**, then deselect both default chats in **New crew** and select those two apps.
 
 For the work pipeline and merge approvals, pair Codex and Claude Code on the same Mac. To register those tools for the first time, run the two commands once in Terminal. For the standard install they are
 
@@ -105,13 +105,23 @@ A subcrew shares its parent’s chats, permissions and pipeline. Everyone with a
 
 ### Invite a linked contributor
 
-Go to **Settings → Linked apps**. Choose **Add** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Send instructions in that app and ask it to check the document and report progress. Linked apps cannot start work or approve changes.
+Go to **Settings → Linked apps**. Choose **Add** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Choose **New task** on its card to give it work. The app checks for tasks separately from chat and cannot approve changes.
 
-Chat is off for a linked app until you choose **Turn on chat** on its card, or **Let Devin read and answer this chat** below the message box. It can see recent replies to new text messages sent to **Everyone** after you enabled chat. Replies to posts with screenshots stay hidden. It can also read and answer the new messages you send to **Everyone**. It never receives earlier messages, private messages or screenshots. To ask one app, pick it next to the message box. The rest of the crew still sees that message, but paired chats aren’t asked to answer it. Agent Crew can’t wake a linked app, so **Waiting for Devin to check in** stays until you ask it to check the crew. Choose **Copy for Devin** on the card and paste the text in that app. **Turn off chat**, **Pause** and **Remove** stop access. When an app reconnects, chat is off until you turn it on again. They can’t recall messages the app already read.
+Chat is off for a linked app until you choose **Turn on chat** on its card, or **Let Devin read and answer this chat** below the message box. It can see recent replies to new text messages sent to **Everyone** after you enabled chat. Replies to posts with screenshots stay hidden. It can also read and answer the new messages you send to **Everyone**. It never receives earlier messages, private messages or screenshots. To ask one app, pick it next to the message box. The rest of the crew still sees that message, but paired chats aren’t asked to answer it. An idle linked app needs a check-in or an active wait to receive a message. Choose **Copy for Devin** on the card and paste the text in that app. **Turn off chat**, **Pause** and **Remove** stop access. When an app reconnects, chat is off until you turn it on again. They can’t recall messages the app already read.
 
 [Grok Build](https://docs.grok.com/build/features/mcp-servers) uses a local TOML file. If it already contains settings, copy the proposed section once and choose **Check again**. [Grok Bot](https://docs.grok.com/grok-bot/mcp) runs commands in the cloud and cannot reach this local helper.
 
 ### Start work from the crew
+
+**With linked apps** choose **New task** at the top of the crew or on an app’s card. Select Devin, Antigravity or both. You can leave Codex and Claude Code out of the crew entirely. Check the highlighted recipients before sending. You can also type `/work @devin Check totals` or `Start work with Devin and Antigravity on checking totals` in the shared composer. **Start with** next to a saved subcrew responsibility opens a draft for that agent.
+
+Each app receives a separate request. The task and progress are shared with the crew and summarized in `MISSION.md`. The request goes to the selected app connection, which several chats may share. Confirm the intended project in that app. If there is no **New task** option after upgrading, reload its Agent Crew connector and reconnect with a fresh invitation.
+
+- **Awaiting pickup** means the app has not collected the request. Choose **Copy pickup** and paste into the intended chat if it’s idle. You can also use **Listen for the next task or message** before sending. The `wait` call listens for up to 40 seconds. It ends on a message, task or timeout. The connection’s heartbeat checks availability only.
+- The linked tool returns `pendingWork` on `check` or `wait`. Use `pickup` with that ID in `reply_to` to collect the one-time `userTask`. Only the owner can issue a request. A message, plan or app report never starts work.
+- **Picked up** means that connection collected the task. It can post progress with `update` and the result with `finish`. Both take the task ID in `reply_to` and a summary in `text`. **Close task** ends tracking. Stop any running commands in the original app. Pausing or restarting interrupts tracking and prevents old requests from being collected. The paired approval pipeline remains separate.
+
+**With paired chats**
 
 In **Crew chat**, choose **Both** or **Everyone**. Type **Start work on the dashboard** and press Return. With two chats you can also type **Start work with Claude on the dashboard**. The send arrow changes to **Start** and the composer shows who will work. Return sends one task directly, without opening a dialog.
 
@@ -240,7 +250,7 @@ For a chat-created crew, changing the goal or manager before the second chat joi
 
 **Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the crew. A crew message cannot authorize commands.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. In a chat-only crew, an agent leaving keeps your shared history and the other connections. Choose **Disconnect** to end the crew. The Architect and any extra Claude Code chats can leave without ending it. Agent Crew keeps up to 80 entries per crew, including the current team task and open requests. Provider histories remain with the provider.
+**Pause** stops new sharing. Notices already submitted may still arrive. In a crew without a primary pair, an agent leaving keeps your shared history and the other connections. Choose **Disconnect** to end the crew. The Architect and any extra Claude Code chats can leave without ending it. Agent Crew keeps up to 80 entries per crew, including the current team task and open requests. Provider histories remain with the provider.
 
 ### Reopen a saved crew
 

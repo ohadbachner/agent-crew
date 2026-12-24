@@ -4,7 +4,7 @@ import { apps, appIds, type App } from "./appNames";
 export type Provider = "claude" | "codex";
 export type Seat = Provider | "claude-2" | "claude-3" | "claude-4";
 export type Target = Seat | "both";
-// Linked apps can receive a shared message, never a start or a private one.
+// Linked apps share public chat. Work requests use a separate connection revision.
 export type Recipient = Target | App;
 export const isApp = (target: Recipient): target is App => appIds.includes(target as App);
 export const recipientName = (target: Recipient) => isApp(target) ? apps[target] : names[target];

@@ -131,7 +131,14 @@ impl Room {
         let mut intro = Section::new("");
         intro.add("Goal", &self.goal);
         if self.chat_only {
-            intro.add("Mode", "Chat only");
+            intro.add(
+                "Mode",
+                if self.links.iter().any(|l| l.joined()) {
+                    "Owner-led crew"
+                } else {
+                    "Chat only"
+                },
+            );
         } else {
             intro.add("Manager", &label(&self.manager));
         }
@@ -217,15 +224,13 @@ impl Room {
         for app in super::links::App::ALL {
             let name = app.name();
             let prefix = format!("{name} · ");
-            let Some(seat) = self
-                .links
-                .iter()
-                .find(|l| l.seat.app == app)
-                .map(|l| &l.seat)
-            else {
+            let Some(link) = self.links.iter().find(|l| l.seat.app == app) else {
                 continue;
             };
-            if let Some(task) = seat.task.as_deref() {
+            let seat = &link.seat;
+            if let Some((task, status)) = link.current_work() {
+                linked.add(&format!("{name} · {status}"), task);
+            } else if let Some(task) = seat.task.as_deref() {
                 linked.add(&format!("{name} task"), task);
             }
             let since = seat.since_entry;
@@ -234,7 +239,11 @@ impl Room {
                 .iter()
                 .rev()
                 .filter(|e| {
-                    e.id >= since && e.kind == "linked_update" && e.from == "crew" && e.to == "both"
+                    e.id >= since
+                        && link.work.entry().is_none_or(|id| e.reply_to == Some(id))
+                        && e.kind == "linked_update"
+                        && e.from == "crew"
+                        && e.to == "both"
                 })
                 .find_map(|e| e.text.strip_prefix(&prefix))
             {

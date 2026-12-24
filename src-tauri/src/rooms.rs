@@ -4,6 +4,7 @@ mod brief;
 mod codex_call;
 mod images;
 pub mod link_setup;
+mod linked_work;
 mod links;
 mod mcp;
 pub mod tracking;
@@ -471,17 +472,36 @@ pub fn fixture_host() -> io::Result<()> {
                     "grok" => ("link_app", "grok", ""),
                     "devin" => ("link_app", "devin", ""),
                     "antigravity" => ("link_app", "antigravity", ""),
+                    "linked-start" => ("start_link_work", "", "Check the receipt totals"),
                     "devin-chat" => ("link_chat", "devin", ""),
                     "devin-message" => ("message", "devin", "Did checkout pass?"),
                     "pause-fixture" => ("pause", "", ""),
                     _ => return,
                 };
                 let mut rooms = host.0.lock().unwrap();
+                let linked_targets = if action == "start_link_work" {
+                    rooms.0[0]
+                        .link_view()
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|l| l["app"] == "devin" || l["app"] == "antigravity")
+                        .map(|l| {
+                            (
+                                l["app"].as_str().unwrap().to_owned(),
+                                l["work"]["revision"].as_str().unwrap().to_owned(),
+                            )
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                };
                 let (_, notices) = rooms
                     .human(
                         &id,
                         Action {
                             action: action.into(),
+                            linked_targets,
                             target: target.into(),
                             text: text.into(),
                             ..Default::default()

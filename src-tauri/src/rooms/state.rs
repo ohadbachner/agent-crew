@@ -52,6 +52,8 @@ pub struct Action {
     pub file: Option<String>,
     pub files: Option<Vec<String>>,
     pub reply_to: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub linked_targets: Vec<(String, String)>,
     pub target: String,
     pub next: Option<String>,
     pub tests: Option<String>,
@@ -386,7 +388,11 @@ impl Rooms {
         {
             return Some("Finish pairing or cancel open invitations in Crews before restarting.");
         }
-        if self.0.iter().any(|r| !r.starts.is_empty()) {
+        if self
+            .0
+            .iter()
+            .any(|r| !r.starts.is_empty() || r.links.iter().any(|l| l.work.pending()))
+        {
             return Some(
                 "Wait for the chats to pick up work or cancel pending starts before restarting.",
             );
@@ -511,6 +517,7 @@ impl Rooms {
         for room in &mut self.0 {
             room.links.retain(super::links::Link::valid);
             room.expire_starts();
+            room.expire_link_work();
             room.expire_merges();
             if room
                 .architect_invited
@@ -803,6 +810,8 @@ impl Rooms {
                 "pause"
                     | "resume"
                     | "message"
+                    | "start_link_work"
+                    | "close_link_work"
                     | "link_app"
                     | "unlink_app"
                     | "link_chat"
@@ -907,6 +916,8 @@ impl Rooms {
             "save_subcrew" | "remove_subcrew" => room.edit_group(a)?,
             "set_plan" => room.change_plan(a)?,
             "close_work" => room.close_work(a.reply_to)?,
+            "start_link_work" => return room.start_link_work(&a),
+            "close_link_work" => room.close_link_work(&a)?,
             "start_work" => return room.start_work(&a),
             "cancel_start" => return room.cancel_start(&a),
             "message" | "handoff" | "cancel" => return room.act("you", &a, None),
@@ -1103,6 +1114,9 @@ impl Room {
                 return false;
             }
             last = e.id;
+            if e.kind == "linked_work" && matches!(e.delivery.as_str(), "pending" | "picked") {
+                e.delivery = "interrupted".into();
+            }
             if e.delivery == "sending" {
                 e.delivery = "unconfirmed".into();
             }
@@ -1549,6 +1563,7 @@ impl Room {
                     !self.requests.contains(&e.id)
                         && plan != Some(e.id)
                         && !self.starts.iter().any(|s| s.entry == e.id)
+                        && !self.links.iter().any(|l| l.work.entry() == Some(e.id))
                         && !self
                             .team
                             .as_ref()

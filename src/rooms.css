@@ -338,3 +338,7 @@
 .rm .rm-roster small + input { display:none; }
 .rm-mode { font-size: 13px; border-left: 3px solid var(--ok); padding-left: 12px; }
 .rm-mode p { margin-top: 2px; }
+
+.rm-linked .rm-work-body > button { justify-self: start; }
+.rm-linked details[open] > small { display:block; margin:6px 0; }
+.sc dd .personal-link { display:block; margin-top:4px; }
