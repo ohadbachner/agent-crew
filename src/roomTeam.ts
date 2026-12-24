@@ -26,8 +26,23 @@ export function openRequests(room: Room) {
   return room.entries.filter(e => ids.includes(e.id));
 }
 
-// Binding drafts and confirmation dialogs to the actual audience keeps an
-// invitation, removal or replacement from silently redirecting unsent data.
+// Sent only across the local window boundary, never to another chat.
+export function recipientSessions(room: Room) {
+  return room.members.map(m => [seat(m), m.id]);
+}
+
+// Reopen confirmations when the membership changes. Drafts have a separate
+// key per recipient, so an unrelated join does not erase someone else's text.
 export function audience(room: Room) {
-  return [room.id, ...room.members.slice(2).map(m => seat(m) + "=" + encodeURIComponent(m.id)).sort()].join("|");
+  return [room.id, ...room.members.slice(2).map(m => draftKey(room, seat(m))).sort()].join("|");
+}
+
+export function draftKey(room: Room, target: Target) {
+  if (target === "both") return target;
+  const member = room.members.find(m => seat(m) === target);
+  return target + "=" + encodeURIComponent(member?.id ?? "") + "." + (member?.since ?? 0);
+}
+
+export function draftKeys(room: Room) {
+  return new Set(["both", ...room.members.map(m => draftKey(room, seat(m)))]);
 }

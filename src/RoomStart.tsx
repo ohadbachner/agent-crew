@@ -17,7 +17,7 @@ export function Now({room, agents}: {room: Room; agents: Agent[]}) {
       const line = nowLine(room, m, agents);
       return <div key={seat(m)} className="rm-now-line" data-tone={line.tone}>
         {harnessLogo(m.provider,16)}<b>{names[seat(m)]}</b>
-        <span title={line.label.includes(" · ") ? line.label : undefined}>{line.label.split(" · ", 1)[0]}</span>
+        <span title={line.label.length > 24 || line.label.includes(" · ") ? line.label : undefined}>{line.label.split(" · ", 1)[0]}</span>
         {line.time && <small>{line.time}</small>}
       </div>;
     })}

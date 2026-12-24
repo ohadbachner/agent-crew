@@ -167,7 +167,7 @@
   .rm h3 { font-size: 14px; }
   .rm-start,.rm-thread { padding: 11px; gap: 10px; }
   .rm-link svg { padding: 3px; }
-  .rm-entry,.rm-entry[data-pending=true] { gap: 7px; grid-template-columns: 24px 1fr; }
+  .rm-entry,.rm-entry[data-pending=true] { gap: 7px; grid-template-columns: 24px minmax(0,1fr); }
   .rm-avatar { height: 24px; width: 24px; }
   .rm-entry[data-pending=true] { padding: 8px; }
   .rm-compose select { max-width: 93px; }
@@ -187,7 +187,7 @@
   .rm-observer { padding: 10px; }
 }
 
-.rm-log { display: grid; gap: 14px; align-content: start; overflow-y: auto; padding-right: 4px; scroll-padding: 6px; }
+.rm-log { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-content: start; overflow-y: auto; padding-right: 4px; scroll-padding: 6px; }
 .rm-bubble { padding: 2px 3px; border-radius: 0 10px 10px; }
 .rm-bubble[data-mine=true] { padding: 8px 10px; background: color-mix(in srgb, var(--ok) 8%, var(--panel)); }
 .rm-quote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 2px solid var(--muted); padding-left: 8px; color: var(--muted); font-size: 12px; margin: 6px 0; }

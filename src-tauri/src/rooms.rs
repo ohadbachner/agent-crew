@@ -438,12 +438,32 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     Ok(json!({"command":exe,"rooms":snapshot,"storageWarning":rooms.storage_warning()}))
 }
 
+// A helper name can be reused. Compare the window's exact audience under
+// the same lock as the send, including for group tasks and screenshots.
+fn verify_audience(
+    rooms: &Rooms,
+    id: &str,
+    expected: &[(String, String)],
+) -> Result<(), &'static str> {
+    let room = rooms.0.iter().find(|room| room.id == id).ok_or(OFFLINE)?;
+    if room
+        .members
+        .iter()
+        .map(|m| (&m.name, &m.chat.session.id))
+        .eq(expected.iter().map(|(name, session)| (name, session)))
+    {
+        return Ok(());
+    }
+    Err("The team changed. Check the recipients before trying again.")
+}
+
 #[tauri::command]
 pub async fn mission_action(
     window: WebviewWindow,
     hub: State<'_, Hub>,
     id: String,
     action: Action,
+    audience: Vec<(String, String)>,
 ) -> Result<(), &'static str> {
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
@@ -460,6 +480,9 @@ pub async fn mission_action(
     }
     let notices = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+        if !matches!(action.action.as_str(), "pause" | "stop_work") {
+            verify_audience(&rooms, &id, &audience)?;
+        }
         let outcome = rooms.human(&id, action);
         rooms.save();
         outcome?.1
@@ -476,6 +499,7 @@ pub fn mission_share_image(
     target: String,
     text: String,
     image: String,
+    audience: Vec<(String, String)>,
 ) -> Result<(), &'static str> {
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
@@ -483,6 +507,7 @@ pub fn mission_share_image(
     let image = images::Image::decode(&image)?;
     let notices = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+        verify_audience(&rooms, &id, &audience)?;
         let outcome = rooms.share(&id, target, text, image);
         rooms.save();
         outcome?.1

@@ -11,7 +11,7 @@ import type { Agent } from "./types";
 import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
 
-import { audience, names, openRequests, providerOf, requestIds, seat, type Provider, type Seat, type Target } from "./roomTeam";
+import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target } from "./roomTeam";
 type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
 type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: Seat[]; image?: RoomImage };
@@ -161,7 +161,7 @@ function Person({ member: m, agents, room, post, disabled, shared }: WorkProps &
   const name = names[key];
   const request = openRequests(room).find(e => e.to === key);
   const incoming = request && (request.kind === "review" || request.kind === "ask") ? request : null;
-  const draft = tasks.useDraft(audience(room), seat(m), "fixed");
+  const draft = tasks.useDraft(room.id, draftKey(room, key), "fixed");
   const [removing, remove] = useState(false);
   const [editing, edit] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -262,8 +262,8 @@ function Architect({room, post, disabled}: {room: Room; post: Post; disabled: bo
   </section>;
 }
 
-const tasks = createDrafts<Seat>();
-const messages = createDrafts<Target>();
+const tasks = createDrafts<string>();
+const messages = createDrafts<string>();
 
 function SharedTask({entry}: {entry: Entry}) {
   const [expanded, expand] = useState(false);
@@ -342,7 +342,7 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
-      {room.members.map(m => <Person key={seat(m)} member={m} shared={!!shared} agents={agents} room={room} post={post} disabled={disabled}/>)}
+      {room.members.map(m => <Person key={seat(m)} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
     </div>
     <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
@@ -442,13 +442,16 @@ export function visibleEntries(room: Room, history: boolean, query: string) {
 }
 
 export function Mission({ room, agents, send, command }: {room: Room; agents: Agent[]; send: Send; command?: string}) {
-  const draft = messages.useDraft(audience(room), "both");
-  const shot = useAttachment(audience(room), draft.target);
+  const recipients: Target[] = ["both", ...room.members.map(seat)];
+  const draft = messages.useDraft(room.id, "both");
+  const selected = recipients.find(p => draftKey(room, p) === draft.target);
+  const target = selected ?? "both";
+  const shot = useAttachment(room.id, draft.target);
   const [approvals, showApprovals] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [starting, setStarting] = useState<{target:Target; text:string; sent?:()=>void}>();
-  const canUseDraft = draft.target === "both" && draft.text.trim() && !shot.image && !shot.loading;
+  const canUseDraft = selected === "both" && draft.text.trim() && !shot.image && !shot.loading;
   const openStart = (message?:string) => {
     setError("");
     // Private text and unsent attachments must never become a shared task.
@@ -483,7 +486,6 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   const chatOpen = closedAt === undefined;
   const unread = chatOpen ? 0 : newActivity(room, closedAt);
   const group = room.members.length > 2;
-  const recipients: Target[] = ["both", ...room.members.map(seat)];
   const post = async (action: Action) => {
     setError(""); setBusy(true);
     try {
@@ -660,19 +662,19 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           </div>
         </div>)}
         </div>
-        <AttachmentPreview draft={shot} to={names[draft.target]} disabled={busy}/>
-        <form className="rm-compose" data-private={draft.target !== "both"} onSubmit={e=>{e.preventDefault();if (!disabled && !shot.loading && (draft.text.trim() || shot.image)) { closeSearch(); void post({ action:"message", target:draft.target, text:draft.text, image:shot.image?.data }); }}}>
-          <select aria-label="Recipient" disabled={disabled} value={draft.target} onChange={e=>draft.choose(e.target.value as typeof draft.target)}>
-            {recipients.map(p => <option key={p} value={p}>{p === "both" && !group ? "Both" : names[p]}{draft.target !== p && (draft.hasText(p) || shot.has(p)) && " · Draft"}</option>)}
+        <AttachmentPreview draft={shot} to={names[target]} disabled={busy}/>
+        <form className="rm-compose" data-private={target !== "both"} onSubmit={e=>{e.preventDefault();if (selected && !disabled && !shot.loading && (draft.text.trim() || shot.image)) { closeSearch(); void post({ action:"message", target, text:draft.text, image:shot.image?.data }); }}}>
+          <select aria-label="Recipient" disabled={disabled} value={target} onChange={e=>draft.choose(draftKey(room, e.target.value as Target))}>
+            {recipients.map(p => <option key={p} value={p}>{p === "both" && !group ? "Both" : names[p]}{target !== p && (draft.hasText(draftKey(room,p)) || shot.has(draftKey(room,p))) && " · Draft"}</option>)}
           </select>
           <AttachButton draft={shot} disabled={disabled}/>
-          <input aria-label="Mission message" onPaste={shot.paste} disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? group ? "Message everyone…" : "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
-          <button type="submit" disabled={disabled || shot.loading || (!draft.text.trim() && !shot.image)} aria-label="Send message">↑</button>
+          <input aria-label="Mission message" onPaste={shot.paste} disabled={disabled} placeholder={room.paused ? "Paused" : target === "both" ? group ? "Message everyone…" : "Ask both agents…" : "Private message to " + names[target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
+          <button type="submit" disabled={!selected || disabled || shot.loading || (!draft.text.trim() && !shot.image)} aria-label="Send message">↑</button>
         </form>
         {canUseDraft && <button type="button" className="personal-link" disabled={disabled}
           onClick={()=>openStart()}>Use this draft to start work…</button>}
-        <small className="rm-audience" aria-live="polite">{draft.target === "both"
-          ? "Shared with the team and Architect" : "Private to " + names[draft.target]}</small>
+        <small className="rm-audience" aria-live="polite">{target === "both"
+          ? "Shared with the team and Architect" : "Private to " + names[target]}</small>
       </aside>
       </div>
     </>}
@@ -794,11 +796,12 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
       const snapshot = await call<Snapshot>("mission_rooms");
       if (!current() || now !== version.current) return;
       if (!snapshot) throw Error();
-      const active = new Set(snapshot.rooms.map(audience));
-      messages.retain(active);
-      tasks.retain(active);
-      attachments.retain(active);
-      for (const key of seenThrough.keys()) if (!snapshot.rooms.some(r => r.id === key)) seenThrough.delete(key);
+      const active = new Set(snapshot.rooms.map(r => r.id));
+      const recipients = new Map(snapshot.rooms.map(r => [r.id, draftKeys(r)]));
+      messages.retain(active, recipients, "both");
+      tasks.retain(active, recipients, "both");
+      attachments.retain(active, recipients);
+      for (const key of seenThrough.keys()) if (!active.has(key)) seenThrough.delete(key);
       for (const r of snapshot.rooms) {
         if (!seenThrough.has(r.id)) seenThrough.set(r.id, r.entries.at(-1)?.id ?? 0);
       }
@@ -858,9 +861,10 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
         {selected ? <Mission key={audience(selected)} room={selected} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
+          const current = {id: selected.id, audience: recipientSessions(selected)};
           if (action.action === "message" && action.image) {
-            await call("mission_share_image", { id:selected.id, target:action.target, text:action.text, image:action.image });
-          } else await call("mission_action", { id:selected.id, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
+            await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
+          } else await call("mission_action", { ...current, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
           await refresh(()=>true);
           if (action.action === "disconnect") {
             if (lastRoom === selected.id) lastRoom = "";

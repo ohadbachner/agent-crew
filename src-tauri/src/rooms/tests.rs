@@ -2388,3 +2388,23 @@ fn a_larger_team_survives_a_restart_paused_and_older_files_still_open() {
         );
     }
 }
+
+#[test]
+fn window_actions_require_the_sessions_shown_at_send_time() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let mut shown = vec![
+        ("codex".to_string(), codex.session.id),
+        ("claude".to_string(), claude.session.id),
+    ];
+    assert!(verify_audience(&rooms, &id, &shown).is_ok());
+    let (third, name) = helper(&mut rooms, "third");
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    shown.push((name.clone(), third.session.id));
+    assert!(verify_audience(&rooms, &id, &shown).is_ok());
+    rooms.human(&id, text("remove_helper", &name, "")).unwrap();
+    let (_, reassigned) = helper(&mut rooms, "replacement");
+    assert_eq!(name, reassigned);
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    assert!(verify_audience(&rooms, "another", &shown).is_err());
+}

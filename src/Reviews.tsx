@@ -87,6 +87,7 @@ export function Reviews({ agents = [], only, room = false, roomName }: {
   const all = useLive("pending_approvals", EMPTY);
   const pending = only ? all.filter(only) : all;
   const [notice, setNotice] = useState("");
+  const [automatic, setAutomatic] = useState("");
   const [sent, setSent] = useState("");
   const [selected, setSelected] = useState("");
   const active = pending.find((p) => p.id === selected);
@@ -99,6 +100,7 @@ export function Reviews({ agents = [], only, room = false, roomName }: {
     previous.current = pending.length > 0;
     if (open) {
       setNotice("");
+      setAutomatic(open);
       setSelected(open);
     }
   }, [pending, selected, sent, room]);
@@ -118,7 +120,7 @@ export function Reviews({ agents = [], only, room = false, roomName }: {
     <section ref={panel} className="reviews" data-room={room} aria-label={room ? "Approvals in this room" : "Live requests"}>
       {pace}
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
-      {active ? <Review key={active.id} request={active} title={title(active)} name={roomName?.(active)} queueSize={room ? pending.length : undefined} onBack={() => setSelected("")}
+      {active ? <Review key={active.id} request={active} automatic={automatic === active.id} title={title(active)} name={roomName?.(active)} queueSize={room ? pending.length : undefined} onBack={() => setSelected("")}
         onSend={async (decision, message, elapsed) => {
           if (posting.current) return;
           posting.current = true;
@@ -137,7 +139,7 @@ export function Reviews({ agents = [], only, room = false, roomName }: {
           }
         }} /> :
         pending.filter(p => p.id !== sent).map(p => <ReviewLine key={p.id} request={p} title={title(p)} name={roomName?.(p)} room={room}
-          onOpen={() => { setNotice(""); setSelected(p.id); }} />)}
+          onOpen={() => { setNotice(""); setAutomatic(""); setSelected(p.id); }} />)}
     </section>
   );
 }
@@ -176,24 +178,33 @@ function ExactText({ value }: { value: string }) {
   return value.length ? <pre dir="ltr">{literal(value)}</pre> : <em>Empty text</em>;
 }
 
-export function Review({ request: r, title, name, queueSize, onSend, onBack }: {
+export function Review({ request: r, title, name, automatic, queueSize, onSend, onBack }: {
   request: Request;
   title?: string;
   name?: string;
   queueSize?: number;
+  automatic?: boolean;
   onSend: (decision: Choice, message: string, elapsed: number) => Promise<void>;
   onBack: () => void;
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  // Live requests appear without stealing focus. Ignore a click that was
+  // already headed for the work underneath when the approval appeared.
+  const [guarded, guard] = useState(!!automatic);
+  useEffect(() => {
+    if (!automatic) return;
+    const timer = window.setTimeout(() => guard(false), 1000);
+    return () => window.clearTimeout(timer);
+  }, [automatic]);
   const opened = useRef(performance.now());
   const expires = useRef(Date.now() + r.remainingMs);
   const send = async (decision: Choice) => {
-    if (sending || Date.now() >= expires.current) return;
+    if (guarded || sending || Date.now() >= expires.current) return;
     setSending(true);
     try { await onSend(decision, text.trim(), performance.now() - opened.current); } finally { setSending(false); }
   };
-  const busy = sending || r.remainingMs < 500;
+  const busy = guarded || sending || r.remainingMs < 500;
   const feedback = <textarea aria-label="Feedback on rejection"
     placeholder="Optional feedback if you reject"
     value={text} disabled={busy} onChange={e => setText(e.target.value)} rows={2} />;

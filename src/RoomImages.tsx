@@ -66,8 +66,11 @@ export function createAttachments() {
     sent(room: string, target: string, value: Attachment) {
       if (items.get(key(room, target)) === value) set(key(room, target));
     },
-    retain(active: Set<string>) {
-      for (const id of items.keys()) if (!active.has(id.split(":")[0])) set(id);
+    retain(active: Set<string>, recipients?: Map<string, Set<string>>) {
+      for (const id of items.keys()) {
+        const [room, target] = id.split(":");
+        if (!active.has(room) || (recipients && !recipients.get(room)?.has(target))) set(id);
+      }
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

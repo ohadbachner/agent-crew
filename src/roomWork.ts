@@ -55,13 +55,18 @@ function assignment(room: Room, member: Member) {
   }
 }
 
-// Only fold the task when everyone actually collected the same start request.
-// Identical wording is not enough, and an expired start is not an assignment.
+// A shared start is still the team's goal after a helper joins or the
+// manager splits the work. Only count actual pickups by current sessions.
 export function sharedAssignment(room: Room) {
-  if (room.members.length < 2) return;
-  const task = assignment(room, room.members[0]);
-  if (task?.kind === "work" && task.from === "you" && task.to === "both" &&
-    room.members.every(m => m.task === task.text && assignment(room, m) === task)) return task;
+  for (let i = room.entries.length - 1; i >= 0; i--) {
+    const task = room.entries[i];
+    if (task.kind !== "work" || task.from !== "you" || task.to !== "both") continue;
+    const participants = room.members.filter(m => (m.since ?? 0) <= task.id &&
+      task.fetched_by?.includes(seat(m)) && (room.team
+        ? room.team.parts.some(p => p.name === seat(m) && p.entry === task.id)
+        : assignment(room, m) === task && m.task === task.text));
+    if (participants.length >= 2) return task;
+  }
 }
 
 // The local timeline is deliberately a small vocabulary of observations.
