@@ -3,13 +3,8 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "./affect/button";
 import { AppIcon, Tile } from "./logos";
 import { call } from "./api";
-
-export const apps = {
-  antigravity:"Antigravity", devin:"Devin", copilot:"GitHub Copilot",
-  desktop:"Claude Desktop", cursor:"Cursor", gemini:"Gemini CLI", grok:"Grok Build",
-};
-export type App = keyof typeof apps;
-export const appIds = Object.keys(apps) as App[];
+import { apps, appIds, type App } from "./appNames";
+export { apps, appIds, type App };
 const installedNames = {
   antigravity:"Antigravity", devin:"Devin", copilot:"Visual Studio Code",
   desktop:"Claude", cursor:"Cursor", gemini:null, grok:null,
@@ -20,12 +15,12 @@ const hints = {
   cursor:"Cursor editor", gemini:"Gemini in the terminal", grok:"Grok Build on this Mac · Grok Bot runs in the cloud",
 };
 const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce",grok:"#252733"};
-export function AppName({target,size=24}:{target:App;size?:number}) {
+export function AppName({target,size=24,iconOnly=false}:{target:App;size?:number;iconOnly?:boolean}) {
   const name=apps[target], icon=installedNames[target];
   const fallback=<Tile letter={name[0]} bg={colors[target]} size={Math.min(size,22)}/>;
   return <span className="linked-name">
     {icon ? <AppIcon app={icon} alt="" size={size} fallback={fallback}/> : fallback}
-    {name}
+    {iconOnly ? null : name}
   </span>;
 }
 type Setup = { state:"ready" | "empty" | "manual"; path:string; snippet?:string|null; sample:{mcpServers:object} };

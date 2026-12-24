@@ -471,6 +471,8 @@ pub fn fixture_host() -> io::Result<()> {
                     "grok" => ("link_app", "grok", ""),
                     "devin" => ("link_app", "devin", ""),
                     "antigravity" => ("link_app", "antigravity", ""),
+                    "devin-chat" => ("link_chat", "devin", ""),
+                    "devin-message" => ("message", "devin", "Did checkout pass?"),
                     "pause-fixture" => ("pause", "", ""),
                     _ => return,
                 };

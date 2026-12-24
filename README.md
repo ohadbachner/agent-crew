@@ -98,7 +98,7 @@ The [crew guide](docs/guide.md#mission-crews) covers connecting the tools, addin
 
 In **Crews**, open the team and select **+ New subcrew**. Give it a name and a goal. Select the people responsible and write a task for each. For example, Codex can check sign-in while Claude Code reviews the errors and Devin checks the handoff.
 
-The whole crew sees the plan in `MISSION.md`. Saving it leaves work, approvals and the main pipeline unchanged. Use **Start work** for paired chats. Give a linked agent instructions in its own app. Mark the plan complete when you’ve checked the result.
+The whole crew sees the plan in `MISSION.md`. Saving it leaves work, approvals and the main pipeline unchanged. Use **Start work** for paired chats. Give a linked agent instructions in its own app, or turn on chat on its card so it can read and answer your messages to everyone. Mark the plan complete when you’ve checked the result.
 
 ### Set up optional apps and invite them to a crew
 

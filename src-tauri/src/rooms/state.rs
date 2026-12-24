@@ -176,11 +176,17 @@ pub struct Entry {
     pub fetched_by: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<Image>,
+    /// The linked app a shared message is for, or the one that answered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) app: Option<super::links::App>,
 }
 
 impl Entry {
     pub(super) fn is_chat_for(&self, who: &str) -> bool {
-        self.from == "you" && self.kind == "message" && (self.to == "both" || self.to == who)
+        self.from == "you"
+            && self.kind == "message"
+            && self.app.is_none()
+            && (self.to == "both" || self.to == who)
     }
 
     // Direct messages from the user, and the answers to them. Assignments to
@@ -723,6 +729,10 @@ impl Rooms {
             }
             "link_app" => room.edit_link(&a.target, true)?,
             "unlink_app" => room.edit_link(&a.target, false)?,
+            "link_chat" | "unlink_chat" => room.set_link_chat(&a.target, a.action == "link_chat")?,
+            "message" if room.links.iter().any(|l| l.is(&a.target)) => {
+                room.message_link(&a.target, a.text.trim())?
+            }
             "invite_helper" if !room.paused => {
                 if room.members.len() >= 2 + HELPERS.len() {
                     return Err("A crew holds up to three more Claude Code chats.");
@@ -813,6 +823,9 @@ impl Rooms {
         let room = self.0.iter().find(|r| r.id == id).ok_or(NO_ROOM)?;
         if room.image_count() >= MAX_IMAGES {
             return Err("A crew holds up to 8 images. Remove one to share another.");
+        }
+        if room.links.iter().any(|l| l.is(&target)) {
+            return Err("Linked apps can’t open screenshots. Send text instead.");
         }
         let text = if text.trim().is_empty() {
             "Shared a screenshot.".into()
@@ -1371,6 +1384,7 @@ impl Room {
             reply_to: None,
             fetched_by: Vec::new(),
             image: None,
+            app: None,
             at: chrono::Utc::now().timestamp_millis(),
             kind: kind.into(),
             text: text.into(),

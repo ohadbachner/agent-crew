@@ -465,3 +465,44 @@ test("subcrew plans show goals and responsibilities while protecting membership 
   for(const text of ["Subcrews","Launch","Verify checkout","Planned","Grok Build","Check receipts","Mark complete"])assert.ok(html.includes(text),text);
   assert.match(show({...room,subcrews:[{...plan,done:true}]}),/Reopen/);
 });
+
+test("linked apps join the chat only after the user turns it on", async () => {
+  const {linkedReceipts,waitingFor}=await server.ssrLoadModule("/src/RoomLinks.tsx");
+  const {chatIntent}=await server.ssrLoadModule("/src/roomChatWork.ts");
+  const {draftKey,draftKeys}=await server.ssrLoadModule("/src/roomTeam.ts");
+  const base={at:Date.now(),delivery:"room",kind:"message",from:"you",to:"both"};
+  const room={...fixture(),links:[{app:"devin",code:null,status:"linked",lastSeen:9,sinceEntry:1}],entries:[
+    {...base,id:1,text:"Earlier"},
+    {...base,id:2,text:"How are you?",fetched_by:["devin"]},
+    {...base,id:3,text:"Which test failed?",app:"devin"},
+    {...base,id:4,text:"PRIVATE",to:"codex"},
+  ]};
+  const off=show(room);
+  assert.match(off,/Turn on chat for Devin/);
+  assert.match(off,/Let Devin read and answer this chat/);
+  assert.match(off,/Linked apps see MISSION.md only/);
+  assert.doesNotMatch(off,/<option value="devin"|Waiting for Devin/);
+  const on={...room,links:[{...room.links[0],chatSince:2}]};
+  const labels=id=>linkedReceipts(on,on.entries.find(e=>e.id===id)).map(r=>r.label);
+  assert.deepEqual([1,2,3,4].map(labels),[[],["Checked"],["Waiting for Devin to check in"],[]]);
+  assert.equal(waitingFor(on,"devin"),2);
+  const html=show(on);
+  assert.match(html,/<option value="devin"/);
+  assert.match(html,/Turn off chat for Devin/);
+  assert.doesNotMatch(html,/Let Devin read|>Both</);
+  assert.match(html,/2 messages are waiting for Devin/);
+  assert.match(html,/Visible to paired chats and Devin/);
+  const row=html.match(/data-entry="3".+?data-entry="4"/s)[0];
+  assert.match(row,/→ Devin/);
+  assert.doesNotMatch(row,/Private|Start work from this message|Codex ·/);
+  const answered={...on,entries:[...on.entries,{...base,id:5,from:"crew",kind:"linked_reply",app:"devin",reply_to:3,text:"The login test"}]};
+  assert.equal(waitingFor(answered,"devin"),1);
+  assert.match(show(answered),/<strong>Devin<\/strong>.+The login test/s);
+  assert.equal(ui.newActivity(answered,4),1);
+  // A linked app is never a work target, and its messages never become tasks.
+  assert.equal(chatIntent(on,"devin","start work on totals"),undefined);
+  assert.match(chatIntent(on,"both","/work @devin test").problem,/isn’t in this crew/);
+  assert.notEqual(chatIntent({...on,entries:on.entries.slice(0,3)},"both","start work").source?.id,3);
+  assert.ok(draftKeys(on).has(draftKey(on,"devin")));
+  assert.ok(!draftKeys(room).has(draftKey(room,"devin")));
+});

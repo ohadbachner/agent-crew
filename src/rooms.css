@@ -314,3 +314,5 @@
 .rm-linked details code { display: block; margin-top: 6px; user-select: text; }
 .rm-now-line .linked-name { font-weight: 600; font-size: inherit; gap: 6px; }
 .rm-now-line .linked-name > :first-child { width: 16px; height: 16px; }
+.rm-link-chat { display: grid; justify-items: start; gap: 8px; }
+.rm-link-chat small { color: var(--body); }

@@ -192,6 +192,19 @@ approval_mode = "approve"
     assert.match(mission,/devin checked checkout/);
     assert.match(mission,/grok checked checkout/);
   }
+  // Chat goes through the real helper only after the user turns it on.
+  const [other,devin]=links;
+  const ask=async (call,args)=>JSON.parse((await call(args)).content[0].text);
+  assert.equal((await ask(devin,{action:"check"})).chat,undefined);
+  await tell("devin-chat");
+  await tell("devin-message");
+  const [message]=(await ask(devin,{action:"check"})).chat.awaitingYourReply;
+  assert.equal(message.text,"Did checkout pass?");
+  const answer={action:"reply",reply_to:message.id,text:"Yes, all of it"};
+  assert.equal((await other(answer)).isError,true);
+  assert.deepEqual((await ask(devin,answer)).chat.awaitingYourReply,[]);
+  assert.equal((await devin(answer)).isError,true);
+  assert.equal((await ask(other,{action:"check"})).chat,undefined);
   await tell("pause-fixture");
   for(const call of links) assert.equal((await call({action:"check"})).isError,true);
 });

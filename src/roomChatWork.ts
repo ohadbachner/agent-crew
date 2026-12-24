@@ -1,5 +1,5 @@
 import { redact } from "./privacy";
-import { recipientSessions, seat, type Target } from "./roomTeam";
+import { recipientSessions, seat, type Recipient, type Target } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export function invalidTask(text: string) {
@@ -28,7 +28,7 @@ function lastRequest(room: Room) {
   for (let i = room.entries.length - 1; i >= 0; i--) {
     const e = room.entries[i];
     if (e.from !== "you") continue;
-    if (e.kind !== "message" || e.to !== "both" || e.image) return;
+    if (e.kind !== "message" || e.to !== "both" || e.image || e.app) return;
     const earlier = start.exec(e.text.trim());
     if (earlier && earlier[1] === undefined) continue;
     if (room.members.some(m => (m.since ?? 0) > e.id)) return;
@@ -36,7 +36,7 @@ function lastRequest(room: Room) {
   }
 }
 
-export function chatIntent(room: Room, recipient: Target | undefined, draft: string): StartDraft | undefined {
+export function chatIntent(room: Room, recipient: Recipient | undefined, draft: string): StartDraft | undefined {
   if (recipient !== "both") return;
   const line = draft.trim();
   const slash = /^\/work(?: +(.+))?$/i.exec(line);
