@@ -6,8 +6,13 @@ pub(super) struct Request {
     pub session: String,
     pub call: String,
     pub item_id: Option<String>,
+    /// Missing in helpers from before this was reported.
+    #[serde(default)]
+    pub tool: String,
     pub action: Action,
 }
+
+pub(super) const OUTDATED: &str = "This chat still uses the Agent Crew tool from before the last update. Newer options, such as pipeline steps, are refused until it reconnects. Tell the user once to reload the agent_crew connector in this client. Other work can continue.";
 
 // These fields come from the client transport, never the tool arguments.
 // The socket host checks the actual provider, parent PID and live session.
@@ -41,6 +46,7 @@ fn request(params: &Value, claude_session: Option<String>) -> Result<Request, &'
             .as_str()
             .filter(|s| !s.is_empty() && s.len() <= 200)
             .map(str::to_owned),
+        tool: revision(),
         action,
     })
 }
@@ -135,6 +141,23 @@ fn tool() -> Value {
             "files":{"type":"array","maxItems":24,"items":{"type":"string"},"description":"For update only. Replace the plan with this list. Use [] to clear."}
         }}
     })
+}
+
+/// Identifies the arguments a helper accepts. A running helper keeps the ones
+/// it started with after an update. Wording changes don't need a reconnect.
+pub(super) fn revision() -> String {
+    use sha2::{Digest, Sha256};
+    let mut schema = tool()["inputSchema"]["properties"].take();
+    for property in schema
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|p| p.values_mut())
+    {
+        if let Some(fields) = property.as_object_mut() {
+            fields.remove("description");
+        }
+    }
+    format!("{:x}", Sha256::digest(schema.to_string()))[..16].into()
 }
 
 fn handle(msg: &Value) -> Value {

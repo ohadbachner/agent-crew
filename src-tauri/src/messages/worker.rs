@@ -10,6 +10,24 @@ const REFUSED: &str = "The provider declined this request. Open the original ses
 const NOTICE: &str = "Session resumed. Check the original tool for the result.";
 type Ack = mpsc::Sender<Result<&'static str>>;
 
+// Marks our own notices in Codex's queue. Never touch any other item there,
+// because it belongs to the user.
+const OURS: &str = "agent-crew.";
+
+pub(super) enum Task {
+    /// The user's own words from the panel.
+    Send(String),
+    /// Codex keeps at most one waiting notice with the same mark.
+    Notice { text: String, mark: String },
+    /// Remove our waiting notices, except those with one of these marks.
+    Clear { keep: Vec<String> },
+}
+
+fn mark(item: &Value) -> Option<&str> {
+    let id = item["clientUserMessageId"].as_str()?.strip_prefix(OURS)?;
+    id.rsplit_once('.').map(|(mark, _)| mark)
+}
+
 fn executable(home: &Path, provider: &str) -> Result<PathBuf> {
     let mut bins = vec![];
     if provider == "codex" {
@@ -50,12 +68,7 @@ fn trusted_claude_folder(home: &Path, cwd: &Path) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn submit(
-    s: Session,
-    home: PathBuf,
-    route: Route,
-    text: String,
-) -> Result<&'static str> {
+pub(super) fn submit(s: Session, home: PathBuf, route: Route, task: Task) -> Result<&'static str> {
     let claude = s.provider == "claude";
     if claude && !trusted_claude_folder(&home, Path::new(&s.cwd)) {
         return Err("Open and trust this folder in Claude Code before resuming it here.");
@@ -102,9 +115,12 @@ pub(super) fn submit(
     };
     thread::spawn(move || {
         let result = if claude {
-            io.claude(&s, &text, &tx)
+            match &task {
+                Task::Send(text) | Task::Notice { text, .. } => io.claude(&s, text, &tx),
+                Task::Clear { .. } => Err(REFUSED),
+            }
         } else {
-            io.codex(&s, &text, route, &tx)
+            io.codex(&s, &task, route, &tx)
         };
         if let Err(e) = result {
             let _ = tx.send(Err(e));
@@ -185,7 +201,46 @@ impl<R: BufRead, W: Write> Provider<R, W> {
         }
     }
 
-    fn codex(&mut self, s: &Session, text: &str, route: Route, tx: &Ack) -> Result<()> {
+    /// Everything still waiting in this thread, before Codex picks it up.
+    fn waiting(&mut self, s: &Session, id: &mut u32) -> Result<Vec<Value>> {
+        let mut items = vec![];
+        let mut cursor = Value::Null;
+        // The bound only protects against a cursor that never ends.
+        for _ in 0..20 {
+            *id += 1;
+            let mut page = self.request(
+                *id,
+                "thread/queue/list",
+                json!({"threadId":s.id,"limit":100,"cursor":cursor}),
+            )?;
+            let Value::Array(data) = page["data"].take() else {
+                return Err(UNKNOWN);
+            };
+            items.extend(data);
+            cursor = page["nextCursor"].take();
+            if cursor.is_null() {
+                return Ok(items);
+            }
+        }
+        Err(UNKNOWN)
+    }
+
+    fn clear(&mut self, s: &Session, id: &mut u32, keep: &[String]) -> Result<()> {
+        for item in self.waiting(s, id)? {
+            if mark(&item).is_some_and(|m| !keep.iter().any(|k| k == m)) {
+                *id += 1;
+                // Codex may have picked it up in the meantime. That is fine.
+                self.request(
+                    *id,
+                    "thread/queue/delete",
+                    json!({"threadId":s.id,"queuedSubmissionId":item["id"]}),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn codex(&mut self, s: &Session, task: &Task, route: Route, tx: &Ack) -> Result<()> {
         self.request(1, "initialize", json!({
             "clientInfo": {"name": "agent_crew", "title": "Agent Crew", "version": env!("CARGO_PKG_VERSION")},
             "capabilities": {"experimentalApi": true}
@@ -199,17 +254,43 @@ impl<R: BufRead, W: Write> Provider<R, W> {
         if info["thread"]["id"] != s.id || info["thread"]["cwd"] != s.cwd {
             return Err(STALE);
         }
+        let mut id = 2;
+        let text = match task {
+            Task::Clear { keep } => {
+                if route != Route::Queue {
+                    return Err(STALE);
+                }
+                self.clear(s, &mut id, keep)?;
+                let _ = tx.send(Ok("Cleared."));
+                return Ok(());
+            }
+            Task::Send(text) | Task::Notice { text, .. } => text,
+        };
         let input = json!([{"type":"text","text":text}]);
         if route == Route::Queue {
-            let nonce = format!("{:032x}", rand::random::<u128>());
+            let mut nonce = format!("{:032x}", rand::random::<u128>());
+            if let Task::Notice { mark: ours, .. } = task {
+                // One waiting notice is enough. Codex reads the whole room
+                // when it gets there, including anything that came later. A
+                // Codex version that can't list its queue still gets this one.
+                let waiting = match self.waiting(s, &mut id) {
+                    Err(REFUSED) => vec![],
+                    other => other?,
+                };
+                if waiting.iter().any(|i| mark(i) == Some(ours)) {
+                    let _ = tx.send(Ok("Already waiting in Codex."));
+                    return Ok(());
+                }
+                nonce = format!("{OURS}{ours}.{nonce}");
+            }
             let queued = self.request(
-                3,
+                id + 1,
                 "thread/queue/add",
                 json!({"threadId":s.id,"input":input,"clientUserMessageId":nonce}),
             )?;
             let item = &queued["queuedSubmission"];
             if item["clientUserMessageId"] != nonce
-                || item["input"][0]["text"] != text
+                || item["input"][0]["text"] != *text
                 || !item["id"].is_string()
             {
                 return Err(UNKNOWN);
@@ -275,7 +356,7 @@ mod tests {
                 json!({"id":2,"result":{"thread":{"id":id,"cwd":cwd}}}),
             ]);
             assert_eq!(
-                io.codex(&session(), "draft", Route::Resume, &tx),
+                io.codex(&session(), &Task::Send("draft".into()), Route::Resume, &tx),
                 Err(STALE)
             );
             let writes = String::from_utf8(io.input.unwrap()).unwrap();
@@ -293,7 +374,7 @@ mod tests {
             json!({"id":3,"result":{"queuedSubmission":{"id":"q","clientUserMessageId":"wrong","input":[{"text":"draft"}]}}}),
         ]);
         assert_eq!(
-            io.codex(&session(), "draft", Route::Queue, &tx),
+            io.codex(&session(), &Task::Send("draft".into()), Route::Queue, &tx),
             Err(UNKNOWN)
         );
         let writes = String::from_utf8(io.input.unwrap()).unwrap();
@@ -313,7 +394,9 @@ mod tests {
             json!({"id":9,"method":"item/commandExecution/requestApproval"}),
             json!({"method":"turn/completed","params":{"threadId":"test-thread","turn":{"id":"turn-a"}}}),
         ]);
-        assert!(io.codex(&session(), "draft", Route::Resume, &tx).is_ok());
+        assert!(io
+            .codex(&session(), &Task::Send("draft".into()), Route::Resume, &tx)
+            .is_ok());
         let writes = String::from_utf8(io.input.unwrap()).unwrap();
         assert_eq!(writes.matches("draft").count(), 1);
         assert!(writes.contains("thread/resume"));
@@ -329,5 +412,103 @@ mod tests {
         ]);
         assert_eq!(io.claude(&session(), "draft", &tx), Err(STALE));
         assert!(rx.try_recv().is_err());
+    }
+
+    fn opened(rest: Vec<Value>) -> Provider<std::io::Cursor<Vec<u8>>, Vec<u8>> {
+        let mut records = vec![
+            json!({"id":1,"result":{}}),
+            json!({"id":2,"result":{"thread":{"id":"test-thread","cwd":"/trial"}}}),
+        ];
+        records.extend(rest);
+        fixture(records)
+    }
+
+    fn sent(io: Provider<std::io::Cursor<Vec<u8>>, Vec<u8>>, method: &str) -> Vec<Value> {
+        String::from_utf8(io.input.unwrap())
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|m| m["method"] == method)
+            .collect()
+    }
+
+    fn notice(mark: &str) -> Task {
+        Task::Notice {
+            text: "Check the room".into(),
+            mark: mark.into(),
+        }
+    }
+
+    #[test]
+    fn a_waiting_notice_is_never_added_twice() {
+        let (tx, rx) = mpsc::channel();
+        // The second page proves that a long queue is read to its end.
+        let pages = || {
+            vec![
+                json!({"id":3,"result":{"data":[{"id":"a","clientUserMessageId":"user"}],"nextCursor":"n"}}),
+                json!({"id":4,"result":{"data":[{"id":"b","clientUserMessageId":"agent-crew.check.r1.0f"}]}}),
+            ]
+        };
+        let mut io = opened(pages());
+        assert!(io
+            .codex(&session(), &notice("check.r1"), Route::Queue, &tx)
+            .is_ok());
+        assert!(sent(io, "thread/queue/add").is_empty());
+        assert!(rx.try_recv().unwrap().is_ok());
+
+        // Another room or a start request still gets its own notice. The fake
+        // receipt has another nonce, so the client must not accept it.
+        for mark in ["check.r2", "work.r1.7"] {
+            let mut records = pages();
+            records.push(json!({"id":5,"result":{"queuedSubmission":{"id":"q","clientUserMessageId":"wrong","input":[{"text":"Check the room"}]}}}));
+            let mut io = opened(records);
+            assert_eq!(
+                io.codex(&session(), &notice(mark), Route::Queue, &tx),
+                Err(UNKNOWN)
+            );
+            let added = sent(io, "thread/queue/add");
+            assert_eq!(added.len(), 1);
+            let id = added[0]["params"]["clientUserMessageId"].as_str().unwrap();
+            assert!(id.starts_with(&format!("agent-crew.{mark}.")));
+        }
+    }
+
+    #[test]
+    fn a_codex_without_a_readable_queue_still_receives_the_notice() {
+        let (tx, _rx) = mpsc::channel();
+        let mut io = opened(vec![json!({"id":3,"error":{"code":-32601}})]);
+        let _ = io.codex(&session(), &notice("check.r1"), Route::Queue, &tx);
+        assert_eq!(sent(io, "thread/queue/add").len(), 1);
+    }
+
+    #[test]
+    fn clearing_removes_only_our_finished_notices() {
+        let (tx, rx) = mpsc::channel();
+        let item = |id: &str, client: &str| json!({"id":id,"clientUserMessageId":client,"input":[{"text":"[Agent Crew · r1 · #4] looks like ours"}]});
+        let mut io = opened(vec![
+            json!({"id":3,"result":{"data":[
+                item("users", "0123456789abcdef"),
+                item("old-room", "agent-crew.check.r0.aa"),
+                item("done", "agent-crew.check.r1.bb"),
+                item("start", "agent-crew.work.r1.7.cc"),
+            ]}}),
+            json!({"id":4,"result":{"deleted":true}}),
+            // Codex already picked this one up.
+            json!({"id":5,"result":{"deleted":false}}),
+        ]);
+        let task = Task::Clear {
+            keep: vec!["work.r1.7".into()],
+        };
+        assert!(io.codex(&session(), &task, Route::Queue, &tx).is_ok());
+        let deleted: Vec<_> = sent(io, "thread/queue/delete")
+            .iter()
+            .map(|m| m["params"]["queuedSubmissionId"].clone())
+            .collect();
+        assert_eq!(deleted, ["old-room", "done"]);
+        assert!(rx.try_recv().unwrap().is_ok());
+
+        let mut io = opened(vec![]);
+        assert_eq!(io.codex(&session(), &task, Route::Resume, &tx), Err(STALE));
+        assert!(sent(io, "thread/resume").is_empty());
     }
 }

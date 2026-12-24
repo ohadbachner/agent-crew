@@ -200,7 +200,7 @@ pub(crate) async fn send_message(
         if let Some(pid) = pid {
             return live_claude(&session, &home, pid, &text);
         }
-        worker::submit(session, home, current, text)
+        worker::submit(session, home, current, worker::Task::Send(text))
     })
     .await
     .map_err(|_| UNKNOWN)?
@@ -208,7 +208,8 @@ pub(crate) async fn send_message(
 
 /// Room notifications are only for a still-open session. Never take the
 /// Resume route, even if a session closed while the host was preparing a turn.
-pub(crate) fn notify_open(s: &Session, text: String) -> Result<&'static str> {
+/// `mark` names what the notice is about, so Codex never lists it twice.
+pub(crate) fn notify_open(s: &Session, text: String, mark: String) -> Result<&'static str> {
     validate(&text)?;
     let _claim = Sending::claim(s)?;
     let home = dirs::home_dir().ok_or(UNAVAILABLE)?;
@@ -219,9 +220,30 @@ pub(crate) fn notify_open(s: &Session, text: String) -> Result<&'static str> {
             Ok("inbox")
         }
         (Route::Queue, _) => {
-            worker::submit(s.clone(), home, Route::Queue, text)?;
+            worker::submit(
+                s.clone(),
+                home,
+                Route::Queue,
+                worker::Task::Notice { text, mark },
+            )?;
             Ok("queued")
         }
         _ => Err(UNAVAILABLE),
     }
+}
+
+/// Remove room notices that Codex no longer needs to read. Only our own
+/// marked notices are affected, and only while the thread is open.
+pub(crate) fn clear_open(s: &Session, keep: Vec<String>) -> Result<()> {
+    if s.provider != "codex" {
+        return Ok(());
+    }
+    let _claim = Sending::claim(s)?;
+    let home = dirs::home_dir().ok_or(UNAVAILABLE)?;
+    history::verify(&home, s)?;
+    if route(s, &home)?.0 != Route::Queue {
+        return Err(UNAVAILABLE);
+    }
+    worker::submit(s.clone(), home, Route::Queue, worker::Task::Clear { keep })?;
+    Ok(())
 }

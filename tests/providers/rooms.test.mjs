@@ -116,6 +116,27 @@ for (const { manager, codeMode = false, firstJoin } of [
     }
     const failure = Promise.withResolvers();
 
+    // Read the real Codex queue from a second process, like the app does.
+    async function queued() {
+      const log = readdirSync(join(env.CODEX_HOME, "sessions"), { recursive: true }).find(f => f.endsWith(".jsonl"));
+      const threadId = log.match(/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/)[1];
+      const server = spawn(join(home, ".local/bin/codex"), ["app-server", "--stdio"], { env, cwd: home });
+      children.push(server);
+      server.stderr.resume();
+      const send = message => server.stdin.write(JSON.stringify(message) + "\n");
+      send({ id: 1, method: "initialize", params: { clientInfo: { name: "test", version: "1" }, capabilities: { experimentalApi: true } } });
+      send({ method: "initialized", params: {} });
+      send({ id: 2, method: "thread/queue/list", params: { threadId, limit: 100 } });
+      try {
+        for await (const line of createInterface({ input: server.stdout })) {
+          const message = JSON.parse(line);
+          if (message.id !== 2) continue;
+          assert.ok(message.result, JSON.stringify(message.error));
+          return message.result.data.map(item => item.clientUserMessageId);
+        }
+      } finally { server.kill(); }
+    }
+
     const config = { command: app, args: ["--mission-mcp"] };
 
     let desktop = false;
@@ -183,6 +204,16 @@ for (const { manager, codeMode = false, firstJoin } of [
             assert.equal(state.recent[0].from,provider);
             assert.ok(!JSON.stringify(body).includes("iVBORw0KGgo"));
             assert.ok(!saved().includes("iVBORw0KGgo"));
+            if (provider === "codex") {
+              let left = await queued();
+              const expected = first ? 0 : 1; // The worker still has an open review to answer.
+              for (let i = 0; i < 20 && left.length > expected; i++) {
+                await new Promise(resolve => setTimeout(resolve, 200));
+                left = await queued();
+              }
+              assert.ok(left.filter(id => id.startsWith("agent-crew.check.")).length <= expected, "Notices piled up: " + left);
+              if (first) assert.deepEqual(left, []);
+            }
           }
           if (first) {
             if (step === 1) return setup ? { action: "join", code: setup[provider] } : { action: "invite", text: "Test discounts" };
