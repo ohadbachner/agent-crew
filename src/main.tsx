@@ -16,6 +16,10 @@ if (!isMini && !isEdge) {
   void usage?.({ event: "mac_app_launched" });
 }
 
+// Rooms accepts dropped screenshots. Anywhere else, a dropped file would
+// replace the app with that file.
+for (const type of ["dragover", "drop"]) window.addEventListener(type, e => e.preventDefault());
+
 function Root() {
   const { theme } = usePreferences();
   useLayoutEffect(() => {

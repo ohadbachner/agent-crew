@@ -86,6 +86,14 @@ Ask each chat to report progress and list the files or directories it plans to e
 
 In **Room chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Assign work directly under the chat you choose.
 
+### Share a screenshot
+
+Next to the message field, choose the picture button, or paste or drop an image into **Room chat**. Check the preview and the recipient, add a question if you like, and press Return. Nothing is captured or sent automatically. An unsent image stays with its room and recipient, like a text draft.
+
+Only the chats you address can open the image. The Architect cannot. Agent Crew redraws each image before sharing, which removes its file name, location and other metadata, and shrinks it to at most 2,000 pixels on the longest side and 1.5 MB. A room holds up to 8 images. Visible text is not checked for secrets, so look before you send.
+
+**Opened by** shows which chats received the image. **Remove screenshot** deletes Agent Crew’s copy and stops further access, even while sharing is paused. A chat that already opened it may keep a copy in its own history, and its model provider has received it.
+
 **Queued** and **In inbox** confirm delivery to a client. **Checked** means its mission tool retrieved the message. **Replied** means the agent posted its answer here. Busy chats may take another turn. If a chat only answers inside its own client, say “Check Agent Crew and answer my message in the room using reply with its message number.”
 
 The mission tool returns unanswered user messages in `awaitingYourReply`. Each recipient can call `reply` with the original message ID in `reply_to` once. Those answers do not trigger a chain of notifications. Participants can use `say` for a shared statement to each other without opening a question.
@@ -108,7 +116,7 @@ For a chat-created room, changing the goal or manager before the second chat joi
 
 Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired rooms come back paused. Select a room marked **Reconnect**, choose **Copy reconnect message** and paste it into each original chat named in the banner. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when both have checked in. A different chat needs a new invitation, even in the same folder.
 
-Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. It skips private messages and replies, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
+Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. Images sent to both chats are kept beside it in an `images` folder until you remove them or the room closes. It skips private messages and replies, images sent to one chat, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
 
 If you close an unanswered delegated request, the previous task returns. The same applies if you quit and reopen the room while the request is still unanswered. Any newer task you assign directly takes priority.
 

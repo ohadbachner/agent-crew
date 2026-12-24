@@ -5,13 +5,14 @@ import { Button } from "./affect/button";
 import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
 import { connectionLabel, localChat, workReport, workStatus } from "./roomWork";
+import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
 import type { Agent } from "./types";
 import "./rooms.css";
 
 type Provider = "claude" | "codex";
 type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { connected?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
-type Entry = { id: number; from: Provider | "you" | "crew"; to: Provider | "both" | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: Provider[] };
+type Entry = { id: number; from: Provider | "you" | "crew"; to: Provider | "both" | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: Provider[]; image?: RoomImage };
 export type Room = {
   id: string; goal: string; manager: Provider; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
@@ -24,8 +25,8 @@ type Action = { action: "pause" | "resume" | "disconnect" | "renew" } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
   { action: "task"; text: string; target: Provider } |
   { action: "manager"; target: Provider } |
-  { action: "cancel"; reply_to: number } |
-  { action: "message"; text: string; target: Provider | "both" } |
+  { action: "cancel" | "remove_image"; reply_to: number } |
+  { action: "message"; text: string; target: Provider | "both"; image?: string } |
   { action: "handoff"; file: string; target: Provider };
 type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
@@ -312,6 +313,8 @@ export function visibleEntries(room: Room, history: boolean, query: string) {
 
 export function Mission({ room, agents, send, command }: {room: Room; agents: Agent[]; send: Send; command?: string}) {
   const draft = messages.useDraft(room.id, "both");
+  const shot = useAttachment(room.id, draft.target);
+  const [dropping, setDropping] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -324,7 +327,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
     setError(""); setBusy(true);
     try {
       await send(action);
-      if (action.action === "message") draft.clear();
+      if (action.action === "message") { draft.clear(); shot.clear(); }
       return true;
     } catch (e) {
       setError(typeof e === "string" ? e : "Check the room before trying again.");
@@ -402,7 +405,10 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={m.provider} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
           onClick={() => post({ action:"handoff", target:m.provider, file })}>{names[m.provider]}</Button>)}</div>
       </div>)}
-      <section className="rm-thread">
+      <section className="rm-thread" data-drop={dropping && !disabled}
+        onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
+        onDrop={e => { setDropping(false); if (!disabled) shot.drop(e); }}>
         <header><strong>Room chat</strong>
           <small aria-live="polite">{pending ? (pending.kind === "review" ? "Review requested from " : "Waiting for ") + names[pending.to] : draft.target === "both" ? "Both agents can answer" : "Private to " + names[draft.target]}</small>
           {pending && <Button size="sm" disabled={disabled} variant="secondary" onClick={()=>post({action:"cancel", reply_to:pending.id})}>Close request</Button>}
@@ -435,16 +441,19 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
             <ReplyContext entry={e} room={room} />
             <p>{e.text}</p>
+            {e.image && <Screenshot room={room.id} entry={e.id} image={e.image} disabled={busy} remove={() => post({ action: "remove_image", reply_to: e.id })}/>}
             <ChatStatus entry={e} room={room} />
           </div>
         </div>)}
         </div>
-        <form className="rm-compose" data-private={draft.target !== "both"} onSubmit={e=>{e.preventDefault();if (!disabled && draft.text.trim()) { closeSearch(); void post({ action:"message", target:draft.target, text:draft.text }); }}}>
+        <AttachmentPreview draft={shot} to={draft.target === "both" ? "both agents" : names[draft.target]} disabled={busy}/>
+        <form className="rm-compose" data-private={draft.target !== "both"} onSubmit={e=>{e.preventDefault();if (!disabled && !shot.loading && (draft.text.trim() || shot.image)) { closeSearch(); void post({ action:"message", target:draft.target, text:draft.text, image:shot.image?.data }); }}}>
           <select aria-label="Recipient" disabled={disabled} value={draft.target} onChange={e=>draft.choose(e.target.value as typeof draft.target)}>
-            {(["both", "claude", "codex"] as const).map(p => <option key={p} value={p}>{names[p]}{draft.target !== p && draft.hasText(p) && " · Draft"}</option>)}
+            {(["both", "claude", "codex"] as const).map(p => <option key={p} value={p}>{names[p]}{draft.target !== p && (draft.hasText(p) || shot.has(p)) && " · Draft"}</option>)}
           </select>
-          <input aria-label="Mission message" disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
-          <button type="submit" disabled={disabled || !draft.text.trim()} aria-label="Send message">↑</button>
+          <AttachButton draft={shot} disabled={disabled}/>
+          <input aria-label="Mission message" onPaste={shot.paste} disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
+          <button type="submit" disabled={disabled || shot.loading || (!draft.text.trim() && !shot.image)} aria-label="Send message">↑</button>
         </form>
       </section>
       <p className="rm-note">Messages to both are visible to the Architect. Private messages and replies stay with you and the selected chat. Use the task button under each chat to assign work.</p>
@@ -571,6 +580,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
       const active = new Set(snapshot.rooms.map(r => r.id));
       messages.retain(active);
       tasks.retain(active);
+      attachments.retain(active);
       for (const key of seenThrough.keys()) if (!active.has(key)) seenThrough.delete(key);
       for (const r of snapshot.rooms) {
         if (!seenThrough.has(r.id)) seenThrough.set(r.id, r.entries.at(-1)?.id ?? 0);
@@ -630,7 +640,9 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
         {selected ? <Mission key={selected.id} room={selected} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
-          await call("mission_action", { id:selected.id, action });
+          if (action.action === "message" && action.image) {
+            await call("mission_share_image", { id:selected.id, target:action.target, text:action.text, image:action.image });
+          } else await call("mission_action", { id:selected.id, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
           await refresh(()=>true);
           if (action.action === "disconnect") {
             if (lastRoom === selected.id) lastRoom = "";

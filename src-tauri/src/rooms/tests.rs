@@ -1433,3 +1433,321 @@ fn damaged_unsafe_or_edited_files_never_open_a_room() {
     put(&good);
     assert_eq!(Rooms::open(folder.file()).0.len(), 1);
 }
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nscreenshot";
+
+fn picture(data: &[u8]) -> images::Image {
+    use base64::Engine;
+    images::Image::decode(&base64::engine::general_purpose::STANDARD.encode(data)).unwrap()
+}
+
+fn share(rooms: &mut Rooms, target: &str, data: &[u8]) -> u64 {
+    let id = rooms.0[0].id.clone();
+    rooms
+        .share(&id, target.into(), String::new(), picture(data))
+        .unwrap();
+    rooms.0[0].entries.last().unwrap().id
+}
+
+fn about(kind: &str, entry: u64) -> Action {
+    Action {
+        action: kind.into(),
+        reply_to: Some(entry),
+        ..Default::default()
+    }
+}
+
+fn image_files(folder: &Folder) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(folder.0.join("images"))
+        .into_iter()
+        .flatten()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn only_addressed_chats_can_open_an_image_and_its_content_stays_out_of_the_room() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms.human(&id, action("invite_architect")).unwrap();
+    let code = rooms.0[0].architect_code.clone().unwrap();
+    let mut architect = chat("claude");
+    architect.session.id = "observer".into();
+    rooms
+        .process(&architect, "a".into(), use_code("join", &code))
+        .unwrap();
+    let private = share(&mut rooms, "codex", PNG);
+    let both = share(&mut rooms, "both", PNG);
+    let encoded = picture(PNG).encoded();
+
+    for (caller, entry, allowed) in [
+        (&codex, private, true),
+        (&codex, both, true),
+        (&claude, private, false),
+        (&claude, both, true),
+        (&architect, both, false),
+        (&architect, private, false),
+        (&codex, 1, false),
+    ] {
+        // Opening again with the same call ID still returns the picture.
+        for _ in 0..2 {
+            let result = rooms.process(caller, "v".into(), about("view", entry));
+            assert_eq!(result.is_ok(), allowed);
+            if let Ok((data, notices)) = result {
+                assert_eq!(
+                    data["image"],
+                    json!({"mimeType":"image/png","data":encoded})
+                );
+                assert!(notices.is_empty());
+            }
+        }
+    }
+    let state = rooms
+        .process(&claude, "c".into(), action("check"))
+        .unwrap()
+        .0;
+    assert_eq!(state["awaitingYourReply"].as_array().unwrap().len(), 1);
+    assert!(state["awaitingYourReply"][0]["screenshot"]
+        .as_str()
+        .unwrap()
+        .contains(&both.to_string()));
+    for seen in [state, rooms.0[0].snapshot(), json!(rooms.0[0].saved())] {
+        assert!(!seen.to_string().contains(&encoded));
+    }
+    let entry = rooms.0[0].entries.iter().find(|e| e.id == both).unwrap();
+    assert_eq!(entry.image.as_ref().unwrap().opened_by, ["codex", "claude"]);
+    assert!(rooms
+        .image_url(&id, private)
+        .unwrap()
+        .starts_with("data:image/png;base64,"));
+
+    // Pausing stops access. The user can still remove the image.
+    rooms.human(&id, action("pause")).unwrap();
+    assert!(rooms
+        .process(&codex, "p".into(), about("view", both))
+        .is_err());
+    assert!(rooms
+        .share(&id, "both".into(), String::new(), picture(PNG))
+        .is_err());
+    rooms.human(&id, about("remove_image", both)).unwrap();
+    assert!(rooms.human(&id, about("remove_image", both)).is_err());
+    rooms.human(&id, action("resume")).unwrap();
+    assert!(rooms
+        .process(&codex, "r".into(), about("view", both))
+        .is_err());
+    assert!(rooms.image_url(&id, both).is_none());
+    // No chat can remove or attach one.
+    assert!(rooms
+        .process(&codex, "x".into(), about("remove_image", private))
+        .is_err());
+}
+
+#[test]
+fn images_are_checked_and_limited_per_room() {
+    use base64::Engine;
+    let encode = |d: &[u8]| base64::engine::general_purpose::STANDARD.encode(d);
+    let mut large = PNG.to_vec();
+    large.resize(images::MAX_IMAGE, 0);
+    assert!(images::Image::decode(&encode(&large)).is_ok());
+    large.push(0);
+    assert!(images::Image::decode(&encode(b"\xff\xd8\xff\xe0")).is_ok());
+    for bad in [&large[..], b"", b"<svg/>", b"GIF89a", b"%PDF"] {
+        assert!(images::Image::decode(&encode(bad)).is_err());
+    }
+    assert!(images::Image::decode("not base64!").is_err());
+
+    let (mut rooms, _, _) = paired();
+    let id = rooms.0[0].id.clone();
+    let first = share(&mut rooms, "both", PNG);
+    for _ in 1..images::MAX_IMAGES {
+        share(&mut rooms, "claude", PNG);
+    }
+    let count = rooms.0[0].entries.len();
+    let extra =
+        |rooms: &mut Rooms| rooms.share(&id, "both".into(), "One more".into(), picture(PNG));
+    assert!(extra(&mut rooms).is_err());
+    assert_eq!(rooms.0[0].entries.len(), count);
+    rooms.human(&id, about("remove_image", first)).unwrap();
+    assert!(extra(&mut rooms).is_ok());
+}
+
+#[test]
+fn shared_images_survive_a_restart_until_removed_and_private_ones_are_never_written() {
+    use std::os::unix::fs::MetadataExt;
+    let folder = Folder::new();
+    let mut rooms = Rooms::open(folder.file());
+    let (codex, claude) = (chat("codex"), chat("claude"));
+    let id = pair_in(&mut rooms, &codex, &claude, "Pictures");
+    let shared = share(&mut rooms, "both", PNG);
+    share(&mut rooms, "claude", b"\xff\xd8\xffprivate");
+    let second = share(&mut rooms, "both", PNG);
+    rooms.save();
+    let name = |entry| format!("{id}-{entry}.image");
+    assert_eq!(image_files(&folder), [name(shared), name(second)]);
+    let path = folder.0.join("images").join(name(shared));
+    assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+    assert_eq!(
+        folder.0.join("images").metadata().unwrap().mode() & 0o777,
+        0o700
+    );
+
+    let mut rooms = Rooms::open(folder.file());
+    let (codex, claude) = (restarted(&codex), restarted(&claude));
+    // Neither chat can open it before reconnecting and the user's Resume.
+    for caller in [&codex, &claude] {
+        assert!(rooms
+            .process(caller, "v".into(), about("view", shared))
+            .is_err());
+    }
+    rooms.human(&id, action("resume")).unwrap();
+    assert!(rooms
+        .process(&codex, "w".into(), about("view", shared))
+        .is_ok());
+    rooms.human(&id, about("remove_image", shared)).unwrap();
+    rooms.save();
+    assert_eq!(image_files(&folder), [name(second)]);
+    let mut rooms = Rooms::open(folder.file());
+    assert!(rooms.image_url(&id, shared).is_none());
+    assert!(rooms.image_url(&id, second).is_some());
+    rooms.human(&id, action("disconnect")).unwrap();
+    rooms.save();
+    assert!(!folder.0.join("images").exists());
+    assert!(!folder.file().exists());
+}
+
+#[test]
+fn changed_image_files_lose_only_the_image_and_unrelated_files_are_untouched() {
+    use std::fs;
+    use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
+    let folder = Folder::new();
+    let mut rooms = Rooms::open(folder.file());
+    let (codex, claude) = (chat("codex"), chat("claude"));
+    let id = pair_in(&mut rooms, &codex, &claude, "Pictures");
+    let entries: Vec<_> = (0..6).map(|_| share(&mut rooms, "both", PNG)).collect();
+    rooms.save();
+    let dir = folder.0.join("images");
+    let file = |entry: u64| dir.join(format!("{id}-{entry}.image"));
+    let outside = folder.0.join("outside.png");
+    fs::write(&outside, PNG).unwrap();
+    fs::remove_file(file(entries[0])).unwrap();
+    fs::remove_file(file(entries[1])).unwrap();
+    symlink(&outside, file(entries[1])).unwrap();
+    fs::write(file(entries[2]), "not a picture").unwrap();
+    // Another picture of the same size is still not the one the user shared.
+    let mut swapped = PNG.to_vec();
+    *swapped.last_mut().unwrap() ^= 1;
+    fs::write(file(entries[3]), &swapped).unwrap();
+    fs::set_permissions(file(entries[4]), fs::Permissions::from_mode(0o644)).unwrap();
+    let private = |path: &std::path::Path| {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .unwrap();
+    };
+    // A leftover from a crash goes. Names we never use stay.
+    let orphan = dir.join(format!("{:016x}-3.image", 5));
+    let (partial, _) = store::staging_file(&dir.join(format!("{id}-9.image"))).unwrap();
+    let keep = [
+        // Named like an interrupted save, without this app's mark.
+        dir.join(format!("{id}-9.{:032x}.tmp", 5)),
+        dir.join("holiday.image"),
+        dir.join(format!("{id}-x.image")),
+        dir.join(format!("{id}-3.png")),
+    ];
+    for path in std::iter::once(&orphan).chain(&keep) {
+        private(path);
+    }
+
+    let mut rooms = Rooms::open(folder.file());
+    assert_eq!(rooms.storage_warning(), None);
+    assert_eq!(rooms.0.len(), 1);
+    let found: Vec<_> = entries
+        .iter()
+        .map(|e| rooms.image_url(&id, *e).is_some())
+        .collect();
+    assert_eq!(found, [false, false, false, false, false, true]);
+    assert!(!orphan.exists() && !partial.exists());
+    rooms.human(&id, action("disconnect")).unwrap();
+    rooms.save();
+    assert_eq!(rooms.storage_warning(), None);
+    assert!(keep.iter().all(|p| p.exists()));
+    assert_eq!(fs::read(&outside).unwrap(), PNG);
+
+    // With an unreadable rooms.json, its images are not ours to judge.
+    private(&orphan);
+    fs::write(folder.file(), "{").unwrap();
+    assert!(Rooms::open(folder.file()).storage_warning().is_some());
+    assert!(orphan.exists());
+}
+
+#[test]
+fn a_replaced_or_exposed_image_stops_the_save_and_is_not_overwritten() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let mut rooms = Rooms::open(folder.file());
+    let id = pair_in(&mut rooms, &chat("codex"), &chat("claude"), "Pictures");
+    let entry = share(&mut rooms, "both", PNG);
+    rooms.save();
+    let path = folder.0.join("images").join(format!("{id}-{entry}.image"));
+    let mode = |m| fs::set_permissions(&path, fs::Permissions::from_mode(m)).unwrap();
+    let mut swapped = PNG.to_vec();
+    *swapped.last_mut().unwrap() ^= 1;
+
+    fs::write(&path, &swapped).unwrap();
+    rooms
+        .human(
+            &id,
+            Action {
+                action: "message".into(),
+                target: "both".into(),
+                text: "One".into(),
+                ..Action::default()
+            },
+        )
+        .unwrap();
+    rooms.save();
+    assert!(rooms.storage_warning().is_some());
+    assert_eq!(fs::read(&path).unwrap(), swapped);
+    fs::write(&path, PNG).unwrap();
+    rooms.save();
+    assert_eq!(rooms.storage_warning(), None);
+
+    mode(0o644);
+    rooms
+        .human(
+            &id,
+            Action {
+                action: "message".into(),
+                target: "both".into(),
+                text: "Two".into(),
+                ..Action::default()
+            },
+        )
+        .unwrap();
+    rooms.save();
+    assert!(rooms.storage_warning().is_some());
+    mode(0o600);
+    rooms.save();
+    assert_eq!(rooms.storage_warning(), None);
+}
+
+#[test]
+fn a_failed_image_save_is_reported_and_retried() {
+    let folder = Folder::new();
+    let mut rooms = Rooms::open(folder.file());
+    pair_in(&mut rooms, &chat("codex"), &chat("claude"), "Pictures");
+    let blocker = folder.0.join("images");
+    std::fs::write(&blocker, "a file in the way").unwrap();
+    share(&mut rooms, "both", PNG);
+    rooms.save();
+    assert!(rooms.storage_warning().is_some());
+    std::fs::remove_file(&blocker).unwrap();
+    rooms.save();
+    assert_eq!(rooms.storage_warning(), None);
+    assert_eq!(image_files(&folder).len(), 1);
+}

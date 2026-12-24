@@ -56,7 +56,8 @@ function anthropic(emit, first, action, step) {
 function responses(emit, first, action, step, codeMode) {
   const item = action && codeMode ? {
     type: "custom_tool_call", name: "exec", call_id: "call_" + step, id: "ct_" + step,
-    input: "const result = await tools.mcp__agent_crew__mission(" + JSON.stringify(action) + "); text(result.content)",
+    input: "const result = await tools.mcp__agent_crew__mission(" + JSON.stringify(action) + "); " + (action.action === "view"
+      ? "for (const c of result.content) c.type === 'image' ? image(c) : text(c.text)" : "text(result.content)"),
   } : action ? {
     type: "function_call", namespace: "mcp__agent_crew", name: "mission", call_id: "call_" + step,
     id: "fc_" + step, arguments: JSON.stringify(action),

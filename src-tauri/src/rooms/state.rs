@@ -1,6 +1,7 @@
 //! Missions with two participants and an optional observer. The app can issue
 //! separate codes for both chats, or one chat can invite the other directly.
 //! Each session can join one room.
+use super::images::{Image, MAX_IMAGES};
 use super::store::{SavedMember, SavedRoom, Store};
 use super::*;
 use std::time::{Duration, Instant};
@@ -135,16 +136,18 @@ pub struct Entry {
     pub delivery: String,
     pub reply_to: Option<u64>,
     pub fetched_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<Image>,
 }
 
 impl Entry {
-    fn is_chat_for(&self, who: &str) -> bool {
+    pub(super) fn is_chat_for(&self, who: &str) -> bool {
         self.from == "you" && self.kind == "message" && (self.to == "both" || self.to == who)
     }
 
     // Direct messages from the user, and the answers to them. Assignments to
     // one chat are shared with both.
-    fn is_private(&self) -> bool {
+    pub(super) fn is_private(&self) -> bool {
         self.to == "you" || (self.from == "you" && self.to != "both" && self.kind != "task")
     }
 
@@ -444,6 +447,12 @@ impl Rooms {
             if a.action == "check" {
                 return Ok((room.check(caller.name()), vec![]));
             }
+            if a.action == "view" {
+                if room.paused {
+                    return Err(PAUSED);
+                }
+                return Ok((room.view(caller.name(), a.reply_to)?, vec![]));
+            }
             if room.seen.contains(&call_id) {
                 return Ok((json!("Already handled."), vec![]));
             }
@@ -607,11 +616,48 @@ impl Rooms {
             }
             "resume" if room.members.iter().any(|m| !m.connected) => return Err(WAITING),
             "resume" => room.paused = false,
+            // Also while paused, or after a chat has disconnected.
+            "remove_image" => room.remove_image(a.reply_to)?,
             "renew" if room.notices >= MAX_NOTICES => room.notices = 0,
             "message" | "handoff" | "cancel" => return room.act("you", &a),
             _ => return Err(INVALID),
         }
         Ok((Value::Null, vec![]))
+    }
+
+    /// Local UI only. Chats cannot attach images.
+    pub(super) fn share(
+        &mut self,
+        id: &str,
+        target: String,
+        text: String,
+        image: Image,
+    ) -> Outcome {
+        let room = self.0.iter().find(|r| r.id == id).ok_or(NO_ROOM)?;
+        if room.image_count() >= MAX_IMAGES {
+            return Err("A room holds up to 8 images. Remove one to share another.");
+        }
+        let text = if text.trim().is_empty() {
+            "Shared a screenshot.".into()
+        } else {
+            text
+        };
+        let action = Action {
+            action: "message".into(),
+            target,
+            text,
+            ..Action::default()
+        };
+        let outcome = self.human(id, action)?;
+        if let Some(entry) = self
+            .0
+            .iter_mut()
+            .find(|r| r.id == id)
+            .and_then(|r| r.entries.last_mut())
+        {
+            entry.image = Some(image);
+        }
+        Ok(outcome)
     }
 }
 
@@ -870,6 +916,13 @@ impl Room {
             .rev()
             .filter(|e| e.visible_to(who))
             .take(12)
+            .map(|e| {
+                let mut item = json!(e);
+                if let Some(image) = item["image"].as_object_mut() {
+                    image.remove("sha256");
+                }
+                item
+            })
             .collect();
         // Include the full question even after other activity has pushed
         // it out of recent. Do not copy private requests to other chats.
@@ -877,7 +930,14 @@ impl Room {
             .entries
             .iter()
             .filter(|e| waiting.contains(&e.id))
-            .map(|e| json!({"id":e.id, "text":e.text, "private":e.to!="both"}))
+            .map(|e| {
+                let mut item = json!({"id":e.id, "text":e.text, "private":e.to!="both"});
+                if e.image.as_ref().is_some_and(Image::available) {
+                    item["screenshot"] =
+                        json!(format!("Open it with action view, reply_to {}.", e.id));
+                }
+                item
+            })
             .collect();
         json!({"room": self.id,"remainingNotifications": MAX_NOTICES-self.notices, "goal":self.goal, "manager":self.manager, "yourRole":role,"managerCanAssign":self.delegate,"architectConnected":self.architect.is_some(),
             "members":assignments,"waitingForReply":self.pending,"conflict":conflicts.first(),"conflicts":conflicts,
@@ -942,6 +1002,7 @@ impl Room {
             id,
             reply_to: None,
             fetched_by: Vec::new(),
+            image: None,
             at: chrono::Utc::now().timestamp_millis(),
             kind: kind.into(),
             text: text.into(),

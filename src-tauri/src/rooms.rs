@@ -1,6 +1,7 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
 mod codex_call;
+mod images;
 mod mcp;
 mod state;
 mod store;
@@ -31,6 +32,8 @@ const UNVERIFIED: &str =
     "Cannot verify this open chat. Use a saved, independent session in the local client.";
 const OFFLINE: &str = "Open the same installed copy of Agent Crew on your Mac and try again.";
 const MAX_BYTES: u64 = 512 * 1024;
+// The app's own replies may carry one encoded image.
+const MAX_REPLY: u64 = 4 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 fn path() -> io::Result<PathBuf> {
@@ -238,6 +241,33 @@ pub fn listen(app: &tauri::AppHandle) {
     std::thread::spawn(move || serve(hub, listener, lock));
 }
 
+// Stands in for the user attaching a file once both test chats have joined.
+#[cfg(debug_assertions)]
+fn share_fixture(hub: Hub, data: Vec<u8>) {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(data);
+    let target = std::env::var("AGENT_CREW_TEST_IMAGE_TARGET").unwrap_or("both".into());
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(50));
+        let Ok(mut rooms) = hub.0.lock() else { return };
+        let Some(id) = rooms
+            .0
+            .iter()
+            .find(|r| r.members.len() == 2)
+            .map(|r| r.id.clone())
+        else {
+            continue;
+        };
+        let image = images::Image::decode(&data).unwrap();
+        let (_, notices) = rooms
+            .share(&id, target, "What is wrong here?".into(), image)
+            .unwrap();
+        rooms.save();
+        drop(rooms);
+        return hub.dispatch(notices);
+    });
+}
+
 #[cfg(debug_assertions)]
 pub fn fixture_host() -> io::Result<()> {
     let (listener, lock) = peer::bind(&path()?)?;
@@ -262,7 +292,11 @@ pub fn fixture_host() -> io::Result<()> {
     } else {
         println!("ready");
     }
-    serve(Hub(Arc::new(Mutex::new(rooms))), listener, lock);
+    let hub = Hub(Arc::new(Mutex::new(rooms)));
+    if let Ok(path) = std::env::var("AGENT_CREW_TEST_IMAGE") {
+        share_fixture(hub.clone(), std::fs::read(path)?);
+    }
+    serve(hub, listener, lock);
     Ok(())
 }
 
@@ -315,6 +349,42 @@ pub fn mission_action(
     };
     hub.dispatch(notices);
     Ok(())
+}
+
+#[tauri::command]
+pub fn mission_share_image(
+    window: WebviewWindow,
+    hub: State<'_, Hub>,
+    id: String,
+    target: String,
+    text: String,
+    image: String,
+) -> Result<(), &'static str> {
+    if !approvals::trusted_window(&window) {
+        return Err(OFFLINE);
+    }
+    let image = images::Image::decode(&image)?;
+    let notices = {
+        let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+        let outcome = rooms.share(&id, target, text, image);
+        rooms.save();
+        outcome?.1
+    };
+    hub.dispatch(notices);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mission_image(
+    window: WebviewWindow,
+    hub: State<'_, Hub>,
+    id: String,
+    entry: u64,
+) -> Result<Option<String>, &'static str> {
+    if !approvals::trusted_window(&window) {
+        return Err(OFFLINE);
+    }
+    Ok(hub.0.lock().map_err(|_| OFFLINE)?.image_url(&id, entry))
 }
 
 #[tauri::command]
