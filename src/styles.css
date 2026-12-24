@@ -509,5 +509,6 @@ a { color: var(--accent); cursor: pointer; }
 .linear-tracker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .linear-tracker b { font-weight: 600; color: var(--body); }
 .tracking-room { display: grid; gap: 9px; padding: 12px 0; font-size: 13px; }
-.tracking-room input { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; width: 135px; background: var(--panel); color: var(--ink); font: inherit; }
+.tracking-room .tracking-choice { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; }
+.tracking-room input:not([type=checkbox]) { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; width: 135px; background: var(--panel); color: var(--ink); font: inherit; }
 .tracking-room [role=alert] { color: var(--warn); }

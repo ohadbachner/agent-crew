@@ -148,7 +148,7 @@ Agent Crew uses Tauri, Rust, React, and [affectUI](https://www.affectui.com). Se
 ### Track room work in Linear
 
 1. Open **Settings → Linear tracking** and sign in with write access. A regular dashboard sign-in stays read-only.
-2. Under the paired room, enter the key of an issue in the destination project. Choose **Find project**, check its name and select **Track in …**. The reference issue stays unchanged.
+2. Under the paired room, enter the key of an issue in the destination project. Choose **Find project**, check its name and select **Track in …**. The reference issue stays unchanged. If a task is already on the pipeline, tracking starts with the next task by default. Clear that option to create a new tracker for the current task too.
 3. Pick up work or name a pipeline task. Agent Crew creates one tracker issue for the task and updates the description as people join, report stages, review a build or finish. Check sync status above the pipeline. Use **Stop tracking** in Settings to end future updates. Existing Linear issues remain.
 
 Use shareable task names. Linear receives task labels, participant names and roles, stage results, revision and available pull request links. Linked agents supply their own public task labels. The tracker leaves assignees and workflow states to your team. A manual edit to the generated issue can halt sync. Pausing the room stops new writes. An in-flight request may complete. If you switch accounts, stop tracking and select the project again.

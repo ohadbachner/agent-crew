@@ -16,7 +16,7 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
   const reports=latestLinkedReports(room);
   return <section aria-label="Now" className="rm-now">
     <strong>Now</strong>
-    <div className="rm-now-list">
+    <div className="rm-now-list" data-four={room.members.length+inviteOptions(ready,room.links??[]).length===4}>
     {room.members.map(m => {
       const line = nowLine(room, m, agents);
       const native = !room.paused && localChat(m, agents)?.status==="waiting";

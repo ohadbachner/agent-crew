@@ -21,6 +21,7 @@ pub(super) struct Tracker {
     project: String,
     name: String,
     source: String,
+    after: u64,
     // Never retry an uncertain creation. Locate the issue by its stable tag.
     jobs: Vec<Job>,
     #[serde(skip)]
@@ -49,7 +50,30 @@ impl Job {
 }
 
 fn fingerprint(s: &str) -> String {
-    let normalized = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Linear may serialize the same GitHub URL as an autolink or a
+    // Markdown link. Only fold an exact target and its identical label.
+    let normalized = s
+        .split_whitespace()
+        .map(|word| {
+            let url = word.trim_start_matches('<').trim_end_matches('>');
+            if url.starts_with("https://github.com/") && word == format!("<{url}>") {
+                return url;
+            }
+            if let Some((label, target)) = word
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(')'))
+                .and_then(|s| s.split_once("]("))
+            {
+                if label.starts_with("https://github.com/")
+                    && (target == label || target == format!("<{label}>"))
+                {
+                    return label;
+                }
+            }
+            word
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
     format!("{:x}", Sha256::digest(normalized))
 }
 
@@ -155,6 +179,9 @@ pub(super) fn capture(room: &mut Room) {
         return;
     };
     let task = pipeline["task"].as_u64().unwrap();
+    if room.tracking.as_ref().is_some_and(|t| task <= t.after) {
+        return;
+    }
     let body = summary(room, &pipeline, true);
     let last = &pipeline["previous"];
     let previous = last["task"]
@@ -200,6 +227,8 @@ pub(super) fn view(room: &Room) -> Value {
         e
     } else if t.jobs.iter().any(Job::due) {
         "Sync pending"
+    } else if t.after > 0 && t.jobs.is_empty() {
+        "Starts with the next task"
     } else if issue.is_some() {
         "Synced"
     } else {
@@ -233,26 +262,42 @@ fn issue(v: &Value) -> &Value {
     v.get("issue").unwrap_or(v)
 }
 
+fn issue_key(i: &Value) -> Option<&str> {
+    i["identifier"]
+        .as_str()
+        .or_else(|| i["id"].as_str())
+        .filter(|s| reference(s))
+}
+fn issue_handle(i: &Value) -> Option<&str> {
+    i["id"]
+        .as_str()
+        .filter(|s| uuid(s))
+        .or_else(|| issue_key(i))
+}
+fn field<'a>(i: &'a Value, kind: &str) -> Option<&'a str> {
+    i[format!("{kind}Id")]
+        .as_str()
+        .or_else(|| i[kind]["id"].as_str())
+        .filter(|s| uuid(s))
+}
 fn target(login: String, source: String, v: &Value) -> Result<Tracker, &'static str> {
     let i = issue(v);
-    if i["identifier"] != source {
+    if issue_key(i) != Some(source.as_str()) {
         return Err("Check the reference issue key.");
     }
-    let team = i["teamId"]
+    let team = field(i, "team").ok_or(UNAVAILABLE)?;
+    let project = field(i, "project").ok_or("Choose an issue that belongs to a project.")?;
+    let name = i["project"]
         .as_str()
-        .filter(|s| uuid(s))
-        .ok_or(UNAVAILABLE)?;
-    let project = i["projectId"]
-        .as_str()
-        .filter(|s| uuid(s))
-        .ok_or("Choose an issue that belongs to a project.")?;
-    let name = i["project"].as_str().unwrap_or(&source);
+        .or_else(|| i["project"]["name"].as_str())
+        .unwrap_or(&source);
     Ok(Tracker {
         login,
         team: team.into(),
         project: project.into(),
         name: redact(name).into_owned(),
         source,
+        after: 0,
         jobs: vec![],
         retry: None,
         error: None,
@@ -277,11 +322,12 @@ pub async fn track_room(
     id: String,
     source: String,
     confirm: Option<String>,
+    skip_task: Option<u64>,
 ) -> Result<Value, &'static str> {
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
     }
-    let new = if source.is_empty() {
+    let mut new = if source.is_empty() {
         None
     } else {
         if !reference(&source) {
@@ -307,6 +353,12 @@ pub async fn track_room(
     if new.is_some() && room.tracking.is_some() {
         return Err("Turn off existing tracking first.");
     }
+    if let (Some(t), Some(task)) = (&mut new, skip_task) {
+        if room.pipeline.as_ref().map(|p| p.task) != Some(task) {
+            return Err("The room task changed. Check the tracking options again.");
+        }
+        t.after = task;
+    }
     room.tracking = new;
     rooms.save();
     if let Some(e) = rooms.storage_warning() {
@@ -330,7 +382,7 @@ fn writer(tools: &Value, creating: bool) -> Option<&'static str> {
 }
 
 fn matches_project(t: &Tracker, i: &Value) -> bool {
-    i["teamId"] == t.team && i["projectId"] == t.project
+    field(i, "team") == Some(t.team.as_str()) && field(i, "project") == Some(t.project.as_str())
 }
 
 fn existing<'a>(t: &Tracker, job: &Job, v: &'a Value) -> Result<Option<&'a str>, &'static str> {
@@ -350,17 +402,16 @@ fn existing<'a>(t: &Tracker, job: &Job, v: &'a Value) -> Result<Option<&'a str>,
     if matches.next().is_some() {
         return Err(VERIFY);
     }
-    Ok(Some(i["id"].as_str().filter(|s| uuid(s)).ok_or(VERIFY)?))
+    Ok(Some(issue_handle(i).ok_or(VERIFY)?))
 }
 
 fn receipt(t: &Tracker, j: &Job, v: &Value) -> Result<Job, &'static str> {
     let i = issue(v);
-    let id = i["id"].as_str().filter(|s| uuid(s)).ok_or(VERIFY)?;
-    let key = i["identifier"]
-        .as_str()
-        .filter(|s| reference(s))
-        .ok_or(VERIFY)?;
-    if j.id.as_ref().is_some_and(|known| known != id)
+    let id = issue_handle(i).ok_or(VERIFY)?;
+    let key = issue_key(i).ok_or(VERIFY)?;
+    if j.id
+        .as_ref()
+        .is_some_and(|known| known != id && known != key)
         || !matches_project(t, i)
         || i["title"] != j.title
     {
@@ -446,6 +497,18 @@ async fn sync<F: std::future::Future<Output = Result<Value, String>>>(
         }
     }
     let response = call(tool, args).await.map_err(|_| VERIFY)?;
+    // Some servers return only a key on save. Verify the stored issue.
+    let response =
+        if issue(&response)["description"].is_string() && matches_project(t, issue(&response)) {
+            response
+        } else {
+            let key = issue_handle(issue(&response))
+                .or(sent.id.as_deref())
+                .ok_or(VERIFY)?;
+            call("get_issue", json!({"id":key}))
+                .await
+                .map_err(|_| VERIFY)?
+        };
     let done = receipt(t, &sent, &response)?;
     if fingerprint(issue(&response)["description"].as_str().ok_or(VERIFY)?) != done.sent {
         return Err(VERIFY);
@@ -638,6 +701,52 @@ mod tests {
         done.body.push_str(" again");
         assert_eq!(run(&done).err(), Some(CHANGED));
         assert_eq!(writes.borrow().len(), 2);
+    }
+
+    #[test]
+    fn short_issue_keys_nested_projects_and_linear_link_formatting() {
+        let v = json!({"id":"ENG-42","team":{"id":TEAM},"project":{"id":PROJECT,"name":"Rooms"},"title":"Task"});
+        let t = target("login".into(), "ENG-42".into(), &v).unwrap();
+        assert_eq!(t.name, "Rooms");
+        let j = Job {
+            title: "Task".into(),
+            ..Default::default()
+        };
+        let done = receipt(&t, &j, &v).unwrap();
+        assert_eq!(done.id.as_deref(), Some("ENG-42"));
+        assert_eq!(done.identifier.as_deref(), Some("ENG-42"));
+        assert_eq!(existing(&t, &j, &json!({"issues":[v]})), Ok(Some("ENG-42")));
+        let url = "https://github.com/team/project/pull/1";
+        for form in [
+            format!("<{url}>"),
+            format!("[{url}]({url})"),
+            format!("[{url}](<{url}>)"),
+        ] {
+            assert_eq!(
+                fingerprint(&format!("Task\n\n{url}")),
+                fingerprint(&format!("Task {form}"))
+            );
+        }
+        assert_ne!(fingerprint(url), fingerprint(&format!("[{url}]({url}2)")));
+    }
+
+    #[test]
+    fn skip_an_already_tracked_task_then_create_the_next_one() {
+        let (hub, _, t) = setup();
+        let mut rooms = hub.0.lock().unwrap();
+        let r = &mut rooms.0[0];
+        let tracker = r.tracking.as_mut().unwrap();
+        tracker.jobs.clear();
+        tracker.after = t.jobs[0].task;
+        capture(r);
+        assert!(r.tracking.as_ref().unwrap().jobs.is_empty());
+        r.add("you", "work", "Release tests", "both", false);
+        r.track("codex", r.next_entry() - 1);
+        capture(r);
+        assert_eq!(r.tracking.as_ref().unwrap().jobs.len(), 1);
+        assert!(r.tracking.as_ref().unwrap().jobs[0]
+            .title
+            .starts_with("Release tests"));
     }
 
     #[test]

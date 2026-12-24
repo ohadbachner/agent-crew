@@ -17,7 +17,7 @@ import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges"
 import { reviewContext } from "./ReviewPeople";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
-import { Copy, apps, useReadyApps, type App } from "./LinkedApps";
+import { Copy, AppName, apps, useReadyApps, type App } from "./LinkedApps";
 import { InviteApps, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
@@ -339,7 +339,7 @@ function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestL
           <path d="M2 3h12v8H8l-4 3v-3H2z"/></svg></button>}
     </li>)}</ol>
     {linked.length>0 && <ol aria-label="Latest from linked apps">{linked.map(report=><li key={report.id}>
-      <strong>{report.name}</strong><span>Shared update</span>{time(report.at)}
+      <strong><AppName target={report.app} size={17}/></strong><span>Shared update</span>{time(report.at)}
       <button type="button" className="rm-latest" onClick={()=>showReport(report.id)}>
         <span className="rm-progress">{report.text}</span>
       </button>
