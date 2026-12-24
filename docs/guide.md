@@ -82,7 +82,7 @@ Each selected chat has 15 minutes to pick up the task once. Until then, its prev
 
 Once a chat picks up a task you started, it can work with the other chats without waiting for you. They can split the task, ask each other questions and review the results. The manager can assign parts of it, but only to chats that picked up the same task. Each chat reports progress and marks its part finished.
 
-The chats can exchange 60 messages before they have to stop. Replies and progress updates don't count. Choose **Continue** to allow 60 more, or **Stop** to end the exchange sooner. Stopping cancels starts that no chat has picked up. It does not interrupt a response that is already running, so use the chat itself for that. After a restart, the task continues only when you resume the room.
+The chats can exchange 60 messages before they have to stop. Replies and progress updates don't count. Choose **Continue work** to allow 60 more, or **Stop work** to end the exchange sooner. Stopping cancels starts that no chat has picked up. It does not interrupt a response that is already running, so use the chat itself for that. After a restart, the task continues only when you resume the room.
 
 Working together never grants permissions. Commands and edits still ask you as usual.
 
@@ -90,7 +90,7 @@ A chat in the middle of a long step may not see your message straight away. Chat
 
 ### Add more Claude Code chats
 
-A room starts with one Codex chat and one Claude Code chat. You can add up to three more Claude Code chats, called **claude-2**, **claude-3** and **claude-4**. Invite one from the room, open a new Claude Code chat in the same project folder, and type **Join Agent Crew** followed by the code. Each code works once and lasts ten minutes.
+A room starts with one Codex chat and one Claude Code chat. You can add up to three more Claude Code chats, called **claude-2**, **claude-3** and **claude-4**. Choose **Add Claude → Copy for Claude**, open a new Claude Code chat in the same project folder, and paste it there. Each code works once and lasts ten minutes.
 
 A new chat sees the room’s recent shared messages, but not messages you sent before it joined that were private. It has no task until you start one. It is always a worker. Removing it, or asking it to leave, keeps the room open. Every chat in the room must be connected before you start work, so remove any you no longer need.
 

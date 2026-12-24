@@ -172,7 +172,7 @@ impl Entry {
 
 pub(super) fn label(name: &str) -> String {
     match name.split_once('-') {
-        Some((_, number)) => format!("Claude Code {number}"),
+        Some((_, number)) => format!("Claude {number}"),
         None if name == "codex" => "Codex".into(),
         None => "Claude Code".into(),
     }
