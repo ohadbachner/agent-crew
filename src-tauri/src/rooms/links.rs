@@ -245,8 +245,10 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
         })
         .ok_or(DENIED)?;
     let next = room.next_entry();
-    if matches!(call, Call::Leave {} | Call::Join { .. }) {
+    if matches!(call, Call::Leave {}) {
         room.forget_part(json!(app).as_str().unwrap());
+    } else if matches!(call, Call::Join { .. }) && room.links[index].joined() {
+        room.reconnect_parts(app, next);
     }
     let link = &mut room.links[index];
     match call {
@@ -583,6 +585,50 @@ mod tests {
         assert!(process(&mut rooms, req(App::Devin, Call::Check {})).is_ok());
         rooms.0[0].edit_link("devin", false).unwrap();
         assert!(process(&mut rooms, req(App::Devin, Call::Check {})).is_err());
+    }
+
+    #[test]
+    fn reconnect_keeps_the_app_plan_but_not_access_or_reports() {
+        let (mut rooms, _, _) = paired();
+        let code = issue(&mut rooms, "devin");
+        process(&mut rooms, req(App::Devin, Call::Join { code })).unwrap();
+        let before = rooms.0[0].links[0].seat.since_entry;
+        let edit: Action = serde_json::from_value(json!({"action":"save_subcrew","subcrew":{
+           "name":"QA","goal":"Verify launch","done":false,
+           "parts":[{"name":"devin","since":before,"task":"Check launch"}]}}))
+        .unwrap();
+        rooms.0[0].edit_group(edit).unwrap();
+        process(
+            &mut rooms,
+            req(
+                App::Devin,
+                Call::Update {
+                    text: "Old progress".into(),
+                    task: Some("Old task".into()),
+                },
+            ),
+        )
+        .unwrap();
+        rooms.0[0] = Room::restore(rooms.0[0].saved().unwrap()).unwrap();
+        rooms.0[0].paused = false;
+        let code = issue(&mut rooms, "devin");
+        let mut fresh = req(App::Devin, Call::Join { code });
+        fresh.key = "e".repeat(32);
+        let doc = process(&mut rooms, fresh).unwrap();
+        let md = doc["mission"].as_str().unwrap();
+        assert!(
+            md.contains("Check launch") && !md.contains("Old progress") && !md.contains("Old task")
+        );
+        assert!(process(&mut rooms, req(App::Devin, Call::Check {})).is_err());
+        let r = &mut rooms.0[0];
+        assert!(r.entries.last().unwrap().text.contains("Devin reconnected"));
+        assert!(r.starts.is_empty());
+        assert!(Room::restore(r.saved().unwrap())
+            .unwrap()
+            .shared_markdown()
+            .contains("Check launch"));
+        r.edit_link("devin", false).unwrap();
+        assert!(!r.shared_markdown().contains("Check launch"));
     }
 
     #[test]

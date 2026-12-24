@@ -51,8 +51,8 @@ impl Group {
 }
 
 impl Room {
-    // Returning helpers must have the same generation. Reusing a seat
-    // for a different session never transfers the previous responsibility.
+    // Validate against the seat the owner saw when editing. A new helper
+    // cannot inherit a removed helper's responsibilities.
     fn has_part(&self, p: &Part) -> bool {
         self.members
             .iter()
@@ -78,6 +78,33 @@ impl Room {
             }
             g.parts.retain(|p| self.has_part(p));
             self.subcrews.push(g);
+        }
+    }
+
+    // Reconnect explicitly renews the same app's planned responsibilities.
+    // Reports and access still belong to one specific connector.
+    pub(super) fn reconnect_parts(&mut self, app: super::links::App, since: u64) {
+        let key = json!(app);
+        let revision = self.next_entry();
+        let mut changed = false;
+        for group in &mut self.subcrews {
+            if let Some(part) = group.parts.iter_mut().find(|p| key == p.name) {
+                part.since = since;
+                group.revision = revision;
+                changed = true;
+            }
+        }
+        if changed {
+            self.add(
+                "crew",
+                "subcrew",
+                &format!(
+                    "{} reconnected. Its subcrew plans are unchanged. No work started.",
+                    app.name()
+                ),
+                "both",
+                false,
+            );
         }
     }
 

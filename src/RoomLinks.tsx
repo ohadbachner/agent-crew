@@ -56,6 +56,8 @@ export function InviteApps({links,disabled,post,ready,room}:Props & {links:AppLi
               !link.task && <p className="rm-empty">No task reported · Send instructions in the linked app</p>}
           </>}
       </div>
+      {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
+        <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       <footer>
         {invite ? <Copy value={invite} label={"Copy for "+name}/> :
           (!link || state==="Offline") && ready.includes(target) ?
