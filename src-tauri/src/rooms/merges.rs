@@ -5,7 +5,8 @@ use super::state::{label, Room};
 use super::*;
 use std::time::Instant;
 
-const TTL: Duration = Duration::from_secs(600);
+// Long enough to read the changes before deciding.
+const TTL: Duration = Duration::from_secs(1800);
 const STALE: &str = "That merge request is no longer available. Check the room.";
 
 // Some clients cache the MCP action enum for the lifetime of the chat.
@@ -148,6 +149,19 @@ impl Room {
             stage,
         });
         Ok(())
+    }
+
+    // Changes can only be read for the commit shown on a card that is ready.
+    pub(super) fn reviewable(&self, id: &str, sha: &str) -> Result<Pull, &'static str> {
+        let item = self.merges.iter().find(|m| m.id == id).ok_or(STALE)?;
+        if self.paused || item.stage != Stage::Ready {
+            return Err(STALE);
+        }
+        item.details
+            .as_ref()
+            .filter(|d| d.sha == sha)
+            .ok_or(STALE)?;
+        item.pull.clone().ok_or(STALE)
     }
 
     // This method is called exclusively by the window command. Claim a ready
@@ -425,6 +439,21 @@ mod tests {
             .unwrap()
             .text
             .contains("into main at cccccccc"));
+    }
+
+    #[test]
+    fn changes_open_only_for_the_displayed_commit() {
+        let (mut room, id, mut details) = checking();
+        let sha = details.sha.clone();
+        assert!(room.reviewable(&id, &sha).is_err());
+        // A blocked request can still be read, just not merged.
+        details.github_state = "blocked".into();
+        room.inspected(&id, Ok(details));
+        assert_eq!(room.reviewable(&id, &sha).unwrap().number, 8);
+        assert!(room.reviewable(&id, &"b".repeat(40)).is_err());
+        assert!(room.reviewable("other", &sha).is_err());
+        room.paused = true;
+        assert!(room.reviewable(&id, &sha).is_err());
     }
 
     #[test]
