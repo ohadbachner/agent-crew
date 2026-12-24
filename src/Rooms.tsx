@@ -112,12 +112,12 @@ export function Start({ command, create, cancel, storageWarning }: { command: st
     </label>
     {invalid && <p role="alert">Use a shorter goal without credentials.</p>}
     <fieldset className="rm-manager">
-      <legend>Who manages the room?</legend>
+      <legend>Which agent coordinates the chats?</legend>
       <div>{providers.map(p =>
         <button type="button" key={p} disabled={busy} aria-pressed={manager === p} onClick={() => choose(p)}>
           {harnessLogo(p,19)}{names[p]}{manager === p && <span aria-hidden="true">✓</span>}
         </button>)}</div>
-      <small>You own the plan and assign work. The manager coordinates the chats.</small>
+      <small>You own the plan and decide who gets work.</small>
     </fieldset>
     <PlanFields plan={plan} change={design} disabled={busy}/>
     <div className="rm-actions">

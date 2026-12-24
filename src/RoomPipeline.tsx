@@ -68,9 +68,9 @@ export function RoomPipeline(props:Props) {
   const {room,post,disabled}=props;
   return <section className="rm-pipeline" aria-label="Task pipeline">
     <header><h3>Pipeline</h3>
-      <small>Your plan</small>
+      <small>{room.plan?"Your plan":"Default stages"}</small>
       <button type="button" disabled={disabled} className="personal-link" onClick={()=>edit(!editing)}>
-        {editing?"Close editor":"Edit plan"}
+        {editing?"Close editor":room.plan?"Edit plan":"Set up plan"}
       </button>
     </header>
     {editing && <PlanEditor saved={room.plan??undefined} disabled={disabled} close={()=>edit(false)} save={plan=>post({action:"set_plan",plan})}/>}
@@ -90,7 +90,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
   const running=room.team?.state==="active" && room.team.parts.some(p=>p.entry===report?.task && !p.done);
   const bad=report?.checks?.failed && !report.checks.stale || other.some(s=>s.state==="failed");
   return <>
-    {plan.outcome && <p className="rp-goal">{plan.outcome}</p>}
+    {plan.outcome && <p className="rp-goal"><small>Goal · </small>{plan.outcome}</p>}
     <div className="rp-heading">
       <div>{title && <strong>{title}</strong>}
         <span role="status" data-state={bad?"failed":room.paused||pending?"waiting":focus.state}>{summary}</span>
@@ -114,6 +114,8 @@ function Progress({room,openEntry,disabled,post}:Props) {
     {shown && <div className="rm-evidence">
       <Source step={shown}/>
       {shown.step==="preview" && image?.image && <>
+        <small>Task screenshot{image.from!=="you" && image.from!=="crew" && " from "+names[image.from]} · {time(image.at)}
+          {steps.some(s=>s.step==="build" && s.at && s.at>image.at) && " · Before this build"}</small>
         <Screenshot key={image.id} room={room.id} entry={image.id} image={image.image} agent disabled={disabled}
           remove={()=>void post({action:"remove_image",reply_to:image.id})}/>
         <button type="button" className="personal-link" onClick={()=>openEntry(image.id)}>View task image in chat</button>

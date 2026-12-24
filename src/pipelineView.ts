@@ -82,9 +82,11 @@ export function pipelineView(room: Room) {
   if(report?.checks && !report.checks.stale && report.checks.failed) summary="GitHub checks failed";
   if (!report && room.pipeline?.state) summary="Ready for the next task";
   const pending=room.pendingStarts?.find(p=>!room.pipeline || p.entry>room.pipeline.task);
+  // The last team can remain in the room while a different task is tracked.
+  const sameTeam=report?.source!=="named" && (!room.team?.parts || room.team.parts.some(p=>p.entry===report?.task));
+  if (sameTeam && room.team?.state === "limit") summary = "Team message limit reached";
+  if (sameTeam && room.team?.state === "stopped") summary = "Work stopped";
   if (pending) summary = "Waiting for pickup";
-  if (room.team?.state === "limit") summary = "Team message limit reached";
-  if (room.team?.state === "stopped") summary = "Work stopped";
   if (room.paused) summary = "Sharing paused";
   const previous=report?.previous ?? (!report?room.pipeline:null);
   return { steps, summary, focus, report, previous, other, pending, plan, reconnect: summary === reconnect ? "" : reconnect };

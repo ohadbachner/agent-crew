@@ -107,6 +107,7 @@ test("waiting stages are visible on old rooms and cannot issue a command", () =>
   const {steps,summary}=pipeline.pipelineView(room);
   assert.deepEqual(steps.map(s=>s.step),["plan","build","test","review","preview","merge","install"]);
   assert.ok(steps.every(s=>s.state==="waiting"));
+  assert.match(board(room), /Set up plan/);
   assert.equal(summary,"No task reports yet");
   const html=renderToStaticMarkup(createElement(rooms.Mission,{room,agents:[]}))
     .split('aria-label="Task pipeline"')[1].split("</section>")[0];
@@ -228,6 +229,15 @@ test("live pipeline displays both participants, distinct evidence, receipts and 
   assert.match(board(r),/Confirmed by Agent Crew/);
   r.pipeline.steps[1].verified=false;
   assert.doesNotMatch(board(r),/Confirmed by Agent Crew/);
+});
+test("a stopped earlier team cannot mask a new task or a new pickup",()=>{
+  const r=fixture();
+  r.team={state:"stopped",parts:[{name:"codex",entry:2,done:false}]};
+  r.pipeline={task:2,state:"active",steps:[]};
+  r.pendingStarts=[{entry:3,name:"claude"}];
+  assert.equal(pipeline.pipelineView(r).summary,"Waiting for pickup");
+  r.pipeline={task:4,source:"named",state:"active",steps:[report("build","active")]};
+  assert.match(pipeline.pipelineView(r).summary,/Build in progress/);
 });
 test("only a shared non-removed screenshot for current work can appear in the pipeline",()=>{
   const r=fixture();

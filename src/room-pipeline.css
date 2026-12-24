@@ -79,7 +79,7 @@
 .rm .rp-proof p { margin-top: 5px; white-space: pre-wrap; }
 .rm-pipeline .rm-evidence { align-items: start; }
 .rm-pipeline .rm-shot { width: 100%; }
-.rm-pipeline .rm-shot-open img { width: 100%; max-height: 38vh; object-fit: contain; }
+.rm-pipeline .rm-shot-open img { width: 100%; max-height: 50vh; object-fit: contain; }
 .rp-progress { margin-block: 8px; }
 .rp-progress progress { flex: 1; height: 5px; border: none; border-radius: 6px; overflow: hidden; appearance: none; }
 .rp-progress progress::-webkit-progress-bar { background: var(--chip); }

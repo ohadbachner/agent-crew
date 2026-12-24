@@ -41,7 +41,10 @@ test("both tool commands quote the same installed path", () => {
 test("creating a room uses the app and requires a goal", () => {
   const html = renderToStaticMarkup(createElement(ui.Start, { command: "/app", create: async () => {}, cancel: () => {} }));
   assert.match(html, /Room goal/);
-  assert.match(html, /Who manages the room/);
+  assert.match(html, /Which agent coordinates the chats/);
+  assert.match(html, /You own the plan/);
+  for (const label of ["Plan only","Build &amp; review","Full release","Stages and leads","What does done look like?"])
+    assert.ok(html.includes(label),label);
   assert.match(html, /type="submit"[^>]*disabled/);
   assert.match(html, /Create room/);
   assert.match(html, /Cancel/);

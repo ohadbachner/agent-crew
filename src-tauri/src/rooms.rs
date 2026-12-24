@@ -430,8 +430,12 @@ pub fn fixture_host() -> io::Result<()> {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let plan = serde_json::from_value(json!({
+            "revision":0,"outcome":"Verify the discount total",
+            "stages":[{"step":"build","lead":"codex"},{"step":"review","lead":"claude"}]
+        }))?;
         let id = rooms
-            .create("Test discounts".into(), manager)
+            .create_with_plan("Test discounts".into(), manager, Some(plan))
             .map_err(io::Error::other)?;
         let setup = &rooms.0[0].snapshot()["setup"];
         writeln!(pipe, "{}", json!({"ready":true,"room":id,"setup":setup}))?;
