@@ -37,6 +37,7 @@ export type Room = {
   pipeline?: Pipeline | null;
   brief?: Brief;
   links?: AppLink[];
+  chatAudience?: string[][];
   subcrews?: Subcrew[];
   tracking?: Tracking | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;

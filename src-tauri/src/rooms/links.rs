@@ -160,6 +160,19 @@ impl Room {
                 .collect(),
         )
     }
+    /// Linked apps that receive what the user writes to everyone. Windows
+    /// return this with a message, so a changed audience stops the send.
+    pub(super) fn chat_audience(&self) -> Vec<(String, String)> {
+        self.links
+            .iter()
+            .filter(|l| l.joined())
+            .filter_map(|l| {
+                let name = json!(l.seat.app).as_str()?.to_string();
+                Some((name, l.seat.chat_since?.to_string()))
+            })
+            .collect()
+    }
+
     /// Messages sent before the user turned chat on are never shared.
     pub(super) fn set_link_chat(&mut self, target: &str, on: bool) -> Result<(), &'static str> {
         if on && self.paused {
@@ -209,7 +222,7 @@ impl Room {
             .links
             .iter()
             .find(|l| l.seat.app == app)
-            .and_then(|l| l.seat.chat_since);
+            .and_then(|l| l.seat.chat_since.map(|id| id.max(l.seat.since_entry)));
         e.from == "you"
             && e.kind == "message"
             && e.to == "both"
@@ -443,6 +456,8 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
             link.seat.digest = Some(identity);
             link.seat.since_entry = next;
             link.seat.task = None;
+            // A new connector may be another chat. The user decides again.
+            link.seat.chat_since = None;
             link.last_update = None;
         }
         Call::Check {} => {}
@@ -587,7 +602,7 @@ pub fn stdio(name: &str) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::tests::paired;
     use super::*;
 
@@ -883,6 +898,17 @@ mod tests {
         }
     }
 
+    pub fn join_devin(rooms: &mut Rooms, key: char) {
+        // An app that quit no longer reports that it is running.
+        for link in &mut rooms.0[0].links {
+            link.pulse = None;
+        }
+        let code = issue(rooms, "devin");
+        let mut request = req(App::Devin, Call::Join { code });
+        request.key = key.to_string().repeat(32);
+        process(rooms, request).unwrap();
+    }
+
     #[test]
     fn linked_chat_is_opt_in_and_never_shares_private_or_earlier_messages() {
         let (mut rooms, codex, _) = paired();
@@ -984,23 +1010,34 @@ mod tests {
         let text = serde_json::to_value(rooms.0[0].saved().unwrap()).unwrap();
         rooms.0[0] = Room::restore(serde_json::from_value(text).unwrap()).unwrap();
         rooms.0[0].paused = false;
-        // Reconnecting the same app still delivers what the user is waiting on.
+        // A replacement connector never inherits chat or its predecessor's messages.
         let code = issue(&mut rooms, "devin");
         let mut fresh = req(App::Devin, Call::Join { code });
         fresh.key = "e".repeat(32);
-        assert_eq!(count(&process(&mut rooms, fresh).unwrap()), Some(1));
+        assert_eq!(count(&process(&mut rooms, fresh).unwrap()), None);
         assert!(process(&mut rooms, req(App::Devin, answer(devin, "Old key"))).is_err());
 
         let as_devin = |call| Request {
             key: "e".repeat(32),
             ..req(App::Devin, call)
         };
-        rooms.0[0].set_link_chat("devin", false).unwrap();
-        assert_eq!(
-            process(&mut rooms, as_devin(answer(devin, "Hi"))),
-            Err(CHAT_OFF)
-        );
+        for turn_off in [false, true] {
+            if turn_off {
+                rooms.0[0].set_link_chat("devin", true).unwrap();
+                rooms.0[0].set_link_chat("devin", false).unwrap();
+            }
+            assert_eq!(
+                process(&mut rooms, as_devin(answer(devin, "Hi"))),
+                Err(CHAT_OFF)
+            );
+        }
+        // Not even a save with an older starting point reopens old messages.
         rooms.0[0].set_link_chat("devin", true).unwrap();
+        rooms.0[0].links[1].seat.chat_since = Some(0);
+        let text = serde_json::to_value(rooms.0[0].saved().unwrap()).unwrap();
+        rooms.0[0] = Room::restore(serde_json::from_value(text).unwrap()).unwrap();
+        rooms.0[0].paused = false;
+        assert!(process(&mut rooms, as_devin(answer(devin, "Hi"))).is_err());
         assert_eq!(
             count(&process(&mut rooms, as_devin(Call::Check {})).unwrap()),
             Some(0)

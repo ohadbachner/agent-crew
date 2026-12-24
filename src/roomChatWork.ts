@@ -1,5 +1,5 @@
 import { redact } from "./privacy";
-import { recipientSessions, seat, type Recipient, type Target } from "./roomTeam";
+import { memberSessions, seat, type Recipient, type Target } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export function invalidTask(text: string) {
@@ -20,7 +20,7 @@ export type ChatIntent = StartDraft | "chat";
 
 const start = /^(?:so[, ]+)?(?:please +)?start +(?:to +work|work(?:ing)?)(?: +now)?(?:[.!]*|(?: +on(?: +|$)| *: *)(.*))$/i;
 const question = /[?？؟]/u;
-const roster = (room: Room) => JSON.stringify(recipientSessions(room));
+const roster = (room: Room) => JSON.stringify(memberSessions(room));
 
 // Reuse only the user's own shared request. Never turn an agent's proposal,
 // a private conversation or a screenshot into task instructions.

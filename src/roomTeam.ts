@@ -35,8 +35,14 @@ export function openRequests(room: Room) {
 }
 
 // Sent only across the local window boundary, never to another chat.
-export function recipientSessions(room: Room) {
+export function memberSessions(room: Room) {
   return room.members.map(m => [seat(m), m.id]);
+}
+
+// Also names the linked apps that read chat, so another window's change
+// stops a message before it reaches someone the user didn't see.
+export function recipientSessions(room: Room) {
+  return [...memberSessions(room), ...room.chatAudience ?? []];
 }
 
 // Reopen confirmations when the membership changes. Drafts have a separate

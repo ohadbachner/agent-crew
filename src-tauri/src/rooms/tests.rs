@@ -2412,6 +2412,31 @@ fn window_actions_require_the_sessions_shown_at_send_time() {
 }
 
 #[test]
+fn a_window_cannot_send_after_a_linked_app_gains_loses_or_replaces_chat() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let mut shown = vec![
+        ("codex".to_string(), codex.session.id),
+        ("claude".to_string(), claude.session.id),
+    ];
+    let members = shown.clone();
+    links::tests::join_devin(&mut rooms, 'a');
+    assert!(verify_audience(&rooms, &id, &shown).is_ok());
+    rooms.human(&id, text("link_chat", "devin", "")).unwrap();
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    shown.extend(rooms.0[0].chat_audience());
+    assert!(verify_audience(&rooms, &id, &shown).is_ok());
+    links::tests::join_devin(&mut rooms, 'b');
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    assert!(verify_audience(&rooms, &id, &members).is_ok());
+    // The same app with chat turned on again is still a new audience.
+    rooms.human(&id, text("link_chat", "devin", "")).unwrap();
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    rooms.human(&id, text("unlink_chat", "devin", "")).unwrap();
+    assert!(verify_audience(&rooms, &id, &members).is_ok());
+}
+
+#[test]
 fn active_team_start_stays_visible_until_replaced_in_a_busy_room() {
     let (mut rooms, _, _) = paired();
     let first = begin(&mut rooms, "both");

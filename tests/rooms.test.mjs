@@ -469,7 +469,7 @@ test("subcrew plans show goals and responsibilities while protecting membership 
 test("linked apps join the chat only after the user turns it on", async () => {
   const {linkedReceipts,waitingFor}=await server.ssrLoadModule("/src/RoomLinks.tsx");
   const {chatIntent}=await server.ssrLoadModule("/src/roomChatWork.ts");
-  const {draftKey,draftKeys}=await server.ssrLoadModule("/src/roomTeam.ts");
+  const {draftKey,draftKeys,recipientSessions}=await server.ssrLoadModule("/src/roomTeam.ts");
   const base={at:Date.now(),delivery:"room",kind:"message",from:"you",to:"both"};
   const room={...fixture(),links:[{app:"devin",code:null,status:"linked",lastSeen:9,sinceEntry:1}],entries:[
     {...base,id:1,text:"Earlier"},
@@ -504,5 +504,8 @@ test("linked apps join the chat only after the user turns it on", async () => {
   assert.match(chatIntent(on,"both","/work @devin test").problem,/isn’t in this crew/);
   assert.notEqual(chatIntent({...on,entries:on.entries.slice(0,3)},"both","start work").source?.id,3);
   assert.ok(draftKeys(on).has(draftKey(on,"devin")));
+  // Turning chat on again, for example in another window, retires the old draft.
+  assert.ok(!draftKeys({...on,links:[{...on.links[0],chatSince:6}]}).has(draftKey(on,"devin")));
+  assert.deepEqual(recipientSessions({...on,chatAudience:[["devin","2"]]}).at(-1),["devin","2"]);
   assert.ok(!draftKeys(room).has(draftKey(room,"devin")));
 });

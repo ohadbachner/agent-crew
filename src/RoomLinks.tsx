@@ -80,6 +80,7 @@ export function InviteApps({links,disabled,post,ready,room}:Props & {links:AppLi
       </div>
       {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
         <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
+      {state==="Offline" && chats && <small>After it reconnects, turn on chat again.</small>}
       {seen && !invite && <div className="rm-link-chat">
         {!chats ? <small>Chat is off. Turn it on to let {name} read and answer new messages to everyone. Private messages and screenshots stay hidden.</small> :
           unanswered ? <><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Agent Crew can’t wake this app, so ask it to check in.</small>

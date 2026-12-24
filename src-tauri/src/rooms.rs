@@ -554,6 +554,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
             let mut row = room.snapshot();
             if room.members.len() >= 2 {
                 row["tracking"] = tracking::view(room);
+                row["chatAudience"] = json!(room.chat_audience());
                 if linking {
                     row["links"] = room.link_view();
                 }
@@ -579,8 +580,9 @@ fn verify_audience(
     if room
         .members
         .iter()
-        .map(|m| (&m.name, &m.chat.session.id))
-        .eq(expected.iter().map(|(name, session)| (name, session)))
+        .map(|m| (m.name.clone(), m.chat.session.id.clone()))
+        .chain(room.chat_audience())
+        .eq(expected.iter().cloned())
     {
         return Ok(());
     }
