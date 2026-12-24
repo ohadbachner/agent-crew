@@ -60,7 +60,7 @@ This registers a local MCP tool with each client. Keep Agent Crew running. Open 
 
 1. Choose **New room**. If you have no rooms, the form is already open. Enter a goal, choose the manager and click **Create room**.
 2. Use **Copy for Codex** and **Copy for Claude Code**. Paste each invitation into its own saved chat. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
-3. Check the folder and the last six characters of each chat ID. **Paired** means the two chats joined. It doesn't indicate that either is working. Open **Roles and assignments**, choose a chat, enter a task and select **Assign**.
+3. Check the folder and open **Details** under each chat to verify its ID. **Chats paired** means both chats joined. Look at the activity label beside each name to see who is working.
 
 To open another room, choose **New room** and use two different chats. Each chat can join one room. Use the room list or the dropdown in the side panel to switch. Expand the side panel to open the same room on the dashboard.
 
@@ -72,15 +72,19 @@ You can also start from either chat. Say “Use the Agent Crew mission tool to i
 
 ### Follow the work
 
-You can switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
+Choose **Assign task** or **Change task** under Codex or Claude Code. Each draft stays with that chat. When you press **Assign**, everyone in the room can see the task.
 
-Follow the arrows between the chats and read their messages under **Room chat**. Either agent can ask a question or request a review. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
+The two columns show each chat’s task and latest shared work report. Use **View request** to jump straight to an open review or question. The activity label comes from the matching local session on this Mac. It can show recent tool use or a request for your permission. **Turn finished** means the chat finished a response. The task may still need work.
 
-Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. **Last edit** comes from local activity and may differ from the plan.
+Open **Roles** to switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
+
+The line under the two chats shows who needs to respond or whether you need to resolve a file conflict. Read the full exchange under **Room chat**. Either agent can ask a question or request a review. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
+
+Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. Open **Details** for handoffs, the chat ID, and the last local edit attempt. That attempt can predate the assignment or fail.
 
 ### Talk to both agents
 
-In **Room chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Use **Roles and assignments** to give out work.
+In **Room chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Assign work directly under the chat you choose.
 
 **Queued** and **In inbox** confirm delivery to a client. **Checked** means its mission tool retrieved the message. **Replied** means the agent posted its answer here. Busy chats may take another turn. If a chat only answers inside its own client, say “Check Agent Crew and answer my message in the room using reply with its message number.”
 

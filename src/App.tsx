@@ -62,6 +62,7 @@ export default function App() {
   const setPage = (page: Page) => navigate({ page });
   const prefs = usePreferences();
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [scannedAt, setScannedAt] = useState(0);
   const [sources, setSources] = useState<Source[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hours, setHours] = useState(selectedHours);
@@ -79,6 +80,7 @@ export default function App() {
       const result = await readCrew(hours, current);
       if (!result) return;
       setProjects(result);
+      setScannedAt(Date.now());
       setError(null);
     } catch (e) {
       setError(redact(String(e)));
@@ -253,7 +255,7 @@ export default function App() {
         {error && <div className="banner">{error}</div>}
 
         {page ? <main className="crew personal-page" key={page}>
-          {page === "rooms" ? <Rooms agents={all} requestedRoom={requestedRoom} close={() => setPage(null)} /> :
+          {page === "rooms" ? <Rooms agents={all} scannedAt={error ? 0 : scannedAt} requestedRoom={requestedRoom} close={() => setPage(null)} /> :
           page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
             page === "updates" ? <WhatsNew onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
         </main> : <main className="crew" data-view={view}>

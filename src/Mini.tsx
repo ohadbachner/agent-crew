@@ -50,7 +50,7 @@ export default function Mini() {
   useEffect(() => { writeLocal(DRAFTS, sending || drafts.current.size > 0); }, [sending]);
   const [setup, setSetup] = useState(false);
   const body = useRef<HTMLDivElement>(null);
-  const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ agents: Agent[]; hours: string; scannedAt: number } | null>(null);
   const agents = useMemo(() => snapshot ? withNames(snapshot.agents, prefs) : undefined, [snapshot, prefs]);
   usePromptActivity(agents);
   const [mode, setMode] = useState<Mode>(() => {
@@ -76,9 +76,10 @@ export default function Mini() {
     const hours = selectedHours();
     try {
       const projects = await readCrew(hours, () => current() && hours === selectedHours());
-      if (projects) setSnapshot({ agents: projects.flatMap((p) => p.agents), hours });
+      if (projects) setSnapshot({ agents: projects.flatMap((p) => p.agents), hours, scannedAt: Date.now() });
     } catch {
       // Keep the last complete snapshot and its original time window.
+      if (current()) setSnapshot(last => last && { ...last, scannedAt: 0 });
     }
   }), []);
 
@@ -181,7 +182,7 @@ export default function Mini() {
       {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
         {page === "rooms" && expandFailed && <p role="alert" className="mini__empty">Couldn’t open Rooms in the dashboard. Please try again.</p>}
-        {page === "rooms" ? <Rooms agents={agents ?? []} onRoomChange={setRoomId} close={() => show(null)} /> :
+        {page === "rooms" ? <Rooms agents={agents ?? []} scannedAt={snapshot?.scannedAt ?? 0} onRoomChange={setRoomId} close={() => show(null)} /> :
           page === "settings" ? <Settings onClose={() => show(null)} onUpdates={() => show("updates")} /> :
           page === "updates" ? <WhatsNew onClose={() => show(null)} /> :
           page === "report" ? <DailyReport onClose={() => show(null)} /> : <>

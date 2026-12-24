@@ -4,6 +4,7 @@ import { HARNESS, harnessLogo } from "./logos";
 import { Button } from "./affect/button";
 import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
+import { connectionLabel, localChat, workReport, workStatus } from "./roomWork";
 import type { Agent } from "./types";
 import "./rooms.css";
 
@@ -139,42 +140,78 @@ function Link() {
   </div>;
 }
 
-function Person({ member: m, lead, agents }: { member: Member; lead: boolean; agents: Agent[] }) {
-  const agent = agents.find(a => a.source === m.provider && a.id === m.id && a.cwd === m.cwd);
-  const latest = agent?.files.at(-1);
-  return <section className="rm-person">
-    <div>{harnessLogo(m.provider, 21)}<strong>{HARNESS[m.provider].name}</strong>
-      <span className="rm-role" data-lead={lead}>{lead ? "Manager" : "Worker"}</span>
-    </div>
-    <small className="rm-state" data-tone={m.connected === false ? "warn" : "ok"}>
-      {m.connected === false ? "Waiting to reconnect" : "Paired"} · {m.id.slice(-6)}
-    </small>
-    <h3>{m.task || "Waiting for your assignment"}</h3>
-    {m.progress && <p className="rm-progress">{m.progress}</p>}
-    {(agent || m.files.length > 0 || m.excluded.length > 0 || m.progress) &&
-      <details className="rm-info">
-        <summary>Chat details{m.files.length > 0 && " · " + m.files.length + " planned"}</summary>
-        {agent && <small>{agent.title}{agent.branch && " · " + agent.branch}</small>}
-        {m.progress && <p>{m.progress}</p>}
-        {m.files.map(file => <div key={file} className="rm-file">Plans to edit <code>{file}</code></div>)}
-        {m.excluded.map(file => <div key={file} className="rm-file">Handed off <code>{file}</code></div>)}
-        {latest && <div className="rm-file">Last edit <code>{latest}</code></div>}
-      </details>}
-  </section>;
-}
+type WorkProps = { room: Room; post: Post; disabled: boolean };
 
-function Flow({ room }: { room: Room }) {
-  const [manager, worker] = room.members;
-  const messages = room.entries.filter(e =>
-    (e.from === manager.provider && e.to === worker.provider) ||
-    (e.from === worker.provider && e.to === manager.provider));
-  const last = messages.at(-1);
-  const forward = messages.filter(e => e.from === manager.provider).length;
-  const summary = last ? names[last.from] + " → " + names[last.to] + " · " + (kinds[last.kind] ?? "Message") : "Ready for a conversation";
-  return <div className="rm-flow" aria-label={summary} role="img" title={summary}>
-    <div data-live={last?.from === manager.provider}>→ <b>{forward}</b></div>
-    <div data-live={last?.from === worker.provider}>← <b>{messages.length - forward}</b></div>
-  </div>;
+function Person({ member: m, agents, room, post, disabled }: WorkProps & { member: Member; agents: Agent[] }) {
+  const agent = localChat(m, agents);
+  const latest = agent?.files.at(-1);
+  const status = workStatus(m, agent);
+  const report = workReport(room, m);
+  const name = names[m.provider];
+  const request = room.entries.find(e => e.id === room.pending && e.to === m.provider);
+  const incoming = request && (request.kind === "review" || request.kind === "ask") ? request : null;
+  const draft = tasks.useDraft(room.id, m.provider, "fixed");
+  const [editing, edit] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeEditor = () => {
+    edit(false);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
+  const action = draft.text ? "Continue draft" : m.task ? "Change task" : "Assign task";
+  const [expanded, expand] = useState(false);
+  const invalid = new TextEncoder().encode(draft.text.trim()).length > 1000 || redact(draft.text) !== draft.text;
+  const headline = m.task || (incoming ? (incoming.kind === "review" ? "Review for " : "Question from ") + names[incoming.from] : "");
+  const excerpt = report?.entry ?? incoming;
+  const date = excerpt && new Date(excerpt.at);
+  const label = report?.label ?? (incoming?.kind === "review" ? "Review request" : "Open question");
+  return <section className="rm-person" aria-label={name + " work"}>
+    <header>{harnessLogo(m.provider, 23)}
+      <strong>{HARNESS[m.provider].name}</strong>
+      <small>{room.manager === m.provider ? "Manager" : "Worker"}</small>
+      <span className="rm-state" data-tone={status.tone}>{status.label}</span>
+    </header>
+    <div className="rm-work-body">
+      {headline ? <h3>{headline}</h3> : !excerpt && <h3 className="rm-empty">No task assigned</h3>}
+      {excerpt && date && <div className="rm-report">
+        <small>{label} · <time title={date.toLocaleString()}>{date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></small>
+        <p className={expanded ? "" : "rm-progress"}>{excerpt.text}</p>
+      </div>}
+      {m.files.length > 0 && <div className="rm-file">Plans to edit <code>{m.files[0]}</code>{!expanded && m.files.length > 1 && " and more"}</div>}
+      <div className="rm-more" hidden={!expanded}>
+        <small>{m.connected === false ? "Disconnected" : "Paired"} · {m.id.slice(-6)}{agent?.branch && " · " + agent.branch}</small>
+        {m.progress && m.progress !== excerpt?.text && <p><small>Earlier update</small><br/>{m.progress}</p>}
+        {m.files.slice(1).map(file => <div key={file} className="rm-file">Plans to edit <code>{file}</code></div>)}
+        {m.excluded.map(file => <div key={file} className="rm-file">Handed off <code>{file}</code></div>)}
+        {latest && <div className="rm-file">Last edit attempt on this Mac <code>{latest}</code></div>}
+      </div>
+    </div>
+    <footer>
+      <button type="button" className="rm-detail" aria-label={name + " details"} aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+        {expanded ? "Hide details" : "Details"} <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none"/></svg>
+      </button>
+      {!editing && <Button ref={trigger} size="sm" variant="secondary" aria-label={action + " for " + name} disabled={disabled}
+        onClick={()=>edit(true)}>{action}</Button>}
+    </footer>
+    {editing && <form className="rm-task" onSubmit={async e => {
+      e.preventDefault();
+      if (disabled || invalid || !draft.text.trim()) return;
+      if (await post({action:"task", target:m.provider, text:draft.text.trim()})) {
+        draft.clear();
+        closeEditor();
+      }
+    }}>
+      <label>Task for {name}
+        <input autoFocus disabled={disabled} maxLength={1000} value={draft.text} placeholder={"What should " + name + " do?"}
+          onChange={e=>draft.change(e.target.value)} onKeyDown={e=>{ if (e.key === "Escape") closeEditor(); }}/>
+      </label>
+      {invalid && <small role="alert">Use a shorter task without credentials.</small>}
+      <div className="rm-actions">
+        <small>Shared with the room</small>
+        <Button size="sm" variant="ghost" disabled={disabled} onClick={closeEditor}>Hide</Button>
+        <Button size="sm" type="submit" disabled={disabled || invalid || !draft.text.trim()}>Assign</Button>
+      </div>
+    </form>}
+  </section>;
 }
 
 function Architect({room, post, disabled}: {room: Room; post: Post; disabled: boolean}) {
@@ -200,28 +237,35 @@ function Architect({room, post, disabled}: {room: Room; post: Post; disabled: bo
 const tasks = createDrafts<Provider>();
 const messages = createDrafts<Provider | "both">();
 
-function Assignments({ room, post, disabled }: {room: Room; post: Post; disabled: boolean}) {
-  const { target, choose, text: task, change: edit, clear, hasText } = tasks.useDraft(room.id, room.members[0].provider);
+function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { agents: Agent[]; showRequest?: () => void }) {
   const worker = room.members[1].provider;
-  return <details className="rm-assign">
-    <summary>Roles and assignments <small>{providers.some(hasText) ? "Unsent task" : room.delegate ? "Manager can assign" : "You assign work"}</small></summary>
-    <form onSubmit={async e => {
-      e.preventDefault();
-      if (!disabled && task.trim() && await post({ action: "task", target, text: task })) clear();
-    }}>
-      <select aria-label="Assign to" value={target} disabled={disabled} onChange={e=>choose(e.target.value as Provider)}>
-        {room.members.map(m=><option key={m.provider} value={m.provider}>{names[m.provider]}{target !== m.provider && hasText(m.provider) && " · Draft"}</option>)}
-      </select>
-      <input aria-label="Assignment" placeholder="What should they do?" value={task} maxLength={1000} disabled={disabled} onChange={e=>edit(e.target.value)}/>
-      <Button size="sm" type="submit" disabled={disabled || !task.trim()}>Assign</Button>
-    </form>
-    <div className="rm-actions">
-      <Button size="sm" variant="secondary" disabled={disabled || !!room.pending} onClick={()=>post({action:"manager",target:worker})}>Make {names[worker]} manager</Button>
-      <label><input type="checkbox" checked={room.delegate} disabled={disabled}
-        onChange={()=>post({action:room.delegate ? "revoke":"delegate"})}/> Let the manager assign the worker</label>
+  const [roles, setRoles] = useState(false);
+  const connected = !room.paused && room.members.every(m => m.connected !== false);
+  return <section className="rm-work" aria-label="Work by chat">
+    <div className="rm-pair">
+      {room.members.map(m => <Person key={m.provider} member={m} agents={agents} room={room} post={post} disabled={disabled}/>)}
     </div>
-    <small>Assignments are shared. {room.pending ? "Close the request before switching roles." : "Switching roles keeps each chat’s task and returns assignments to you."}</small>
-  </details>;
+    <div className="rm-connection" data-connected={connected}>
+      <Link/><div className="rm-relation">
+        <span role="status">{connectionLabel(room)}</span>
+        {showRequest && <button type="button" className="personal-link" onClick={showRequest}>View request</button>}
+      </div>
+      <button type="button" className="rm-detail" aria-expanded={roles} onClick={()=>setRoles(!roles)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" strokeWidth="1.4" aria-hidden="true">
+          <path d="M1 5h7m4 0h3M1 11h3m4 0h7"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="11" r="2"/>
+        </svg>
+        Roles <span>{room.delegate ? "Manager can assign" : "You assign work"}</span>
+      </button>
+    </div>
+    {roles && <div className="rm-roles">
+      <div className="rm-actions">
+        <Button size="sm" variant="secondary" disabled={disabled || !!room.pending} onClick={()=>post({action:"manager",target:worker})}>Make {names[worker]} manager</Button>
+        <label><input type="checkbox" checked={room.delegate} disabled={disabled}
+          onChange={()=>post({action:room.delegate ? "revoke":"delegate"})}/> Let the manager assign the worker</label>
+      </div>
+      <small>{room.pending ? "Close the request before switching roles." : "Switching roles keeps each chat’s task and returns assignments to you."}</small>
+    </div>}
+  </section>;
 }
 
 function receipt(entry: Entry) {
@@ -292,6 +336,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   const recent = visibleEntries(room, history, search ?? "");
   const latest = useRef<HTMLDivElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
+  const requestRow = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const lastId = room.entries.at(-1)?.id;
   useEffect(() => {
@@ -340,11 +385,16 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => names[m.provider]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and say “Check Agent Crew”. Then choose Resume.</p></div>
         <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this room. Wait for me to resume sharing."/>
       </div> : room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
-      <div className="rm-pair">
-        <Person member={room.members[0]} agents={agents} lead /><Flow room={room} />
-        <Person member={room.members[1]} agents={agents} lead={false} />
-      </div>
-      <Assignments room={room} post={post} disabled={disabled} />
+      <TeamWork room={room} agents={agents} post={post} disabled={disabled} showRequest={pending ? () => {
+        following.current = false;
+        setSearch(null);
+        requestAnimationFrame(() => {
+          const row = requestRow.current;
+          if (row?.dataset.entry !== String(pending.id)) return;
+          row.focus({ preventScroll:true });
+          row.scrollIntoView({block:"center"});
+        });
+      } : undefined} />
       {room.notices >= 8 && <div className="rm-alert">Automatic notices are on hold. Both chats can still check the room.
         <Button size="sm" disabled={disabled} onClick={() => post({action:"renew"})}>Allow 8 more notices</Button></div>}
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
@@ -371,7 +421,12 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
             following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
           }}>
         {!recent.length && search?.trim() && <p className="rm-note">No messages match your search.</p>}
-        {recent.map(e=><div ref={e.id===lastId?latest:undefined} className="rm-entry" key={e.id} data-pending={e.id === room.pending}>
+        {recent.map(e=><div key={e.id} className="rm-entry" data-entry={e.id} data-pending={e.id === room.pending}
+          tabIndex={e.id === room.pending ? -1 : undefined}
+          ref={node => {
+            if (e.id === lastId) latest.current = node;
+            if (e.id === room.pending) requestRow.current = node;
+          }}>
           <span className="rm-avatar">{e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(e.from,17)}</span>
           <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
@@ -392,7 +447,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           <button type="submit" disabled={disabled || !draft.text.trim()} aria-label="Send message">↑</button>
         </form>
       </section>
-      <p className="rm-note">Messages to both are visible to the Architect. Private messages and replies stay with you and the selected chat. Use Roles and assignments to give out work.</p>
+      <p className="rm-note">Messages to both are visible to the Architect. Private messages and replies stay with you and the selected chat. Use the task button under each chat to assign work.</p>
       <Architect room={room} post={post} disabled={disabled} />
     </>}
   </article>;
@@ -484,12 +539,13 @@ export function selectedRoom(rooms: Room[], id: string) {
 
 let lastRoom = "";
 type RoomsProps = {
+  scannedAt: number;
   agents: Agent[];
   close: () => void;
   requestedRoom?: RoomRequest;
   onRoomChange?: (id: string | null) => void;
 };
-export function Rooms({ agents, close, requestedRoom, onRoomChange }: RoomsProps) {
+export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }: RoomsProps) {
   const [data, setData] = useState<Snapshot>();
   const [offline, setOffline] = useState(false);
   const [id, select] = useState(requestedRoom?.id ?? lastRoom);
@@ -573,7 +629,7 @@ export function Rooms({ agents, close, requestedRoom, onRoomChange }: RoomsProps
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
-        {selected ? <Mission key={selected.id} room={selected} agents={agents} command={data.command} send={async action => {
+        {selected ? <Mission key={selected.id} room={selected} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
           await call("mission_action", { id:selected.id, action });
           await refresh(()=>true);
           if (action.action === "disconnect") {
