@@ -1,7 +1,7 @@
 //! Read-only view of the exact commit a merge card would submit. Only the
 //! verified local window can ask, and only for a request that is on screen.
 //! Code and comments stay in that window. They never enter the room.
-use super::merge_github::{gh_up_to, Pull, CHANGED};
+use super::merge_github::{gh_up_to, Details, Pull, CHANGED};
 use super::*;
 
 const LOOKUP: &str = "Could not read the changes. Review them on GitHub.";
@@ -135,7 +135,8 @@ fn parse_patch(patch: &str) -> Option<Vec<Line>> {
 fn parse_file(v: &Value, sha: &str, budget: &mut usize) -> Result<File, &'static str> {
     // GitHub names the commit each file was read from. A push between the
     // card and this lookup must never show other code under the old commit.
-    // A removed file carries its last commit instead. See read.
+    // A removed file carries its last commit instead. The identity read after
+    // the list vouches for it.
     if v["ref"] != sha && v["status"] != "removed" {
         return Err(CHANGED);
     }
@@ -259,7 +260,7 @@ fn comments(pr: &Value) -> Option<Vec<Comment>> {
 
 const QUERY: &str = "query=query($owner:String!, $name:String!, $number:Int!) {
     repository(owner:$owner,name:$name) { pullRequest(number:$number) {
-        headRefOid changedFiles
+        changedFiles
         commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100) {
             pageInfo {hasNextPage}
             nodes { __typename ... on CheckRun {name status conclusion} ... on StatusContext {context state} }
@@ -272,12 +273,15 @@ const QUERY: &str = "query=query($owner:String!, $name:String!, $number:Int!) {
 }";
 const FILES: &str = "[.[]|{filename,previous:.previous_filename,status,additions,deletions,patch,ref:(.contents_url|split(\"ref=\")[1])}]";
 
-fn read(
+const IDENTITY: &str =
+    "{id,repo_id:.base.repo.id,base:.base.ref,sha:.head.sha,open:(.state==\"open\")}";
+
+fn list(
     pull: &Pull,
     sha: &str,
-    get: impl Fn(&[&str]) -> Option<String>,
-) -> Result<Review, &'static str> {
-    let (mut files, mut budget, mut full) = (vec![], ALL_LINES, false);
+    get: &impl Fn(&[&str]) -> Option<String>,
+) -> Result<(Vec<File>, bool), &'static str> {
+    let (mut files, mut budget) = (vec![], ALL_LINES);
     for page in 1..=PAGES {
         let route = format!("{}/files?per_page={PAGE}&page={page}", pull.api());
         let raw = get(&[&route, "--jq", FILES]).ok_or(LOOKUP)?;
@@ -285,32 +289,50 @@ fn read(
         for item in &items {
             files.push(parse_file(item, sha, &mut budget)?);
         }
-        full = items.len() == PAGE;
-        if !full {
-            break;
+        if items.len() < PAGE {
+            return Ok((files, false));
         }
     }
+    Ok((files, true))
+}
+
+fn read(
+    pull: &Pull,
+    card: &Details,
+    get: impl Fn(&[&str]) -> Option<String> + Sync,
+) -> Result<Review, &'static str> {
     let (owner, name) = pull.repo.split_once('/').ok_or(LOOKUP)?;
-    let graph: Value = get(&[
-        "graphql",
-        "-f",
-        QUERY,
-        "-f",
-        &format!("owner={owner}"),
-        "-f",
-        &format!("name={name}"),
-        "-F",
-        &format!("number={}", pull.number),
-    ])
-    .and_then(|raw| serde_json::from_str(&raw).ok())
-    .unwrap_or_default();
-    let pr = &graph["data"]["repository"]["pullRequest"];
-    match pr["headRefOid"].as_str() {
-        Some(head) if head != sha => return Err(CHANGED),
-        // Only the head read after the list vouches for removed files.
-        None if files.iter().any(|f| f.status == "removed") => return Err(LOOKUP),
-        _ => {}
+    let (listed, graph) = std::thread::scope(|s| {
+        let graph = s.spawn(|| {
+            let raw = get(&[
+                "graphql",
+                "-f",
+                QUERY,
+                "-f",
+                &format!("owner={owner}"),
+                "-f",
+                &format!("name={name}"),
+                "-F",
+                &format!("number={}", pull.number),
+            ])?;
+            serde_json::from_str::<Value>(&raw).ok()
+        });
+        (
+            list(pull, &card.sha, &get),
+            graph.join().ok().flatten().unwrap_or_default(),
+        )
+    });
+    let (files, full) = listed?;
+    // The same head shows other changes once the pull request targets another
+    // branch. Confirm the card's identity last, after everything was read.
+    let now = get(&[&pull.api(), "--jq", IDENTITY]).ok_or(LOOKUP)?;
+    let now: Value = serde_json::from_str(&now).map_err(|_| LOOKUP)?;
+    if now
+        != json!({"id":card.pr_id,"repo_id":card.repo_id,"base":card.base,"sha":card.sha,"open":true})
+    {
+        return Err(CHANGED);
     }
+    let pr = &graph["data"]["repository"]["pullRequest"];
     let more = if full {
         pr["changedFiles"]
             .as_u64()
@@ -319,12 +341,44 @@ fn read(
         Some(0)
     };
     Ok(Review {
-        sha: sha.into(),
+        sha: card.sha.clone(),
         files,
         more,
-        checks: checks(pr, sha),
+        checks: checks(pr, &card.sha),
         comments: comments(pr),
     })
+}
+
+fn open_card(
+    hub: &Hub,
+    id: &str,
+    audience: &[(String, String)],
+    request: &str,
+    sha: &str,
+) -> Result<(Pull, Details), &'static str> {
+    let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+    rooms.expire();
+    verify_audience(&rooms, id, audience)?;
+    let room = rooms.0.iter().find(|r| r.id == id).ok_or(OFFLINE)?;
+    room.reviewable(request, sha)
+}
+
+// The room stays usable while GitHub answers, so the card can be paused,
+// expired, decided or handed to another chat meanwhile. Check it again.
+fn review_card(
+    hub: &Hub,
+    id: &str,
+    audience: &[(String, String)],
+    request: &str,
+    sha: &str,
+    get: impl Fn(&[&str]) -> Option<String> + Sync,
+) -> Result<Review, &'static str> {
+    let card = open_card(hub, id, audience, request, sha)?;
+    let review = read(&card.0, &card.1, get)?;
+    if open_card(hub, id, audience, request, sha)? != card {
+        return Err(CHANGED);
+    }
+    Ok(review)
 }
 
 #[tauri::command]
@@ -339,16 +393,11 @@ pub async fn mission_merge_review(
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
     }
-    let pull = {
-        let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
-        rooms.expire();
-        verify_audience(&rooms, &id, &audience)?;
-        let room = rooms.0.iter().find(|r| r.id == id).ok_or(OFFLINE)?;
-        room.reviewable(&request, &sha)?
-    };
-    // The room stays usable while GitHub answers.
+    let hub = hub.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        read(&pull, &sha, |args| gh_up_to(args, PAGE_BYTES))
+        review_card(&hub, &id, &audience, &request, &sha, |args| {
+            gh_up_to(args, PAGE_BYTES)
+        })
     })
     .await
     .map_err(|_| LOOKUP)?
@@ -369,7 +418,7 @@ mod tests {
     }
     fn pr() -> Value {
         let page = json!({"hasNextPage":false});
-        json!({"headRefOid":sha(),"changedFiles":1,
+        json!({"changedFiles":1,
             "commits":{"nodes":[{"commit":{"oid":sha(),"statusCheckRollup":{"contexts":{"pageInfo":page,"nodes":[
                 {"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},
                 {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"TIMED_OUT"},
@@ -383,16 +432,39 @@ mod tests {
                 {"isResolved":true,"path":"a.ts","line":1,"comments":{"pageInfo":page,"nodes":[{"author":null,"body":"done"}]}},
                 {"isResolved":false,"path":"src/cart.ts","line":2,"comments":{"pageInfo":page,"nodes":[{"author":null,"body":"Why?"}]}}]}})
     }
-    fn answer(files: Value, pr: Value) -> Result<Review, &'static str> {
-        let pull = Pull::parse("https://github.com/team/shop/pull/7").unwrap();
-        read(&pull, &sha(), |args| {
-            Some(if args[0] == "graphql" {
-                json!({"data":{"repository":{"pullRequest":pr}}}).to_string()
-            } else {
-                assert!(args[0].starts_with("repos/team/shop/pulls/7/files?"));
-                files.to_string()
+    fn card() -> Details {
+        Details {
+            title: "Fix cart".into(),
+            base: "main".into(),
+            sha: sha(),
+            branch: "team:fix".into(),
+            account: "dana".into(),
+            repo_id: 2,
+            pr_id: 70,
+            github_state: "clean".into(),
+            user_exception: None,
+        }
+    }
+    fn identity() -> Value {
+        json!({"id":70,"repo_id":2,"base":"main","sha":sha(),"open":true})
+    }
+    fn github(files: Value, pr: Value, now: Value) -> impl Fn(&[&str]) -> Option<String> + Sync {
+        move |args| {
+            Some(match args[0] {
+                "graphql" => json!({"data":{"repository":{"pullRequest":pr}}}).to_string(),
+                "repos/team/shop/pulls/7" => now.to_string(),
+                route => {
+                    assert!(route.starts_with("repos/team/shop/pulls/7/files?"));
+                    files.to_string()
+                }
             })
-        })
+        }
+    }
+    fn pull() -> Pull {
+        Pull::parse("https://github.com/team/shop/pull/7").unwrap()
+    }
+    fn answer(files: Value, pr: Value) -> Result<Review, &'static str> {
+        read(&pull(), &card(), github(files, pr, identity()))
     }
 
     #[test]
@@ -432,23 +504,64 @@ mod tests {
         let mut moved = file(json!(PATCH));
         moved["ref"] = json!("b".repeat(40));
         assert_eq!(answer(json!([moved]), pr()).unwrap_err(), CHANGED);
-        let mut head = pr();
-        head["headRefOid"] = json!("b".repeat(40));
-        assert_eq!(
-            answer(json!([file(json!(PATCH))]), head).unwrap_err(),
-            CHANGED
-        );
     }
 
     #[test]
-    fn removed_files_need_the_head_commit_to_be_confirmed() {
+    fn a_retargeted_closed_or_unconfirmed_pull_request_is_never_shown() {
         let mut gone = file(json!("@@ -1 +0,0 @@\n-old"));
         gone["status"] = json!("removed");
         gone["additions"] = json!(0);
         gone["ref"] = json!("b".repeat(40));
-        let review = answer(json!([gone]), pr()).unwrap();
-        assert!(review.files[0].lines.is_some());
-        assert_eq!(answer(json!([gone]), Value::Null).unwrap_err(), LOOKUP);
+        let files = json!([gone]);
+        assert!(answer(files.clone(), pr()).unwrap().files[0]
+            .lines
+            .is_some());
+        for (key, value) in [
+            ("base", json!("release")),
+            ("sha", json!("b".repeat(40))),
+            ("id", json!(71)),
+            ("repo_id", json!(3)),
+            ("open", json!(false)),
+        ] {
+            let mut now = identity();
+            now[key] = value;
+            let result = read(&pull(), &card(), github(files.clone(), pr(), now));
+            assert_eq!(result.unwrap_err(), CHANGED, "{key}");
+        }
+        let get = github(files, pr(), identity());
+        let offline = |args: &[&str]| (args[0] != pull().api()).then(|| get(args)).flatten();
+        assert_eq!(read(&pull(), &card(), offline).unwrap_err(), LOOKUP);
+    }
+
+    #[test]
+    fn a_card_that_closes_during_the_read_returns_nothing() {
+        use super::super::tests::paired;
+        for change in ["none", "pause", "reject", "seat", "disconnect"] {
+            let (mut rooms, _, _) = paired();
+            let request = rooms.0[0].ready_card(pull(), card());
+            let id = rooms.0[0].id.clone();
+            let audience: Vec<_> = rooms.0[0]
+                .members
+                .iter()
+                .map(|m| (m.name.clone(), m.chat.session.id.clone()))
+                .collect();
+            let hub = Hub(Arc::new(Mutex::new(rooms)), Arc::default());
+            let get = github(json!([file(json!(PATCH))]), pr(), identity());
+            let result = review_card(&hub, &id, &audience, &request, &sha(), |args| {
+                if args[0] == pull().api() {
+                    let room = &mut hub.0.lock().unwrap().0[0];
+                    match change {
+                        "pause" => room.paused = true,
+                        "reject" => drop(room.decide_merge(&request, "", false).unwrap()),
+                        "seat" => room.members[0].chat.session.id = "another".into(),
+                        "disconnect" => room.members[0].connected = false,
+                        _ => {}
+                    }
+                }
+                get(args)
+            });
+            assert_eq!(result.is_ok(), change == "none", "{change}");
+        }
     }
 
     #[test]
@@ -525,7 +638,20 @@ mod tests {
         let pull = Pull::parse(&std::env::var("PULL").unwrap()).unwrap();
         let sha = std::env::var("SHA").unwrap();
         let started = std::time::Instant::now();
-        let r = read(&pull, &sha, |args| gh_up_to(args, PAGE_BYTES)).unwrap();
+        let get = |args: &[&str]| gh_up_to(args, PAGE_BYTES);
+        let now: Value =
+            serde_json::from_str(&get(&[&pull.api(), "--jq", IDENTITY]).unwrap()).unwrap();
+        let card = Details {
+            sha,
+            base: std::env::var("BASE")
+                .ok()
+                .filter(|b| !b.is_empty())
+                .unwrap_or(now["base"].as_str().unwrap().into()),
+            repo_id: now["repo_id"].as_u64().unwrap(),
+            pr_id: now["id"].as_u64().unwrap(),
+            ..card()
+        };
+        let r = read(&pull, &card, get).unwrap();
         println!(
             "{} files, {} shown, {} lines, more {:?}, checks {:?}, comments {:?}, {} KB, {:?}",
             r.files.len(),
