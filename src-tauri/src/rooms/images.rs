@@ -90,7 +90,7 @@ impl Room {
         if !self
             .entries
             .iter()
-            .any(|e| e.id == id && e.is_chat_for(who))
+            .any(|e| e.id == id && self.addressed(e, who))
         {
             return Err(NO_IMAGE);
         }
@@ -164,7 +164,7 @@ fn stored(rooms: &[Room]) -> impl Iterator<Item = (String, &Image)> {
     rooms.iter().flat_map(|r| {
         r.entries
             .iter()
-            .filter(|e| r.members.len() == 2 && !e.is_private())
+            .filter(|e| r.members.len() >= 2 && !e.is_private())
             .filter_map(|e| {
                 let image = e.image.as_ref().filter(|i| i.available())?;
                 Some((file_name(&r.id, e.id)?, image))
@@ -243,7 +243,7 @@ pub(super) fn load(dir: &Path, room: &str, entry: &mut Entry) {
 // A participant can deliver an intentionally exported picture for its own
 // collected task. Never resolve arbitrary project paths or follow links.
 // The window can display it. MCP view remains limited to user attachments.
-const BAD_EXPORT: &str = "Use a private PNG or JPEG exported for your own Start work task in Agent Crew’s rooms/exports/<room>/<provider>/<task>/ directory. Use file picture:NAME.png and include the task ID as reply_to.";
+const BAD_EXPORT: &str = "Use a private PNG or JPEG exported for your own Start work task in Agent Crew’s rooms/exports/<room>/<yourName>/<task>/ directory. Use file picture:NAME.png and include the task ID as reply_to.";
 
 impl Room {
     pub(super) fn exported_picture(
@@ -253,15 +253,12 @@ impl Room {
         root: &Path,
     ) -> Result<Image, &'static str> {
         let task = a.reply_to.ok_or(BAD_EXPORT)?;
-        if !self
-            .members
-            .iter()
-            .any(|m| m.connected && m.chat.name() == who)
-        {
+        if !self.members.iter().any(|m| m.connected && m.name == who) {
             return Err(BAD_EXPORT);
         }
         let collected = self.entries.iter().any(|e| {
             e.id == task
+                && e.id >= self.since(who)
                 && e.from == "you"
                 && e.kind == "work"
                 && (e.to == "both" || e.to == who)
@@ -303,10 +300,11 @@ impl Room {
         if (image.kind == "image/png") != (extension == "png") {
             return Err(NOT_VALID);
         }
-        let mut count = 0;
+        let (mut count, mut total) = (0, 0);
         for entry in &self.entries {
             if let Some(previous) = entry.image.as_ref().filter(|i| i.available()) {
-                if entry.from == who && entry.kind == "update" {
+                total += usize::from(entry.from != "you");
+                if entry.from == who && entry.kind == "update" && entry.id >= self.since(who) {
                     if previous.sha256 == image.sha256 {
                         return Err("You already sent this picture.");
                     }
@@ -317,6 +315,9 @@ impl Room {
         // Leave at least half the image slots for pictures from the user.
         if count >= 2 {
             return Err("You already have two pictures in this room.");
+        }
+        if total >= MAX_IMAGES / 2 {
+            return Err("The chats already share four pictures. Ask the user to remove one.");
         }
         Ok(image)
     }

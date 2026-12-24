@@ -5,6 +5,7 @@ mod images;
 mod mcp;
 mod state;
 mod store;
+mod team;
 #[cfg(test)]
 mod tests;
 mod work;
@@ -167,7 +168,7 @@ impl Hub {
             let room = rooms
                 .0
                 .iter()
-                .find(|r| r.id == id && r.paused && r.members.len() == 2)
+                .find(|r| r.id == id && r.paused && r.members.len() >= 2)
                 .ok_or(OFFLINE)?;
             Ok::<_, &'static str>(
                 room.members
@@ -229,7 +230,7 @@ impl Hub {
                 } else {
                     "room"
                 };
-                receipts.push(format!("{} · {receipt}", n.target.name()));
+                receipts.push(format!("{} · {receipt}", n.name));
                 if let Ok(mut state) = hub.0.lock() {
                     if let Some(room) = state.0.iter_mut().find(|r| r.id == n.room) {
                         if let Some(entry) = room.entries.iter_mut().find(|e| e.id == n.entry) {
@@ -364,30 +365,39 @@ pub fn fixture_host() -> io::Result<()> {
     if let Some((id, mut pipe)) = work_pipe {
         let host = hub.clone();
         std::thread::spawn(move || {
-            let mut line = String::new();
-            if io::stdin().read_line(&mut line).is_err() || line.trim() != "start-fixture" {
-                return;
+            for line in io::stdin().lines().map_while(Result::ok) {
+                let (action, target, text) = match line.trim() {
+                    "start-fixture" => ("start_work", "both", "Test the discount total"),
+                    "helper-fixture" => ("invite_helper", "", ""),
+                    _ => return,
+                };
+                let mut rooms = host.0.lock().unwrap();
+                let (_, notices) = rooms
+                    .human(
+                        &id,
+                        Action {
+                            action: action.into(),
+                            target: target.into(),
+                            text: text.into(),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+                rooms.save();
+                drop(rooms);
+                let alerts: HashMap<_, _> = notices
+                    .iter()
+                    .map(|n| (n.name.clone(), n.text.clone()))
+                    .collect();
+                host.dispatch(notices);
+                let answer = if invite.is_null() {
+                    json!(alerts)
+                } else {
+                    invite
+                };
+                let _ = writeln!(pipe, "{answer}");
             }
-            let mut rooms = host.0.lock().unwrap();
-            let (_, notices) = rooms
-                .human(
-                    &id,
-                    Action {
-                        action: "start_work".into(),
-                        target: "both".into(),
-                        text: "Test the discount total".into(),
-                        ..Default::default()
-                    },
-                )
-                .unwrap();
-            rooms.save();
-            drop(rooms);
-            let alerts: HashMap<_, _> = notices
-                .iter()
-                .map(|n| (n.target.name().to_owned(), n.text.clone()))
-                .collect();
-            host.dispatch(notices);
-            let _ = writeln!(pipe, "{}", json!(alerts));
         });
     }
     if let Ok(path) = std::env::var("AGENT_CREW_TEST_IMAGE") {

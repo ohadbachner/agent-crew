@@ -78,7 +78,25 @@ Choose **Start work**, pick **Both chats**, **Codex** or **Claude Code**, and de
 
 Each selected chat has 15 minutes to pick up the task once. Until then, its previous assignment stays in place. Use **Cancel start** under that chat to withdraw its pending request. Pausing, reconnecting or restarting invalidates pending requests. None of these actions stops work a chat has already picked up.
 
-For planning, choose **Assign task** or **Change task** under a chat, then **Assign only**. Ordinary messages, screenshots and assignments do not start work.
+### Let the chats work together
+
+Once a chat picks up a task you started, it can work with the other chats without waiting for you. They can split the task, ask each other questions and review the results. The manager can assign parts of it, but only to chats that picked up the same task. Each chat reports progress and marks its part finished.
+
+The chats can exchange 60 messages before they have to stop. Replies and progress updates don't count. Choose **Continue work** to allow 60 more, or **Stop work** to end the exchange sooner. Stopping cancels starts that no chat has picked up. It does not interrupt a response that is already running, so use the chat itself for that. After a restart, the task continues only when you resume the room.
+
+Working together never grants permissions. Commands and edits still ask you as usual.
+
+A chat in the middle of a long step may not see your message straight away. Chats on a task you started are told to check the room between steps.
+
+### Add more Claude Code chats
+
+A room starts with one Codex chat and one Claude Code chat. You can add up to three more Claude Code chats, called **claude-2**, **claude-3** and **claude-4**. Choose **Add Claude → Copy for Claude**, open a new Claude Code chat in the same project folder, and paste it there. Each code works once and lasts ten minutes.
+
+A new chat sees the room’s recent shared messages, but not messages you sent before it joined that were private. It has no task until you start one. It is always a worker. Removing it, or asking it to leave, keeps the room open. Every chat in the room must be connected before you start work, so remove any you no longer need.
+
+### Plan without starting
+
+Choose **Assign task** or **Change task** under a chat, then **Assign only**. Ordinary messages, screenshots and assignments do not start work.
 
 ### Follow the work
 
@@ -108,7 +126,7 @@ Only the chats you address can open the image. The Architect cannot. Agent Crew 
 
 When you use **Start work**, you can ask the selected agent for a picture of the result. Its preview appears under the progress update. Click to enlarge it. The caption is shared. Only the app window can fetch the actual picture through Agent Crew. **Remove screenshot** deletes the room copy. It cannot delete the original export or copies saved elsewhere.
 
-For a task it picked up, the agent can export a PNG or JPEG under `~/Library/Application Support/com.sizo.agentcrew/rooms/exports/<room>/<provider>/<task>/`. Use a new regular file with mode `0600`, a simple filename and at most 1,500,000 bytes. Send a mission `update` with a caption in `text`, the work ID in `reply_to` and `picture:preview.png` in `file`. Clean up your own temporary export after success. Never include private prompts or commands. Each participant can keep two pictures in the room. This leaves at least four slots for your own attachments.
+For a task it picked up, the agent can export a PNG or JPEG under `~/Library/Application Support/com.sizo.agentcrew/rooms/exports/<room>/<name>/<task>/`. Use a new regular file with mode `0600`, a simple filename and at most 1,500,000 bytes. Send a mission `update` with a caption in `text`, the work ID in `reply_to` and `picture:preview.png` in `file`. Clean up your own temporary export after success. Never include private prompts or commands. `<name>` is the chat’s name in the room, such as `claude` or `claude-2`. Each chat can keep two pictures in the room, and all chats together can keep four. This leaves at least four slots for your own attachments.
 
 ### Approve a command from the room
 
@@ -134,7 +152,7 @@ For a chat-created room, changing the goal or manager before the second chat joi
 
 **Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the room. A room message cannot authorize commands.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask the manager or worker to leave to end the room. The Architect can leave without ending the room. Agent Crew keeps up to 80 recent entries per room. Provider histories remain with the provider.
+**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask one of the first two chats to leave to end the room. The Architect and any extra Claude Code chats can leave without ending it. Agent Crew keeps up to 80 recent entries per room. Provider histories remain with the provider.
 
 ### Reopen a saved room
 

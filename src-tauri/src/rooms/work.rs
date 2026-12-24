@@ -11,6 +11,7 @@ const GONE: &str = "No matching start request. It may have been picked up, cance
 
 #[derive(Clone)]
 pub(super) struct Start {
+    pub name: String,
     pub chat: Chat,
     pub entry: u64,
     pub issued: Instant,
@@ -30,7 +31,7 @@ impl Room {
                 .iter()
                 .map(|s| {
                     json!({
-                        "entry":s.entry, "provider":s.chat.name(),
+                        "entry":s.entry, "name":s.name, "provider":s.chat.name(),
                         "secondsLeft":PICKUP_TTL.saturating_sub(s.issued.elapsed()).as_secs()
                     })
                 })
@@ -41,13 +42,15 @@ impl Room {
     pub(super) fn start_work(&mut self, a: &Action) -> Outcome {
         let text = a.text.trim();
         let chosen = |name: &str| a.target == "both" || a.target == name;
-        if self.paused || self.members.len() != 2 || self.members.iter().any(|m| !m.connected) {
-            return Err("Reconnect both chats and resume sharing before starting work.");
+        if self.paused || self.members.len() < 2 || self.members.iter().any(|m| !m.connected) {
+            return Err("Reconnect every chat and resume sharing before starting work.");
         }
-        if !matches!(a.target.as_str(), "codex" | "claude" | "both") || !clean(text, 1000) {
+        if !(a.target == "both" || self.members.iter().any(|m| m.name == a.target))
+            || !clean(text, 1000)
+        {
             return Err("Choose the chats and enter one short line of work without credentials.");
         }
-        if self.starts.iter().any(|s| chosen(s.chat.name())) {
+        if self.starts.iter().any(|s| chosen(&s.name)) {
             return Err(
                 "A selected chat still has a pending start. Wait for pickup or cancel it first.",
             );
@@ -61,6 +64,7 @@ impl Room {
                 self.id,n.entry
             );
             self.starts.push(Start {
+                name: n.name.clone(),
                 chat: n.target.clone(),
                 entry: n.entry,
                 issued: Instant::now(),
@@ -75,7 +79,7 @@ impl Room {
     pub(super) fn cancel_start(&mut self, a: &Action) -> Outcome {
         let before = self.starts.len();
         self.starts
-            .retain(|s| Some(s.entry) != a.reply_to || s.chat.name() != a.target);
+            .retain(|s| Some(s.entry) != a.reply_to || s.name != a.target);
         if self.starts.len() == before {
             return Err("This start is no longer pending. Check the latest status.");
         }
@@ -123,15 +127,25 @@ impl Room {
             .ok_or(GONE)?;
         member.task.clone_from(&start.text);
         member.before_delegation = None;
-        entry.fetched_by.push(caller.name().into());
+        member.next.clear();
+        member.tests.clear();
+        let name = member.name.clone();
+        entry.fetched_by.push(name.clone());
+        self.join_team(&name, start.entry);
+        let guidance = [
+            "The user selected this open session and confirmed this task. Keep normal tool permissions. Report progress and results with mission update. Coordinate shared work without duplicating edits.",
+            super::team::WORK_TOGETHER,
+        ]
+        .concat();
         // Do not mix the result with untrusted history, even if another
         // participant sent a message while the provider was busy.
         Ok((
             json!({
                 "room":self.id,
-                "userTask":{"id":start.entry, "for":caller.name(), "target":start.target,
+                "userTask":{"id":start.entry, "for":name, "target":start.target,
                     "text":start.text, "source":"Start work in the local Agent Crew window"},
-                "guidance":"The user selected this open session and confirmed this task. Keep normal tool permissions. Report progress and results with mission update. Coordinate shared work without duplicating edits."
+                "team":self.team.as_ref().map(super::team::Team::view),
+                "guidance":guidance
             }),
             vec![],
         ))
