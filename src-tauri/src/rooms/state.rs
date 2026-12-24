@@ -19,7 +19,7 @@ const INVALID: &str = "Check the mission, role and action, then try again.";
 const CODE_ERROR: &str =
     "That code is unavailable. Check the project, other chat and invitation expiry.";
 const PAUSED: &str = "Sharing paused. Resume in Agent Crew.";
-const WAITING: &str = "Both chats must reconnect first. Ask each waiting chat to check Agent Crew.";
+const WAITING: &str = "All chats must reconnect first. Ask each waiting chat to check Agent Crew.";
 const NOT_ALLOWED: &str = "Use the manager chat to assign work or respond to a review request.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1236,7 +1236,14 @@ impl Room {
                 .entries
                 .iter()
                 .position(|e| {
-                    !self.requests.contains(&e.id) && !self.starts.iter().any(|s| s.entry == e.id)
+                    // The shared task stays visible even after a long series
+                    // of updates. Release it when the team moves on.
+                    !self.requests.contains(&e.id)
+                        && !self.starts.iter().any(|s| s.entry == e.id)
+                        && !self
+                            .team
+                            .as_ref()
+                            .is_some_and(|t| t.parts.iter().any(|p| p.entry == e.id))
                 })
                 .unwrap_or(0);
             self.entries.remove(index);

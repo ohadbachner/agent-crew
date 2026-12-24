@@ -2408,3 +2408,25 @@ fn window_actions_require_the_sessions_shown_at_send_time() {
     assert!(verify_audience(&rooms, &id, &shown).is_err());
     assert!(verify_audience(&rooms, "another", &shown).is_err());
 }
+
+#[test]
+fn active_team_start_stays_visible_until_replaced_in_a_busy_room() {
+    let (mut rooms, _, _) = paired();
+    let first = begin(&mut rooms, "both");
+    let fill = |rooms: &mut Rooms| {
+        for _ in 0..100 {
+            rooms.0[0].add("codex", "update", "Checking", "both", false);
+        }
+        assert_eq!(rooms.0[0].entries.len(), 80);
+    };
+    fill(&mut rooms);
+    let saved = rooms.0[0].saved().unwrap();
+    assert!(saved
+        .entries
+        .iter()
+        .any(|e| e.id == first && e.kind == "work"));
+    let second = begin(&mut rooms, "both");
+    fill(&mut rooms);
+    assert!(!rooms.0[0].entries.iter().any(|e| e.id == first));
+    assert!(rooms.0[0].entries.iter().any(|e| e.id == second));
+}

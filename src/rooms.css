@@ -223,6 +223,7 @@
 /* The mission and the conversation have independent reading positions. */
 .rm-heading { color: var(--ok); font-size: 12px; font-weight: 630; margin-bottom: 3px; }
 .rm-active .rm-title { align-items: center; }
+.rm-title [aria-controls="room-chat"] { min-width: 90px; }
 .rm-title h2 { font-size: 23px; }
 .rm-title h2 + small { display: block; margin-top: 4px; }
 .rm-columns { display: grid; align-items: start; gap: 18px; }

@@ -342,7 +342,7 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
-      {room.members.map(m => <Person key={seat(m)} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
+      {room.members.map(m => <Person key={draftKey(room, seat(m))} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
     </div>
     <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
@@ -509,6 +509,24 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   const latest = useRef<HTMLDivElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLElement>(null);
+  const roster = audience(room);
+  const previous = useRef({roster, recipient: draft.target});
+  useLayoutEffect(() => {
+    // A join must not remount a live composer or reset its selection.
+    // Invalidate confirmations, and stop typing if the recipient left.
+    if (previous.current.roster !== roster) {
+      setConfirm(false);
+      if (starting) {
+        setStarting(undefined);
+        setError("The team changed. Review the recipients before starting work.");
+      }
+      if (previous.current.recipient !== draft.target) {
+        thread.current?.querySelector("select")?.focus({preventScroll:true});
+        setError("That chat left the room. Choose a recipient before continuing.");
+      }
+    }
+    previous.current = {roster, recipient: draft.target};
+  }, [roster, draft.target, starting]);
   const following = useRef(true);
   const lastId = room.entries.at(-1)?.id;
   useEffect(() => {
@@ -606,7 +624,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         }}/>}
       <div className="rm-work-area" hidden={compact && chatOpen}>
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
-        <span>Both plans include this path. A handoff tells both agents who owns it.</span>
+        <span>Multiple plans include this path. A handoff tells the team who owns it.</span>
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={seat(m)} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
           onClick={() => post({ action:"handoff", target:seat(m), file })}>{names[seat(m)]}</Button>)}</div>
       </div>)}
@@ -860,7 +878,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
-        {selected ? <Mission key={audience(selected)} room={selected} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
+        {selected ? <Mission key={selected.id} room={selected} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
           const current = {id: selected.id, audience: recipientSessions(selected)};
           if (action.action === "message" && action.image) {
             await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
