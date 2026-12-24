@@ -96,3 +96,13 @@ test("website analytics accepts every view in the tour", () => {
     assert.ok(before_send({ event: "tour_view_selected", properties: { view } })?.properties.view === view, view);
   }
 });
+
+// v0.3.0 has no rooms. Remove the notes and this test with the release that does.
+test("every download area says that rooms arrive in the next version", () => {
+  assert.ok(html.includes("releases/download/v0.3.0/"));
+  for (const id of ['id="tour"', 'id="install"', 'id="download"']) {
+    const area = html.slice(html.indexOf(id)).split(/<\/(?:section|dialog)>/)[0];
+    assert.match(area, /class="upcoming"[^]*Coming in the next version:[^]*v0\.3\.0, has the earlier dashboard/);
+  }
+  assert.ok(readme.indexOf("arrive in the next version") < readme.indexOf("## Install on macOS"));
+});

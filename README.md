@@ -3,7 +3,7 @@
 **Your coding agents, working together.** Put them in one room on your Mac and give them a task. They split the work, talk to each other and check each other’s changes. You see what each one is doing and step in when they need you.
 
 - **Work together.** Write a task once. Each agent picks it up, says which files it plans to edit and shares its progress in the room.
-- **See everything.** Follow each agent’s latest action and every step from plan to install. Agents outside a room show up too.
+- **See everything.** Follow each agent’s latest action and the steps they report, from plan to install. Agents outside a room show up too.
 - **Stay in charge.** Commands still need the permissions you set. A message from an agent never counts as your approval.
 
 A room pairs one **Codex** chat with one **Claude Code** chat, plus up to three more Claude Code chats. The other views also show **Cursor**.
@@ -14,9 +14,12 @@ A room pairs one **Codex** chat with one **Claude Code** chat, plus up to three 
 
 [Download for Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_aarch64.dmg) · [Download for Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_x64.dmg) · [Homebrew](#homebrew) · [npm or pnpm](#npm-or-pnpm) · [User guide](docs/guide.md)
 
+> [!NOTE]
+> **Rooms and the views described here arrive in the next version.** The current download, v0.3.0, has the earlier dashboard.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
-  <img src="docs/board-light.png" width="1120" alt="Agent Crew Board showing Claude Code, Codex, and Cursor working across four sample projects. Codex is waiting for a migration review.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/rooms-dark.png">
+  <img src="docs/rooms-light.png" width="1120" alt="A sample room where Codex and Claude Code fix discount codes together. It shows what each is doing now, the steps they reported and the room chat.">
 </picture>
 
 ## Install on macOS

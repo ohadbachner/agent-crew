@@ -175,6 +175,10 @@ dialog::backdrop { background: #01030bd9; backdrop-filter: blur(10px); }
 .dismiss { position: absolute; right: 18px; top: 18px; border-radius: 50%; }
 dialog h2 { font-size: 30px; margin-right: 35px; }
 dialog p { font-size: 15px; margin: 18px 0; }
+.upcoming { font-size: 14px; color: var(--dim); }
+.upcoming strong { color: var(--sun); }
+.install .upcoming { margin-bottom: 24px; }
+.tour .upcoming { max-width: 535px; margin: 10px auto 0; text-wrap: balance; }
 .launch-warning { padding: 10px 14px; border-left: 3px solid var(--sun); background: #ff914710; font-size: 14px; }
 .launch-warning strong, .launch-warning a { color: var(--sun); }
 .launch-warning a { text-decoration: underline; text-underline-offset: 3px; }
