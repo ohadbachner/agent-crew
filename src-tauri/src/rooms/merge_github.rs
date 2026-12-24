@@ -299,7 +299,22 @@ fn user_exception(pull: &Pull, d: &Details) -> Option<u64> {
     .then_some(id)
 }
 
+// A newly pushed head can still be waiting on GitHub's mergeability check.
+// Retry the read once. Never repeat a merge or retry a denied operation.
+fn resolve_status(mut read: impl FnMut() -> Result<Details>, delay: Duration) -> Result<Details> {
+    let first = read()?;
+    if first.github_state != "unknown" {
+        return Ok(first);
+    }
+    std::thread::sleep(delay);
+    read()
+}
+
 pub(super) fn inspect(cwd: &str, pull: &Pull) -> Result<Details> {
+    resolve_status(|| inspect_once(cwd, pull), Duration::from_secs(3))
+}
+
+fn inspect_once(cwd: &str, pull: &Pull) -> Result<Details> {
     if !Path::new(cwd).is_absolute() {
         return Err(ORIGIN);
     }
@@ -520,6 +535,31 @@ mod tests {
         data["mergeable_state"] = json!("clean");
         data["mergeable"] = Value::Null;
         assert!(!details(&pull, &data, "octo".into()).unwrap().allowed());
+    }
+
+    #[test]
+    fn retry_only_an_unresolved_read_and_only_once() {
+        let (pull, mut data) = example();
+        for (initial, second, reads, allowed) in [
+            ("unknown", "clean", 2, true),
+            ("unknown", "unknown", 2, false),
+            ("blocked", "clean", 1, false),
+            ("unstable", "clean", 1, false),
+            ("clean", "unknown", 1, true),
+        ] {
+            let mut count = 0;
+            let d = resolve_status(
+                || {
+                    count += 1;
+                    data["mergeable_state"] = json!(if count == 1 { initial } else { second });
+                    details(&pull, &data, "octo".into())
+                },
+                Duration::ZERO,
+            )
+            .unwrap();
+            assert_eq!(count, reads);
+            assert_eq!(d.allowed(), allowed);
+        }
     }
 
     #[test]

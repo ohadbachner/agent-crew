@@ -166,7 +166,7 @@ Look below **Now** for the request. Check the account, repository, pull request,
 
 If GitHub marks a branch as blocked, the card normally offers only **Reject**. For a branch restricted to specific users, Agent Crew can verify a direct exception for the signed-in account. In that case the button says **Use exception & merge**. It checks the update rule, account, checks and reviews again before submitting. If you see any other unresolved status, check GitHub and ask for a fresh request when ready.
 
-Requests expire after ten minutes. Pausing or restarting clears pending approvals. An app update waits for an active merge. The requesting chat gets a notice to check the result. Typing “approved” has no effect. This feature works independently of command approval hooks and doesn’t intercept merges run outside Agent Crew.
+Requests expire after ten minutes. Pausing or restarting clears pending approvals. Once you approve, **Pause** and **Stop work** cannot cancel a merge already in progress. An app update waits for an active merge. The requesting chat gets a notice to check the result. Typing “approved” has no effect. This feature works independently of command approval hooks and doesn’t intercept merges run outside Agent Crew.
 
 For real requests, sign in to GitHub CLI on your Mac with `gh auth login`. Agent Crew looks for `gh` in `/opt/homebrew/bin` and `/usr/local/bin`. The project’s Git origin must match the GitHub.com repository and the pull request must be open and ready for review.
 
