@@ -7,7 +7,7 @@ cask "agent-crew" do
 
   url "https://github.com/ohadbachner/agent-crew/releases/download/v#{version}/Agent.Crew_#{version}_#{arch}.dmg"
   name "Agent Crew"
-  desc "Monitor coding agents and review requests from a Mac side panel"
+  desc "Run coding agents together and see what each one is doing"
   homepage "https://agentcrew.space/"
 
   auto_updates true

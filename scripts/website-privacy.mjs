@@ -4,7 +4,7 @@ const actions = new Map([
   ["download_clicked", ["architecture", ["apple_silicon", "intel"]]],
   ["install_method_selected", ["method", ["Homebrew", "npm", "pnpm", "Yarn", "Bun"]]],
   ["install_command_copied", ["method", ["Homebrew", "npm", "pnpm", "Yarn", "Bun"]]],
-  ["tour_view_selected", ["view", ["board", "crew", "fleet", "lanes", "overlaps"]]],
+  ["tour_view_selected", ["view", ["rooms", "board", "crew", "fleet", "lanes", "overlaps"]]],
 ]);
 
 export function canMeasure(location, navigator) {

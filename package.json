@@ -33,7 +33,7 @@
     "typescript": "^5",
     "vite": "^7"
   },
-  "description": "See every AI coding agent on your Mac – Claude Code, Codex, Cursor and local models – live, with Linear and same-code alerts.",
+  "description": "Your coding agents, working together. Give them one task on your Mac, and see what each one is doing.",
   "license": "MIT",
   "repository": {
     "type": "git",
