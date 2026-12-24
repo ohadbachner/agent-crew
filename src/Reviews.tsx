@@ -199,7 +199,7 @@ function Impact({request: r, owner}: {request: Request; owner: string}) {
     {flags.length > 0 && <ul className="review-warnings" aria-label="Possible effects">
       {flags.map(flag => <li key={flag}>{cautions.get(flag) ?? "Check the exact operation"}</li>)}
     </ul>}
-    {files.length > 0 && <div className="review-files">
+    {files.length > 0 && (!r.path || files.length > 1) && <div className="review-files">
       <strong>{r.summary || "Files affected"}</strong>
       {files.map((file,i) => <code key={i} dir="ltr">{literal(file)}</code>)}
       {more > 0 && <small>{more} more in the full change below</small>}
@@ -247,16 +247,14 @@ export function Review({ request: r, title, name, automatic, queueSize, onSend, 
       <button onClick={onBack} disabled={sending}>{queueSize ? queueSize > 1 ? `All requests (${queueSize})` : "Collapse" : "Back"}</button>
     </div>
     {title && <strong>{title}</strong>}
-    {queueSize ? <>
-      <div className="review-folder"><code dir="ltr">{literal(r.cwd)}</code>
+    {queueSize ? <div className="review-folder"><code dir="ltr">{literal(r.cwd)}</code>
         <details><summary>Session {r.session.slice(-6)}</summary><code>{r.session}</code></details>
-      </div>
-      <Impact request={r} owner={owner}/>
-    </> : <div className="review-identity">Session {r.session}</div>}
+    </div> : <div className="review-identity">Session {r.session}</div>}
+    <Impact request={r} owner={owner}/>
     {[r.command,r.path,r.original,r.cwd,r.reason,...(r.files ?? [])].some(s=>s && /[^\x00-\x7f]/.test(s)) &&
       <small>Highlighted characters are outside ASCII. Hover to see their Unicode values. Text follows command order.</small>}
     {!queueSize && <code dir="ltr">{literal(r.cwd)}</code>}
-    {r.path && <><strong>File</strong><code dir="ltr">{literal(r.path)}</code></>}
+    {r.path && <><strong>{r.summary || "File"}</strong><code dir="ltr">{literal(r.path)}</code></>}
     {r.kind === "edit" ? <>
       <strong>{r.replaceAll ? "Replace every match?" : "Replace this text?"}</strong>
       <small>Original</small><ExactText value={r.original ?? ""}/>

@@ -75,6 +75,16 @@ export function sharedAssignment(room: Room) {
   }
 }
 
+function activityWindow(room: Room, member: Member, now: number) {
+  const task = assignment(room, member);
+  const joinId = member.since;
+  const joined = joinId ? room.entries.find(e => e.id >= joinId)?.at : undefined;
+  return {
+    since: Math.max(task?.at ?? 0, joined ?? 0, now - 60 * 60_000),
+    after: task?.id ?? (joinId ?? 1) - 1,
+  };
+}
+
 // The local timeline is deliberately a small vocabulary of observations.
 // Never display command arguments, prompts, tool output, or inferred success.
 export function recentSteps(room: Room, agents: Agent[], now = Date.now()) {
@@ -82,10 +92,7 @@ export function recentSteps(room: Room, agents: Agent[], now = Date.now()) {
   return room.members.flatMap(member => {
     if (member.connected === false) return [];
     const agent = localChat(member, agents);
-    const task = assignment(room, member);
-    const joinId = member.since;
-    const joined = joinId ? room.entries.find(e => e.id >= joinId)?.at : undefined;
-    const since = Math.max(task?.at ?? 0, joined ?? 0, now - 60 * 60_000);
+    const { since, after } = activityWindow(room, member, now);
     const provider = seat(member);
     const observations: { provider: Seat; label: string; at: number }[] = [];
     for (const event of agent?.events ?? []) {
@@ -94,7 +101,6 @@ export function recentSteps(room: Room, agents: Agent[], now = Date.now()) {
     }
     // Use shared events even when a tool isn't recognized or this Mac
     // has no local logs for that chat. Never surface direct messages.
-    const after = task?.id ?? (member.since ?? 1) - 1;
     for (const entry of room.entries) {
       if (entry.from !== provider || entry.to !== "both" || entry.kind !== "update" ||
           entry.id <= after || !(entry.at >= since && entry.at <= now)) continue;
@@ -169,7 +175,11 @@ export function connectionLabel(room: Room) {
 // an assignment or a shared progress report, never from a prompt or chat.
 export function nowLine(room: Room, member: Member, agents: Agent[], now = Date.now()) {
   const chat = localChat(member, agents);
-  const status = workStatus(member, chat, now);
+  // A new task or a replacement chat must not inherit an active tool
+  // label from a previous session step, even during its 30-second window.
+  const since = activityWindow(room, member, now).since;
+  const status = workStatus(member, chat?.status === "active"
+    ? { ...chat, lastInputAt: Math.max(chat.lastInputAt ?? 0, since) } : chat, now);
   const waiting = room.pendingStarts?.find(s => seat(s) === seat(member));
   const request = openRequests(room).find(e => e.from === seat(member));
   const report = workReport(room, member)?.entry;

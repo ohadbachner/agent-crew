@@ -359,9 +359,9 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
   const shared = sharedAssignment(room);
   const rows = activityByChat(room, agents);
   return <>
-    <RoomPipeline key={room.pipeline?.task ?? "empty"} room={room} openEntry={showRequest}/>
+    <RoomPipeline key={"pipeline-" + (room.pipeline?.task ?? "empty")} room={room} openEntry={showRequest}/>
     <Activity rows={rows} showReport={showRequest}/>
-    {shared && <SharedTask key={shared.id} entry={shared}/>}
+    {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">

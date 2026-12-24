@@ -41,17 +41,6 @@
 .rm-board .review-head strong { font-size: 14px; }
 .rm-board .review-head b { font-size: 13px; }
 .rm-board .review-head span { color: var(--warn); font-size: 13px; }
-.review-folder, .review-files, .review-warnings {
-  display: flex; gap: 5px 12px; align-items: baseline; flex-wrap: wrap;
-}
-.review-folder { color: var(--body); }
-.review-folder details { margin-inline-start: auto; font-size: 12px; }
-.review-reason b { font-weight: 580; }
-.review-reason q { unicode-bidi: isolate; }
-.review-warnings { padding: 0; margin: 0; list-style: none; color: var(--warn); font-weight: 600; }
-.review-warnings li { display: inline-flex; align-items: baseline; gap: 6px; }
-.review-warnings li::before { content: ""; background: currentColor; height: 6px; width: 6px; border-radius: 50%; flex: none; }
-.review-files code { background: var(--panel); padding: 2px 5px; border-radius: 5px; }
 .rm-board .reviews[data-room=true] .review-actions { padding-top: 4px; gap: 6px 10px; }
 .rm-board .reviews[data-room=true] .review-actions > :last-child { margin-left: auto; }
 .rm-board .reviews[data-room=true] .review-detail > pre { padding: 10px 12px; }
