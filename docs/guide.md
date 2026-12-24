@@ -2,16 +2,24 @@
 
 [Website](https://agentcrew.space/) · [Installation and first run](../README.md#install-on-macos) · [Rooms](#mission-rooms) · [Messaging](#message-a-session-from-the-side-panel) · [Approvals](#optional-approvals-on-macos) · [Privacy](#privacy)
 
-## Views
+## Work together
 
-| View | What it shows |
-|------|---------------|
-| **Board** | Your AI tools → the code areas they work in → pull requests, Linear issues and code changes |
-| **Crew** | One session as a lead, its sub-agents below, with handoffs running along the connectors |
-| **Fleet** | Every session side by side, with cost, time and its sub-agent tree |
-| **Timeline** | A lane per agent for the last 2 hours, with handoffs to sub-agents |
-| **Same code** | Agents that edited the same files or work on the same branch, ranked by how urgent it is |
-| **Side panel** | Drag the green tab up or down the right edge. Agent Crew remembers its position. Click the tab, press **⌥⌘J** or click the menu bar icon to open the panel. Board follows the main filter. Board and Graph include all missions in the time window below the diagram. List jumps straight to the missions. |
+Open **Rooms** to give your agents a task and follow their progress together. For example, type **Start work on expired discount codes at checkout** in the shared chat. One agent can fix the expiry check while the other tests midnight in the store’s time zone. Review their updates, ask questions and decide whether to approve a command.
+
+The dashboard and side panel open on **Rooms**. Each remembers the last room ID you viewed in that window on this Mac. If it closed, choose another room. A restart leaves sharing paused until the original chats reconnect and you choose **Resume**.
+
+| View | What you can do |
+|------|-----------------|
+| **Rooms** | Share a task, watch each agent’s latest step, review approvals and see the stages agents have reported. |
+| **Tasks** | Start with what needs you. Shared assignments appear once with the agents working on them. Select one to open the room. Select a standalone session to see its details. **Work map** shows the earlier Board diagram of tools, code and outputs. |
+| **Agents** | See a row per chat, including its task, recent shared progress and any reported next step. Select the task to open its room or **Details** to inspect a matching local session. **Team graph** shows the earlier Crew diagram with subagents and handoffs. |
+| **Projects** | Expand a folder to see its tasks and agents. Separate folders with the same name stay separate. **Session costs** opens the earlier Fleet view with time, cost and subagents. |
+| **Timeline** | Look back over two hours of activity and handoffs. |
+| **Conflicts** | Check for agents editing the same files or working on the same branch. These are possible overlaps. Inspect the details before acting. |
+
+The time window limits local session activity. Open rooms stay accessible even when their chats have no matching logs in that window. A finished turn can still leave an assigned task waiting for the next step. Private room replies and raw command arguments stay out of the new lists.
+
+**Side panel** opens from the green tab, the menu bar icon or **⌥⌘J**. Drag the tab up or down the right edge. Choose **Rooms** for shared work, **Map** for code and outputs, **Graph** for handoffs or **Agents** to go straight to individual sessions. Map follows the dashboard filter. Daily report and settings are available in Map, Graph and Agents.
 
 ## Personal settings and daily reports
 
@@ -19,7 +27,7 @@ Open the sliders next to **Daily report** on the dashboard or side panel. Choose
 
 - **Break reminders** start after 60 minutes by default. Recent prompts, sent messages and review decisions count as check-ins. A 15-minute gap resets the timer. Snooze for ten minutes, mute for today, change the interval or turn it off.
 - **Flag quick approvals** suggests a pause after three successful approvals within a minute when each took less than three seconds from opening the command. This optional reminder never changes or blocks a decision.
-- **Daily report** shows **Today** or **Yesterday** in local calendar time, independent of the Board filter. It groups saved Claude Code and Codex sessions by project and shows request and tool counts, the latest update and up to three earlier updates per session. Excerpts reflect what the agents recorded. Deleted, incomplete or oversized records can leave gaps. Use **Refresh** for new activity.
+- **Daily report** shows **Today** or **Yesterday** in local calendar time, independent of the Tasks filter. It groups saved Claude Code and Codex sessions by project and shows request and tool counts, the latest update and up to three earlier updates per session. Excerpts reflect what the agents recorded. Deleted, incomplete or oversized records can leave gaps. Use **Refresh** for new activity.
 
 Names, preferences and reminder timestamps stay on this Mac. Reports read local logs on demand without sending them to a model or storing a separate copy. These reminders appear inside Agent Crew.
 
@@ -78,7 +86,7 @@ In **Room chat**, choose **Both** or **Everyone**. Type **Start work on the dash
 - Use `/work Run the checkout tests` for the team or `/work @claude Review the checkout tests` for one chat. You can also use `@codex` or a helper’s name such as `@claude-2`. The whole room sees the task, even when one chat receives it.
 - To send the words as a message, press Escape or choose **Chat only** before pressing Return. Questions like “Should we start work?” and private messages stay in chat. Send screenshots separately.
 
-You can still choose **Start work** to pick the recipients in a dialog, **Use this draft to start work** while typing a shared message, or **Start work from this message** under your own shared message.
+Select **Choose a task and agents…** below the shared composer to pick recipients, **Use this draft to start work** while typing a shared message, or **Start work from this message** under your own shared message.
 
 **Queued** or **In inbox** means the request reached the client. **Picked up** means that chat collected your task. Look for its progress and results in the room. The chat can still need your permission to use a tool. Starting a task never changes permissions.
 
@@ -118,6 +126,8 @@ Each chat shows its task, planned files and any tests or next steps it reported.
 
 ### Follow the pipeline
 
+**Picked up** means an agent received the task. **No stage reports** means the app has no evidence for any individual stage yet. Check Recent activity for work in progress. If the app just updated, reconnect the Agent Crew tool in each chat so it can send stage reports.
+
 Choose a step in **Plan → Build → Test → Review → Preview → Merge → Install** to see who reported it, when, for which version and what they checked. Select **View task image in chat** under Preview when a chat has shared a picture for the task. A picture can be an early design. Check the reported version before relying on it.
 
 A check mark means a chat reported success. A hollow circle means no report, a dot means in progress, a cross means failed and a clock means the result is out of date. A new build version requires new test, review, preview, merge and installation reports. A different chat must review the version. Selecting a stage only opens the report. It cannot grant permission, merge code or install an app.
@@ -150,7 +160,7 @@ For a task it picked up, the agent can export a PNG or JPEG under `~/Library/App
 
 ### Approve a command from the room
 
-Choose **Approvals** beside **Start work** to check which hooks are configured on your Mac. A matching entry does not establish that the running chat has trusted or loaded it. See [approval setup](#optional-approvals-on-macos) to connect a client.
+Choose **Approvals** at the top of a room to check which hooks are configured on your Mac. A matching entry does not establish that the running chat has trusted or loaded it. See [approval setup](#optional-approvals-on-macos) to connect a client.
 
 When either paired chat sends a supported request, a countdown appears below **Now** and stays visible as you scroll. A single request opens automatically, with a one-second delay before the decision buttons are enabled. With multiple requests, choose **Review command** or **Review changes**. The card shows the folder, session, full operation and any timeout. It lists affected files for supported changes. The chat’s stated reason is shown separately. Warnings can point out possible deletion, network use, publishing or administrator access. Check the exact operation even if no warning appears. Highlighted characters are outside ASCII. Hover for their Unicode values. Choose **Approve once**, **Reject**, or **Use original tool**. Entering feedback enables **Reject and send** and disables approval. Other sessions’ requests stay outside this room.
 
@@ -204,7 +214,7 @@ The hook accepts explicit Bash requests up to 16 KiB, including multiple lines, 
 
 Each request expires after 45 seconds. A missing or expired request, an unavailable app or an unsupported operation leaves the decision with the client. Other hooks and policies can affect the outcome.
 
-## Same code
+## Conflicts
 
 The map groups shared files by independent session pair, including edits by nested agents across Git worktrees. Select a file’s editor to see the actual agent. Siblings in one session never trigger an alert against each other. When either session finishes, its file overlaps move to **Earlier file overlaps**. A busy subagent keeps its session open. Shared branch warnings remain separate.
 

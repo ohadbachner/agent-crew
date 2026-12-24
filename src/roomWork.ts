@@ -13,7 +13,7 @@ export function localChat(member: Member, agents: Agent[]) {
   return matches.length === 1 && matches[0].statusReason !== "Outside the selected window" ? matches[0] : undefined;
 }
 
-export function workStatus(member: Member, agent?: Agent, now = Date.now()) {
+export function workStatus(member: Pick<Member, "connected">, agent?: Agent, now = Date.now()) {
   if (member.connected === false) return { label: "Waiting to reconnect", tone: "warn" };
   switch (agent?.status) {
     case "waiting": return { label: agent.statusReason === "Waiting for permission" ? "Needs permission" : "Needs your answer", tone: "warn" };
@@ -52,7 +52,7 @@ function observedAction(name: string) {
   }
 }
 
-function assignment(room: Room, member: Member) {
+export function assignment(room: Room, member: Member) {
   for (let i = room.entries.length - 1; i >= 0; i--) {
     const e = room.entries[i];
     if (e.id < (member.since ?? 0)) break;

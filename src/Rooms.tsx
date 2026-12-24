@@ -16,7 +16,7 @@ import type { Pipeline } from "./pipelineView";
 
 import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target } from "./roomTeam";
 type Chat = { provider: Provider; id: string; cwd: string };
-type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
+type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; outdated?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
 type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: Seat[]; image?: RoomImage };
 export type Room = {
   id: string; goal: string; manager: Provider; members: Member[]; entries: Entry[];
@@ -95,7 +95,9 @@ export function Start({ command, create, cancel, storageWarning }: { command: st
     finally { setBusy(false); }
   }}>
     <div className="rm-sample" aria-hidden="true">{harnessLogo("codex", 29)}<Link />{harnessLogo("claude", 29)}</div>
-    <div><h2>New room</h2><p>Choose a goal, then copy an invitation into each chat.</p></div>
+    <div><h2>Bring your coding agents together</h2>
+      <p>Give your agents a shared task and follow each one’s progress.</p>
+      <p>To start, invite one Codex chat and one Claude Code chat.</p></div>
     <label className="rm-field">Room goal
       <input value={goal} disabled={busy} onChange={e => change(e.target.value)} placeholder="e.g. Review the checkout redesign" maxLength={160} required />
     </label>
@@ -463,7 +465,7 @@ export function visibleEntries(room: Room, history: boolean, query: string) {
     room.pendingStarts?.some(s => s.entry === e.id));
 }
 
-export function Mission({ room, agents, send, command }: {room: Room; agents: Agent[]; send: Send; command?: string}) {
+export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()=>void; room: Room; agents: Agent[]; send: Send; command?: string}) {
   const recipients: Target[] = ["both", ...room.members.map(seat)];
   const draft = messages.useDraft(room.id, "both");
   const selected = recipients.find(p => draftKey(room, p) === draft.target);
@@ -629,7 +631,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         <small>{room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
       </div>
       <div className="rm-actions">
-        {!waiting && <Button size="sm" disabled={disabled || !!missing.length} onClick={()=>openStart()}>Start work</Button>}
+        {onCreate && <Button size="sm" variant="secondary" disabled={busy} onClick={onCreate}>New room</Button>}
         {!waiting && <Button size="sm" variant="secondary" aria-expanded={chatOpen} aria-controls="room-chat" onClick={toggleChat}>
           {chatOpen ? (compact ? "Show work" : "Hide chat") : unread ? "Show chat · " + unread + " new" : "Show chat"}
         </Button>}
@@ -748,8 +750,9 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
             }}/>
           <button type="submit" disabled={!canSend} aria-label={plan ? "Start " + who : "Send message"}>{plan ? "Start" : "↑"}</button>
         </form>
-        {canUseDraft && !plan && <button type="button" className="personal-link" disabled={disabled}
-          onClick={()=>openStart()}>Use this draft to start work…</button>}
+        {target === "both" && !plan && !shot.image && !shot.loading && <button type="button"
+          className="personal-link rm-task-link" disabled={disabled || !!missing.length}
+          onClick={()=>openStart()}>{canUseDraft ? "Use this draft to start work…" : "Choose a task and agents…"}</button>}
         <small id="rm-audience" className="rm-audience" aria-live="polite">{plan && !problem
           ? "Return starts " + who + " · Shared task" : target === "both"
           ? "Shared with the team and Architect" : "Private to " + names[target]}</small>
@@ -843,18 +846,34 @@ export function selectedRoom(rooms: Room[], id: string) {
   return id ? rooms.find(r => r.id === id) : rooms[0];
 }
 
-let lastRoom = "";
+// An opaque room ID is sufficient to reopen the right conversation.
+// Keep the two windows independent. Never persist text or a join code.
+export function rememberedRoom(value: string | null) {
+  return value && /^[a-f0-9]{16}$/.test(value) ? value : "";
+}
+const locationKey = (dashboard?: boolean) => dashboard ? "agentCrew.dashboardRoom" : "agentCrew.panelRoom";
+function previousRoom(dashboard?: boolean) {
+  try { return rememberedRoom(localStorage.getItem(locationKey(dashboard))); }
+  catch { return ""; }
+}
+function rememberRoom(id: string, dashboard?: boolean) {
+  try {
+    if (!id) localStorage.removeItem(locationKey(dashboard));
+    else if (rememberedRoom(id)) localStorage.setItem(locationKey(dashboard), id);
+  } catch { /* The room is still usable when preferences are unavailable. */ }
+}
 type RoomsProps = {
   scannedAt: number;
   agents: Agent[];
   close: () => void;
   requestedRoom?: RoomRequest;
   onRoomChange?: (id: string | null) => void;
+  dashboard?: boolean;
 };
-export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }: RoomsProps) {
+export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, dashboard }: RoomsProps) {
   const [data, setData] = useState<Snapshot>();
   const [offline, setOffline] = useState(false);
-  const [id, select] = useState(requestedRoom?.id ?? lastRoom);
+  const [id, select] = useState(() => requestedRoom?.id ?? previousRoom(dashboard));
   const [creating, setCreating] = useState(requestedRoom?.id === null);
   const top = useRef<HTMLDivElement>(null);
   const version = useRef(0);
@@ -899,11 +918,11 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
   const missing = !creating && !!id && !!data && !selected;
   const showList = data && (data.rooms.length > 1 || (!selected && !!data.rooms.length));
   useEffect(() => {
-    if (missing && lastRoom === id) lastRoom = "";
+    if (missing && previousRoom(dashboard) === id) rememberRoom("",dashboard);
     if (!selected) return;
-    lastRoom = selected.id;
+    if (previousRoom(dashboard) !== selected.id) rememberRoom(selected.id,dashboard);
     if (!id) select(selected.id);
-  }, [selected, id, missing]);
+  }, [selected, id, missing,dashboard]);
   const currentId = selected?.id;
   const latestId = selected?.entries.at(-1)?.id ?? 0;
   useEffect(() => {
@@ -922,30 +941,31 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
   useEffect(() => {
     onRoomChange?.(selected?.id ?? null);
   }, [selected?.id, onRoomChange]);
-  return <div className="rm" ref={top}>
-    <header className="rm-title">
-      <h1>Mission rooms{data && data.rooms.length > 0 && <small> · {data.rooms.length}</small>}</h1>
+  const single = dashboard && !offline && selected && !showList;
+  return <div className="rm" ref={top} data-single={!!single}>
+    {!single && <header className="rm-title">
+      <h1>Rooms{data && data.rooms.length > 0 && <small> · {data.rooms.length}</small>}</h1>
       <div className="rm-actions">
         {data && !offline && !creating && !!data.rooms.length && <Button size="sm" onClick={() => setCreating(true)}>
           <span aria-hidden="true">＋ </span>New room
         </Button>}
-        <Button variant="ghost" size="sm" onClick={close}>Back</Button>
+        {!dashboard && <Button variant="ghost" size="sm" onClick={close}>Back</Button>}
       </div>
-    </header>
+    </header>}
     <Reviews agents={agents} only={request => offline || !inRoom(selected, request)}/>
     {data?.storageWarning && <div className="rm-alert" role="alert">{data.storageWarning}</div>}
     {missing && <div role="status" className="rm-alert">This room closed or its invitation expired. {data?.rooms.length ? "Choose another room or start a new one." : "Start a new room below."}</div>}
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
-        {selected ? <Mission key={selected.id} room={selected} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
+        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
           const current = {id: selected.id, audience: recipientSessions(selected)};
           if (action.action === "message" && action.image) {
             await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
           } else await call("mission_action", { ...current, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
           await refresh(()=>true);
           if (action.action === "disconnect") {
-            if (lastRoom === selected.id) lastRoom = "";
+            if (previousRoom(dashboard) === selected.id) rememberRoom("",dashboard);
             select(previous => previous === selected.id ? "" : previous);
           }
         }}/> : (!missing || !data.rooms.length) && <Start command={data.command} create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}

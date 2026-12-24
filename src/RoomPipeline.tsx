@@ -51,6 +51,8 @@ export function RoomPipeline({room, openEntry}: {room: Room; openEntry: (id:numb
       {shown.step === "preview" && image && <button type="button" className="personal-link"
         onClick={()=>openEntry(image.id)}>View task image in chat</button>}
       {shown.state === "waiting" && <p>No one has reported this step for this task yet.</p>}
+      {shown.state === "waiting" && report && focus.state === "waiting" &&
+        <p>Recent activity shows work as it happens. Pipeline steps need a separate report. After an app update, reconnect the Agent Crew tool in any chat still using the older version.</p>}
     </div>}
   </section>;
 }

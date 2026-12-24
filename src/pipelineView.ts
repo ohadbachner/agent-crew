@@ -1,4 +1,4 @@
-import { names, type Seat } from "./roomTeam";
+import { names, seat, type Seat } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export const stages = ["plan", "build", "test", "review", "preview", "merge", "install"] as const;
@@ -26,6 +26,18 @@ export function pipelineView(room: Room) {
   const focus = current ?? latest ?? steps[0];
   const label = stageName[focus.step];
   let summary = report ? "Waiting for the first report" : "No task reports yet";
+  if (report && focus.state === "waiting") {
+    const picked = room.team?.parts?.filter(p=>p.entry===report.task) ?? [];
+    const outdated = (room.members ?? []).filter(m=>m.outdated && m.connected !== false &&
+      (!picked.length || picked.some(p=>p.name === seat(m))));
+    if (outdated.length) {
+      const who = new Intl.ListFormat("en").format(outdated.map(m=>names[seat(m)]));
+      summary = who + (outdated.length === 1 ? " needs" : " need") + " to reconnect to report steps";
+    } else if (picked.length) {
+      const who = picked.map(p=>names[p.name]).join(" and ");
+      summary = (picked.every(p=>p.done) ? "Work reported done" : who + " picked up the task") + " · No stage reports";
+    }
+  }
   if (focus.state === "failed") summary = label + " failed";
   if (focus.state === "stale") summary = label + " needs a new report";
   if (focus.state === "active") summary = label + " in progress";

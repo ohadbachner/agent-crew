@@ -28,7 +28,10 @@ import { UpdateButton, WhatsNew } from "./Updater";
 import { redact } from "./privacy";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
 
-type View = "board" | "crew" | "fleet" | "lanes" | "overlaps";
+import { findSession, savedView, viewLabels, type SessionRef, type View } from "./workspace";
+import { Navigation, Workspace } from "./WorkList";
+
+const extraViews = {board:"Work map", crew:"Team graph", fleet:"Session costs"};
 const STATUS: Record<Status, { tone: BadgeTone; label: string; live?: boolean }> = {
   active: { tone: "info", label: "Working", live: true },
   waiting: { tone: "warning", label: "Needs you" },
@@ -57,9 +60,19 @@ const VIEW_KEY = "agentCrew.view";
 
 export default function App() {
   const [{ page, requestedRoom }, navigate] = useState<{ page: Page; requestedRoom?: RoomRequest }>(() => ({
-    page: new URLSearchParams(location.search).has("rooms") ? "rooms" : null,
+    page: "rooms",
   }));
-  const setPage = (page: Page) => navigate({ page });
+  const [home, setHome] = useState<Page>("rooms");
+  const setPage = (page: Page) => {
+    if (page === null || page === "rooms") setHome(page);
+    navigate({page});
+  };
+  const showRoom = (id:string|null) => {
+    setSelected(null);
+    setHome("rooms");
+    navigate({page:"rooms",requestedRoom:{id}});
+  };
+  const [diagram, setDiagram] = useState(false);
   const prefs = usePreferences();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [scannedAt, setScannedAt] = useState(0);
@@ -67,8 +80,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [hours, setHours] = useState(selectedHours);
   const [filter, setFilter] = useState<Filter>(selectedFilter);
-  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) as View) || "board");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<View>(() => savedView(localStorage.getItem(VIEW_KEY)));
+  const [selected, setSelected] = useState<string | SessionRef | null>(null);
   const [crewLead, setCrewLead] = useState<string | null>(null);
   const [linear, setLinear] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -113,6 +126,7 @@ export default function App() {
     const off = listen<string>("select-agent", (e) => { setPage(null); setSelected(e.payload); });
     const offRoom = listenForRoomRequests(requestedRoom => {
       setSelected(null);
+      setHome("rooms");
       navigate({ page: "rooms", requestedRoom });
     });
     const offOverlaps = listen("show-overlaps", () => {
@@ -148,12 +162,13 @@ export default function App() {
   const report = useMemo(() => findOverlaps(all), [all]);
   const overlaps = report.live;
   const groups = useMemo(() => groupByStatus(all), [all]);
-  const sel = useMemo(() => selected ? flatten(all).find((a) => a.id === selected) : undefined, [all, selected]);
+  const sel = useMemo(() => selected ? findSession(all,selected) : undefined, [all, selected]);
 
   if (!isLive) {
     return <EmptyState tall bare title="Open Agent Crew from the app" text="This page only works inside the Agent Crew Mac app." />;
   }
 
+  const overview = view === "board" || view === "crew" || view === "fleet" ? view : null;
   const viewProps = { agents: visible, issues, onSelect: setSelected };
 
   return (
@@ -164,10 +179,26 @@ export default function App() {
             <Avatar kind="agent" name="Agent Crew" seed="agent-crew" size={24} color="#16A34A" working={groups.active.length > 0} />
             <span>Agent Crew</span>
           </div>
+          <Navigation current={page === "rooms" ? "rooms" : page ? null : view} conflicts={overlaps.length} change={v=>{
+            setSelected(null);
+            if (v === "rooms") {setPage("rooms");return;}
+            setPage(null);
+            setDiagram(false);
+            setView(v);
+            void usage?.({ event:"mac_view_selected", surface:"dashboard", view:v });
+          }}/>
+          <div className="ac-utilities">
+            <UpdateButton onOpen={() => { setSelected(null); setPage("updates"); }} />
+            <PageButtons page={page} onPage={next => { setSelected(null); setPage(next ?? home); }} />
+          </div>
+        </header>
+
+        {!page && <div className="ac-filters">
+          {overview && <button type="button" className="ac-switch" aria-pressed={diagram}
+            onClick={()=>setDiagram(!diagram)}>{diagram ? "Back to " + viewLabels[overview] : extraViews[overview]}</button>}
           <Sources sources={sources} agents={flatten(all)} />
           <div className="tools">
-            <UpdateButton onOpen={() => { setSelected(null); setPage("updates"); }} />
-            <SegmentedControl<Filter>
+            {view !== "overlaps" && <SegmentedControl<Filter>
               size="sm"
               aria-label="Show"
               value={filter}
@@ -179,7 +210,7 @@ export default function App() {
                 { value: "failed", label: FILTER_NAMES.failed, count: groups.failed.length || undefined },
                 { value: "all", label: FILTER_NAMES.all },
               ]}
-            />
+            />}
             <div style={{ width: 132 }}>
               <Select
                 size="sm"
@@ -219,35 +250,7 @@ export default function App() {
               </Button>
             )}
           </div>
-        </header>
-
-        <nav className="viewbar">
-          <SegmentedControl<View>
-            variant="underline"
-            aria-label="View"
-            value={view}
-            onChange={v => {
-              setPage(null);
-              setView(v);
-              void usage?.({ event: "mac_view_selected", surface: "dashboard", view: v });
-            }}
-            options={[
-              { value: "board", label: "Board" },
-              { value: "crew", label: "Crew" },
-              { value: "fleet", label: "Fleet" },
-              { value: "lanes", label: "Timeline" },
-              { value: "overlaps", label: "Same code", count: overlaps.length || undefined },
-            ]}
-          />
-          <PageButtons page={page} onPage={next => { setSelected(null); setPage(next); }} />
-          {!page && overlaps.length > 0 && view !== "overlaps" && (
-            <button className="overlap-alert" onClick={() => setView("overlaps")}>
-              <Badge tone="danger" dot live>
-                {overlaps.length === 1 ? (overlaps[0].kind === "files" ? "2 sessions share files" : "Shared branch") : `${overlaps.length} code overlaps`}
-              </Badge>
-            </button>
-          )}
-        </nav>
+        </div>}
 
         {page !== "rooms" && <Reviews agents={all} />}
         {!page && <BreakNotice />}
@@ -255,12 +258,14 @@ export default function App() {
         {error && <div className="banner">{error}</div>}
 
         {page ? <main className="crew personal-page" key={page}>
-          {page === "rooms" ? <Rooms agents={all} scannedAt={error ? 0 : scannedAt} requestedRoom={requestedRoom} close={() => setPage(null)} /> :
-          page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
-            page === "updates" ? <WhatsNew onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
-        </main> : <main className="crew" data-view={view}>
+          {page === "rooms" ? <Rooms agents={all} scannedAt={error ? 0 : scannedAt} requestedRoom={requestedRoom} close={() => setPage(null)} dashboard /> :
+          page === "settings" ? <Settings onClose={() => setPage(home)} onUpdates={() => setPage("updates")} /> :
+            page === "updates" ? <WhatsNew onClose={() => setPage(home)} /> : <DailyReport onClose={() => setPage(home)} />}
+        </main> : <main key={view} className="crew" data-view={view}>
           {!projects && <LoadingGrid />}
-          {projects && view !== "overlaps" && visible.length === 0 && (
+          {projects && overview && !diagram &&
+            <Workspace view={overview} filter={filter} agents={all} onSelect={setSelected} onRoom={showRoom} reset={()=>setFilter("all")}/>}
+          {projects && (!overview || diagram) && view !== "overlaps" && visible.length === 0 && (
             <EmptyState
               tall
               title="Nothing here right now"
@@ -273,7 +278,7 @@ export default function App() {
             />
           )}
           {projects && view === "overlaps" && <OverlapView report={report} onSelect={setSelected} />}
-          {projects && visible.length > 0 && (
+          {projects && (!overview || diagram) && visible.length > 0 && (
             <>
               {view === "board" && <BoardView {...viewProps} />}
               {view === "crew" && <CrewView {...viewProps} current={crewLead} onCurrent={setCrewLead} />}
