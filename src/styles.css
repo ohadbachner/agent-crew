@@ -48,6 +48,11 @@ a { color: var(--accent); cursor: pointer; }
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
+.crew-mark { display: flex; position: relative; margin: -3px; }
+.crew-mark[data-active=true]::after {
+  content: ""; position: absolute; bottom: 1px; right: 1px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--ok); border: 2px solid var(--panel);
+}
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
 .stats { display: flex; gap: 16px; }
 .stat { display: flex; align-items: baseline; gap: 5px; color: var(--muted); font-size: 13px; }
