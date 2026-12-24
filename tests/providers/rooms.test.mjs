@@ -164,13 +164,25 @@ for (const { manager, codeMode = false, firstJoin } of [
             }
             assert.equal(state.recent[0].delivery, provider === "claude" ? "claude · inbox" : "codex · queued");
           }
-          const claimed = !!setup && step === (first ? 7 : 6);
-          if (claimed) {
+          const claimed = !!setup && step === (first ? 8 : 7);
+          if (setup && step === (first ? 7 : 6)) {
             assert.equal(state.room, roomId);
             assert.equal(state.userTask?.for, provider);
             assert.equal(state.userTask?.text, "Test the discount total");
             assert.equal(state.userTask?.id, (await pickup.promise)[provider].reply_to);
             assert.ok(!state.recent && !state.pending);
+            const task = state.userTask.id;
+            const out = join(home,"Library/Application Support/com.sizo.agentcrew/rooms/exports",roomId,provider,String(task));
+            mkdirSync(out,{recursive:true,mode:0o700});
+            const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+            writeFileSync(join(out, "result.png"),png,{mode:0o600});
+            return { action:"update", file:"picture:result.png", reply_to:task, text:"Discount preview" };
+          }
+          if (claimed) {
+            assert.equal(state.recent[0].image?.kind,"image/png");
+            assert.equal(state.recent[0].from,provider);
+            assert.ok(!JSON.stringify(body).includes("iVBORw0KGgo"));
+            assert.ok(!saved().includes("iVBORw0KGgo"));
           }
           if (first) {
             if (step === 1) return setup ? { action: "join", code: setup[provider] } : { action: "invite", text: "Test discounts" };
@@ -217,7 +229,10 @@ for (const { manager, codeMode = false, firstJoin } of [
               }
             }
             if (claimed || (!setup && step === 6)) {
-              if (claimed) await collected.promise;
+              if (claimed) {
+                await collected.promise;
+                assert.equal(JSON.parse(saved()).rooms[0].entries.filter(e=>e.image?.kind==="image/png").length,2);
+              }
               // Restart the host while both real chats stay open.
               host.kill();
               await once(host, "close");

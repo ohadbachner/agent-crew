@@ -104,11 +104,19 @@ Only the chats you address can open the image. The Architect cannot. Agent Crew 
 
 **Opened by** shows which chats received the image. **Remove screenshot** deletes Agent Crew’s copy and stops further access, even while sharing is paused. A chat that already opened it may keep a copy in its own history, and its model provider has received it.
 
+### Receive a picture from a chat
+
+When you use **Start work**, you can ask the selected agent for a picture of the result. Its preview appears under the progress update. Click to enlarge it. The caption is shared. Only the app window can fetch the actual picture through Agent Crew. **Remove screenshot** deletes the room copy. It cannot delete the original export or copies saved elsewhere.
+
+For a task it picked up, the agent can export a PNG or JPEG under `~/Library/Application Support/com.sizo.agentcrew/rooms/exports/<room>/<provider>/<task>/`. Use a new regular file with mode `0600`, a simple filename and at most 1,500,000 bytes. Send a mission `update` with a caption in `text`, the work ID in `reply_to` and `picture:preview.png` in `file`. Clean up your own temporary export after success. Never include private prompts or commands. Each participant can keep two pictures in the room. This leaves at least four slots for your own attachments.
+
 ### Approve a command from the room
 
-If you have [set up approvals](#optional-approvals-on-macos), a command waiting for your permission in either paired chat appears above **Room chat**. Choose **Review command**, check the folder and the entire command, then **Approve once** or **Reject**. Requests from chats outside the open room stay at the top of the page.
+Choose **Approvals** beside **Start work** to check which hooks are configured on your Mac. A matching entry does not establish that the running chat has trusted or loaded it. See [approval setup](#optional-approvals-on-macos) to connect a client.
 
-Each approval covers one command. Room messages and agent replies never approve anything.
+When either paired chat sends a supported request, a countdown appears below **Now** and stays visible as you scroll. Choose **Review command** or **Review changes**. Check the folder, session, full operation and any timeout. Highlighted characters are outside ASCII. Hover for their Unicode values. Choose **Approve once**, **Reject**, or **Use original tool**. Entering feedback enables **Reject and send** and disables approval. Other sessions’ requests stay outside this room.
+
+Each decision applies to one request. A command or file change can have lasting effects. Messages and agent replies never make decisions. The room does not create extra prompts for actions the client already permits.
 
 **Queued** and **In inbox** confirm delivery to a client. **Checked** means its mission tool retrieved the message. **Replied** means the agent posted its answer here. Busy chats may take another turn. If a chat only answers inside its own client, say “Check Agent Crew and answer my message in the room using reply with its message number.”
 
@@ -144,17 +152,19 @@ To remove the integration, run `claude mcp remove --scope user agent_crew` and `
 
 ## Optional approvals on macOS
 
-Requests appear in the dashboard, the side panel and the matching room. To set them up, open the side panel and click the speech bubble with a check mark. **Set up approvals** generates a configuration for your installed copy of Agent Crew. Only live permission requests can be approved or rejected.
+Requests appear in the dashboard, the side panel and the matching room. Choose **Approvals** in the room, then **Set up or change approval routing**. The side panel also offers **Set up approvals**. The example covers shell commands by default. Check **Include file changes in the example** if you also want to review edits. The checkbox only changes the example. Only live permission requests can be approved or rejected.
 
 1. Run a single installed copy. Agent Crew recognizes native Claude Code and Codex executables under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, including symlinks. It also recognizes the vendor-signed binaries bundled with desktop apps. The provider must launch the hook directly. Development servers and wrappers that change its parent process are unsupported.
-2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Keep existing settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.
+2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Replace only the matching Agent Crew entry when updating. Keep other settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.
 3. For a live **Review command** request, check the session, folder and entire command. **Approve once** grants that command once. **Reject** can include feedback. **Use original tool** hands control back to the CLI. A sent response means the helper wrote it to the provider's pipe. Check the session for execution results.
 
 Remove the Agent Crew hook entries and restart your CLI to disconnect. The menu bar's **Show / hide edge button** hides the tab.
 
 The app checks the local user, helper executable and immediate parent over a private Mac socket. Outside the trusted CLI installation paths, it checks the running parent's Apple Developer ID signature, provider team and executable identifier. Requests stay in memory and are tied to one connection.
 
-The command hook handles explicit, single-line Bash permission requests with printable ASCII and no recognized credentials or extra permission fields. Both tools support default mode. Claude Code can also ask in Auto mode. Actions the provider handles automatically produce no approval prompt. The 45-second countdown applies only to a pending approval. For unsupported requests, expiry, an unavailable app or cancellation, the CLI retains its usual behavior. Multiple hooks or tool policies can affect the final outcome.
+The hook accepts explicit Bash requests up to 16 KiB, including multiple lines, tabs, visible Unicode and Claude Code’s numeric timeout. The optional file matcher supports Claude Code Edit and Write and Codex apply_patch for ordinary project files. Hidden paths, links, sensitive configuration changes, recognized credentials, invisible formatting and unknown options stay with the original client. Both clients support default mode. Claude Code can also ask in Auto or acceptEdits mode.
+
+Each request expires after 45 seconds. A missing or expired request, an unavailable app or an unsupported operation leaves the decision with the client. Other hooks and policies can affect the outcome.
 
 ## Same code
 

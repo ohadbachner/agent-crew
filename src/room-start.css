@@ -1,5 +1,6 @@
+.rm-current { position: sticky; top: 0; z-index: 2; align-self: start; display: grid; gap: 5px; }
 .rm-now {
-  position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto 1fr 1fr;
+  display: grid; grid-template-columns: auto 1fr 1fr;
   align-items: center; gap: 5px 14px; padding: 10px 14px; border: 1px solid var(--line);
   background: var(--panel); border-radius: 12px; box-shadow: 0 3px 9px #00000009; font-size: 12px;
 }

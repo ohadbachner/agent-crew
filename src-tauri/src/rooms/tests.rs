@@ -1963,3 +1963,102 @@ fn reconnect_button_only_requests_checks_from_missing_chats_and_never_resumes() 
     }
     assert!(hub.request_checks(&id, |_, _| panic!()).is_err());
 }
+
+#[test]
+fn only_the_selected_worker_can_export_to_the_window_for_a_collected_task() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = Folder::new();
+    let (paired, codex, claude) = paired();
+    let mut rooms = Rooms::open(root.file());
+    rooms.0 = paired.0;
+    let id = rooms.0[0].id.clone();
+    let (_, ns) = rooms.human(&id, start_action("codex")).unwrap();
+    let task = ns[0].entry;
+    let dir = format!("exports/{id}/codex/{task}");
+    std::fs::create_dir_all(root.0.join(&dir)).unwrap();
+    let filename = format!("{dir}/result.png");
+    let file = root.0.join(&filename);
+    std::fs::write(&file, b"\x89PNG\r\n\x1a\nexample").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let export = Action {
+        reply_to: Some(task),
+        file: Some("picture:result.png".into()),
+        ..action("update")
+    };
+    assert!(rooms
+        .process(&codex, "early".into(), export.clone())
+        .is_err());
+    rooms
+        .process(&codex, "pickup".into(), pickup(&ns[0]))
+        .unwrap();
+    assert!(rooms
+        .process(&claude, "wrong".into(), export.clone())
+        .is_err());
+    for name in [
+        "../result.png",
+        "/tmp/result.png",
+        "result.txt",
+        "bad.link.png",
+    ] {
+        let bad = Action {
+            file: Some(format!("picture:{name}")),
+            ..export.clone()
+        };
+        assert!(rooms.process(&codex, "b".into(), bad).is_err());
+    }
+    let progress = Action {
+        reply_to: Some(task),
+        ..action("update")
+    };
+    rooms.process(&codex, "progress".into(), progress).unwrap();
+    assert!(rooms.0[0].entries.last().unwrap().image.is_none());
+    let (response, notices) = rooms
+        .process(&codex, "send".into(), export.clone())
+        .unwrap();
+    let entry = rooms.0[0].entries.last().unwrap();
+    let entry_id = entry.id;
+    assert_eq!(entry.from, "codex");
+    assert_eq!(entry.reply_to, Some(task));
+    assert!(notices.is_empty() && !response.to_string().contains("iVBOR"));
+    assert!(rooms.0[0].members[0].files.is_empty());
+    assert!(rooms
+        .image_url(&id, entry_id)
+        .unwrap()
+        .starts_with("data:image/png;base64,"));
+    for who in ["claude", "codex", "architect"] {
+        assert!(rooms.0[0].view(who, Some(entry_id)).is_err());
+    }
+    assert!(rooms
+        .process(&codex, "again".into(), export.clone())
+        .is_err());
+    rooms.0[0].remove_image(Some(entry_id)).unwrap();
+    for n in 1..=3 {
+        let mut data = b"\x89PNG\r\n\x1a\nexample".to_vec();
+        data.push(n);
+        std::fs::write(&file, data).unwrap();
+        let result = rooms.process(&codex, format!("send{n}"), export.clone());
+        assert_eq!(result.is_ok(), n <= 2);
+    }
+    assert_eq!(rooms.0[0].image_count(), 2);
+    for entry in &mut rooms.0[0].entries {
+        if let Some(image) = &mut entry.image {
+            image.remove();
+        }
+    }
+    let other = root.0.join("source.png");
+    std::fs::hard_link(&file, &other).unwrap();
+    assert!(rooms
+        .process(&codex, "hard".into(), export.clone())
+        .is_err());
+    std::fs::remove_file(&file).unwrap();
+    symlink(&other, &file).unwrap();
+    assert!(rooms
+        .process(&codex, "symbolic".into(), export.clone())
+        .is_err());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::rename(&other, &file).unwrap();
+    let real = root.0.join("actual");
+    std::fs::rename(root.0.join(&dir), &real).unwrap();
+    symlink(&real, root.0.join(&dir)).unwrap();
+    assert!(rooms.process(&codex, "folder_link".into(), export).is_err());
+}

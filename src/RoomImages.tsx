@@ -137,8 +137,8 @@ export function AttachmentPreview({ draft, to, disabled }: { draft: Draft; to: s
   </>;
 }
 
-export function Screenshot({ room, entry, image, remove, disabled }: {
-  room: string; entry: number; image: RoomImage; remove: () => void; disabled: boolean;
+export function Screenshot({ room, entry, image, remove, disabled, agent = false }: {
+  room: string; entry: number; image: RoomImage; agent?: boolean; remove: () => void; disabled: boolean;
 }) {
   const [url, setUrl] = useState<string | null>();
   const viewer = useRef<HTMLDialogElement>(null);
@@ -158,7 +158,7 @@ export function Screenshot({ room, entry, image, remove, disabled }: {
       <img src={url} alt={"Screenshot in message " + entry}/>
     </button> : <small>{url === null ? "Screenshot unavailable" : "Loading screenshot…"}</small>}
     <div className="rm-actions">
-      <small>{readers ? "Opened by " + readers : "Not opened yet"}</small>
+      <small>{agent ? "Picture for you · Only visible on this Mac" : readers ? "Opened by " + readers : "Not opened yet"}</small>
       <Button size="sm" variant="ghost" disabled={disabled} onClick={remove}>Remove screenshot</Button>
     </div>
     {url && <dialog ref={viewer} className="rm-viewer" aria-label="Screenshot" onClick={() => viewer.current?.close()}>

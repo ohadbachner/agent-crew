@@ -212,7 +212,7 @@ pub fn run() {
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
             rooms::mission_rooms, rooms::mission_create, rooms::mission_action, rooms::mission_share_image, rooms::mission_image, rooms::mission_restart_block, rooms::mission_rendered,
-            approvals::review_command, messages::message_history, messages::message_target, messages::send_message
+            approvals::review_command, approvals::setup::approval_links, messages::message_history, messages::message_target, messages::send_message
         ])
         .build(context)
         .expect("error while building Agent Crew")

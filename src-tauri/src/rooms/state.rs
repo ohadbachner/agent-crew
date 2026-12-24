@@ -468,7 +468,7 @@ impl Rooms {
             if room.seen.contains(&call_id) {
                 return Ok((json!("Already handled."), vec![]));
             }
-            let outcome = room.act(caller.name(), &a)?;
+            let outcome = room.act(caller.name(), &a, self.1.root())?;
             if room.seen.len() >= 128 {
                 room.seen.remove(0);
             }
@@ -634,13 +634,13 @@ impl Rooms {
             "remove_image" => room.remove_image(a.reply_to)?,
             "start_work" => return room.start_work(&a),
             "cancel_start" => return room.cancel_start(&a),
-            "message" | "handoff" | "cancel" => return room.act("you", &a),
+            "message" | "handoff" | "cancel" => return room.act("you", &a, None),
             _ => return Err(INVALID),
         }
         Ok((Value::Null, vec![]))
     }
 
-    /// Local UI only. Chats cannot attach images.
+    /// Only the local window can attach images to a user message.
     pub(super) fn share(
         &mut self,
         id: &str,
@@ -1057,7 +1057,7 @@ impl Room {
         self.members[1].before_delegation = None;
     }
 
-    fn act(&mut self, who: &str, a: &Action) -> Outcome {
+    fn act(&mut self, who: &str, a: &Action, room_root: Option<&std::path::Path>) -> Outcome {
         if self.paused {
             return Err(PAUSED);
         }
@@ -1074,6 +1074,22 @@ impl Room {
             return Err("Provide a short, single-line update without credentials.");
         }
         let notices = match kind {
+            "update"
+                if who != "you" && a.file.as_deref().is_some_and(|f| f.starts_with("picture:")) =>
+            {
+                let picture = self.exported_picture(
+                    who,
+                    a,
+                    room_root.ok_or("Room storage is unavailable.")?,
+                )?;
+                self.members[index].progress = text.into();
+                self.add(who, kind, text, "both", false);
+                if let Some(entry) = self.entries.last_mut() {
+                    entry.image = Some(picture);
+                    entry.reply_to = a.reply_to;
+                }
+                vec![]
+            }
             "update" if who != "you" => {
                 let before = self.conflicts();
                 self.members[index].plan(a)?;

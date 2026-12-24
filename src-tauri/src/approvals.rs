@@ -1,6 +1,8 @@
 //! Approval traffic is independent of log parsing. A provider owns one waiting
 //! hook process and one private stream for each decision. Nothing is persisted.
 pub(crate) mod peer;
+mod scope;
+pub(crate) mod setup;
 #[cfg(test)]
 mod tests;
 
@@ -26,7 +28,12 @@ pub struct Request {
     provider: String,
     session: String,
     cwd: String,
+    kind: &'static str,
     command: String,
+    timeout_ms: Option<u64>,
+    path: Option<String>,
+    original: Option<String>,
+    replace_all: bool,
     remaining_ms: u64,
 }
 
@@ -43,8 +50,7 @@ impl Request {
         let cwd = v["cwd"].as_str()?;
         if !matches!(provider, "claude" | "codex")
             || !v["agent_id"].is_null()
-            || !visible(cwd, 512)
-            || !cwd.starts_with('/')
+            || !scope::folder(cwd)
             || !visible(session, 80)
             || !session
                 .bytes()
@@ -55,29 +61,29 @@ impl Request {
         if v["hook_event_name"] != "PermissionRequest" {
             return None;
         }
-        let input = v["tool_input"].as_object()?;
-        let command = input.get("command")?.as_str()?;
-        // Auto mode can still explicitly ask for a particular command.
-        // Never synthesize prompts for actions the provider handles itself.
+        // Even Auto or acceptEdits can produce explicit requests. Do
+        // nothing when a provider makes its own decision.
         let supported_mode = v["permission_mode"] == "default"
-            || (provider == "claude" && v["permission_mode"] == "auto");
-        if v["tool_name"] != "Bash"
-            || !supported_mode
+            || (provider == "claude"
+                && matches!(v["permission_mode"].as_str(), Some("auto" | "acceptEdits")));
+        if !supported_mode
             || !v["network_approval_context"].is_null()
             || !v["additional_permissions"].is_null()
-            || input
-                .keys()
-                .any(|k| !matches!(k.as_str(), "command" | "description"))
-            || !visible(command, 1024)
         {
             return None;
         }
+        let op = scope::parse(provider, v)?;
         Some(Self {
             id: format!("{:032x}", rand::random::<u128>()),
             provider: provider.into(),
             session: session.into(),
             cwd: cwd.into(),
-            command: command.to_owned(),
+            kind: op.kind,
+            command: op.command,
+            path: op.path,
+            original: op.original,
+            replace_all: op.replace_all,
+            timeout_ms: op.timeout_ms,
             remaining_ms: TTL.as_millis() as u64,
         })
     }

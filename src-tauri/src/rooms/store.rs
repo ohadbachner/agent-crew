@@ -11,6 +11,12 @@ use std::{
     path::Path,
 };
 
+impl Store {
+    pub(super) fn root(&self) -> Option<&Path> {
+        self.path.as_deref()?.parent()
+    }
+}
+
 const VERSION: u32 = 1;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 const TEMP_MARK: &str = "user.com.sizo.agentcrew.room-save-v1";

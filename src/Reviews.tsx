@@ -13,6 +13,11 @@ export type Request = {
   provider: "claude" | "codex";
   cwd: string;
   command: string;
+  kind?: "shell" | "edit" | "write" | "patch";
+  timeoutMs?: number | null;
+  path?: string | null;
+  original?: string | null;
+  replaceAll?: boolean;
   remainingMs: number;
 };
 type Choice = "allow" | "deny" | "original";
@@ -70,7 +75,7 @@ export function Reviews({ agents = [], only, room = false }: {
   only?: (request: Request) => boolean;
   room?: boolean;
 }) {
-  const title = (r: Request) => agents.find(a => a.source === r.provider && a.id === r.session && a.cwd === r.cwd)?.title;
+  const title = (r: Request) => room ? undefined : agents.find(a => a.source === r.provider && a.id === r.session && a.cwd === r.cwd)?.title;
   const all = useLive("pending_approvals", EMPTY);
   const pending = only ? all.filter(only) : all;
   const [notice, setNotice] = useState("");
@@ -78,6 +83,10 @@ export function Reviews({ agents = [], only, room = false }: {
   const [selected, setSelected] = useState("");
   const active = pending.find((p) => p.id === selected);
   const posting = useRef(false);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [selected]);
   useEffect(() => {
     if (selected && !active && !posting.current) {
       setSelected("");
@@ -88,7 +97,7 @@ export function Reviews({ agents = [], only, room = false }: {
   const pace = room ? null : <ApprovalNotice />;
   if (!pending.length && !notice) return pace;
   return (
-    <section className="reviews" data-room={room} aria-label={room ? "Commands waiting for you in this room" : "Live requests"}>
+    <section ref={panel} className="reviews" data-room={room} aria-label={room ? "Approvals in this room" : "Live requests"}>
       {pace}
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
       {active ? <Review key={active.id} request={active} title={title(active)} onBack={() => setSelected("")}
@@ -102,7 +111,7 @@ export function Reviews({ agents = [], only, room = false }: {
             setSent(id);
             setSelected("");
             setNotice(decision === "original" ? "Returned to the original tool." :
-              `Sent to ${HARNESS[provider].name}. Check the session for the outcome.`);
+              `Sent your ${decision === "allow" ? "one-time approval" : "rejection"} to ${HARNESS[provider].name}.`);
           } catch (e) {
             setNotice(typeof e === "string" ? e : "Delivery unconfirmed. Check the original session.");
           } finally {
@@ -121,12 +130,31 @@ export function ReviewLine({ request: r, title, room, onOpen }: {
   room: boolean;
   onOpen: () => void;
 }) {
+  const file = r.kind && r.kind !== "shell";
   return <button className="review-line" onClick={onOpen}>
     {harnessLogo(r.provider, 18)}
-    {room ? <span>{HARNESS[r.provider].name} wants to run <code dir="ltr">{r.command}</code></span> :
+    {room ? <span>{HARNESS[r.provider].name} {file ? "wants to change" : "wants to run"} <code dir="ltr">{literal(r.path || r.command)}</code></span> :
       <span>{HARNESS[r.provider].name} · {title || r.cwd.split("/").pop() || r.cwd} · {r.session.slice(-6)}</span>}
-    <b>Review command</b>
+    <b>{file ? "Review changes" : "Review command"}</b>
+    {room && <small className="review-time">{Math.ceil(r.remainingMs / 1000)}s</small>}
   </button>;
+}
+
+// Keep the character order of the actual operation, including in mixed
+// right-to-left commands. Distinguish lookalikes without rewriting the input.
+function literal(value: string) {
+  if (!/[^\x20-\x7e\n]/.test(value)) return value;
+  return value.split(/(\t|[^\x00-\x7f]+)/u).map((part,i)=>{
+    if (part === "\t") return <span key={i} className="review-tab" aria-label="Tab">⇥</span>;
+    if (/[^\x00-\x7f]/.test(part)) {
+      const chars=Array.from(part,c=>"U+"+c.codePointAt(0)!.toString(16).toUpperCase().padStart(4,"0"));
+      return <mark key={i} dir="ltr" title={chars.join(" ")}>{part}</mark>;
+    }
+    return part;
+  });
+}
+function ExactText({ value }: { value: string }) {
+  return value.length ? <pre dir="ltr">{literal(value)}</pre> : <em>Empty text</em>;
 }
 
 export function Review({ request: r, title, onSend, onBack }: {
@@ -154,10 +182,19 @@ export function Review({ request: r, title, onSend, onBack }: {
     </div>
     {title && <strong>{title}</strong>}
     <div className="review-identity">Session {r.session}</div>
-    <code dir="ltr">{r.cwd}</code>
-    <strong>Allow this shell command once?</strong>
-    <pre dir="ltr">{r.command}</pre>
-    {r.provider === "codex" && <p>Codex may run this outside its sandbox. Check the full command and folder.</p>}
+    {[r.command,r.path,r.original,r.cwd].some(s=>s && /[^\x00-\x7f]/.test(s)) &&
+      <small>Highlighted characters are outside ASCII. Hover to see their Unicode values. Text follows command order.</small>}
+    <code dir="ltr">{literal(r.cwd)}</code>
+    {r.path && <><strong>File</strong><code dir="ltr">{literal(r.path)}</code></>}
+    {r.kind === "edit" ? <>
+      <strong>{r.replaceAll ? "Replace every match?" : "Replace this text?"}</strong>
+      <small>Original</small><ExactText value={r.original ?? ""}/>
+      <small>Replacement</small>
+    </> : <strong>{r.kind === "write" ? "Write the entire file, replacing any existing contents?" :
+      r.kind === "patch" ? "Apply these file changes once?" : "Allow this shell command once?"}</strong>}
+    {r.timeoutMs != null && <small>Command timeout · {r.timeoutMs / 1000} seconds</small>}
+    <ExactText value={r.command}/>
+    {r.provider === "codex" && r.kind !== "patch" && <p>Codex may run this outside its sandbox. Check the full command and folder.</p>}
     <textarea aria-label="Feedback on rejection"
       placeholder="Optional feedback if you reject"
       value={text} disabled={busy} onChange={e => setText(e.target.value)} rows={2} />
@@ -176,10 +213,10 @@ export function Review({ request: r, title, onSend, onBack }: {
 
 // This configuration is displayed for the user to merge. Never write to a
 // provider's settings or change its trust state.
-export function hookConfig(command: string) {
+export function hookConfig(command: string, files = false) {
   const hooks = [{ type: "command", command, timeout: 55 }];
   return JSON.stringify({ hooks: {
-    PermissionRequest: [{ matcher: "Bash", hooks }],
+    PermissionRequest: [{ matcher: files ? "Bash|Edit|Write|apply_patch" : "Bash", hooks }],
   } }, null, 2);
 }
 
@@ -189,7 +226,14 @@ export function ReviewSetup({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     void call<string | null>("review_command").then(setCommand, () => setCommand(null));
   }, []);
-  const config = command && hookConfig(command);
+  const [files, setFiles] = useState(false);
+  const [links, setLinks] = useState<Record<string,string|null>>();
+  useEffect(() => {
+    if (command) void call<Record<string,string|null>>("approval_links").then(setLinks,()=>setLinks({}));
+  }, [command]);
+  const config = command && hookConfig(command,files);
+  const labels: Record<string,string> = {shell:"Shell commands", files:"Shell commands and file changes", disabled:"Hooks disabled", missing:"No matching hook", custom:"Custom hook"};
+
   const field = useRef<HTMLTextAreaElement>(null);
   async function copy() {
     if (!config) return;
@@ -203,17 +247,22 @@ export function ReviewSetup({ onClose }: { onClose: () => void }) {
     }
   }
   return <section className="review-setup" aria-label="Set up approvals">
-    <div className="review-head"><strong>Approvals and messages</strong>
+    <div className="review-head"><strong>Approvals</strong>
       <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
     </div>
     {config ? <>
-      <p>Merge this JSON into your CLI settings. Keep existing hooks and permissions.</p>
+      <div className="review-links">{(["codex","claude"] as const).map(p=>
+        <div key={p}>{harnessLogo(p,16)} <b>{HARNESS[p].name}</b><span>{links ? labels[links[p] ?? ""] || "Unable to check" : "Checking…"}</span></div>)}</div>
+      <p>These are settings on this Mac. Each chat must also trust its hook. Only requests the chat sends here can be reviewed. You decide once per request. After 45 seconds, check the original chat.</p>
+      <details><summary>Set up or change approval routing</summary>
+      <p>Merge this example into your settings, replacing only the Agent Crew permission hook. Keep other hooks and permissions.</p>
+      <label><input type="checkbox" checked={files} onChange={e=>{setFiles(e.target.checked);setCopyStatus("");}}/>Include file changes in the example</label>
       <p>Claude Code · <code>~/.claude/settings.json</code><br />
         Codex · <code>~/.codex/hooks.json</code></p>
-      <p>Use the message button beside a mission at any time. No Stop hook is needed. Remove old Agent Crew Stop entries to avoid extra hook calls.</p>
+
       <textarea ref={field} rows={5} readOnly aria-label="Hook configuration" value={config} />
       <Button size="sm" variant="secondary" onClick={() => void copy()}>{copyStatus || "Copy configuration"}</Button>
-      <p>Start a new session. Review the command in <code>/hooks</code> and trust it only if the app path is correct. Remove these entries to disconnect.</p>
+      <p>Start a new session. Review the command in <code>/hooks</code> and trust it only if the app path is correct. Remove these entries to disconnect.</p></details>
     </> : <p>{command === undefined ? "Checking the app…" :
       "Live controls are unavailable. Run one installed copy of Agent Crew. You can still monitor sessions."}</p>}
   </section>;
