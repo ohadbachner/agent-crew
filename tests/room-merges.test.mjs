@@ -4,12 +4,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-let server, RoomMerges, roomStatus, reviewUI;
+let server, RoomMerges, roomStatus, reviewUI, peopleUI;
 before(async () => {
   globalThis.location = {search:"?mock"};
   server = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},
     esbuild:{jsx:"automatic"}, optimizeDeps:{noDiscovery:true}});
   ({RoomMerges} = await server.ssrLoadModule("/src/RoomMerges.tsx"));
+  peopleUI = await server.ssrLoadModule("/src/ReviewPeople.tsx");
   reviewUI = await server.ssrLoadModule("/src/RoomReview.tsx");
   ({roomStatus} = await server.ssrLoadModule("/src/Rooms.tsx"));
 });
@@ -67,8 +68,8 @@ const file={path:"src/cart total.ts",previous:"src/basket.ts",status:"renamed",a
   {kind:"add",old:null,new:3,text:"return '<script>alert(1)</script>';"},
 ]};
 const data={sha:pull.details.sha,files:[file],more:0,checks:[],comments:[]};
-function display(initial,patch={}) {
-  return renderToStaticMarkup(createElement(reviewUI.ReviewContent,{review:{...data,...patch},pull:pull.pull,initial}));
+function display(initial,patch={},context={}) {
+  return renderToStaticMarkup(createElement(reviewUI.ReviewContent,{review:{...data,...patch},pull:pull.pull,initial,...context}));
 }
 test("only live real cards offer review, including blocked PRs",()=>{
   for (const github_state of ["clean","blocked","unstable"]) {
@@ -130,4 +131,48 @@ test("review summaries hide bot metadata and offer original text without renderi
   assert.match(html,/Show original/);
   assert.match(html,/View on GitHub/);
   assert.doesNotMatch(html,/bot revision|<details open>/);
+});
+
+const commit={sha:data.sha,title:"Change <script> total",files:[0],authors:["@sam","@claude"],signature:"unsigned",signer:null};
+const people={opened:"@tom",commits:[commit],earlier:false,reviewers:[{by:"@rory",state:"APPROVED",current:false}]};
+const note={id:5,from:"codex",to:"both",kind:"update",text:"I authored ffffffffffff, aaaaaaaaaaaa. Updated cart."};
+const members=[{provider:"codex",connected:true,since:4},{provider:"claude",connected:true}];
+
+test("file credits include only matched commits and explicit room reports",()=>{
+  const context=peopleUI.reviewContext({entries:[note],members});
+  const other={...commit,files:[1],authors:["@other"],sha:"a".repeat(40)};
+  const html=display("Files",{people:{...people,commits:[commit,other]}},context);
+  assert.match(html,/Reported by <bdi>Codex/);
+  assert.match(html,/@sam, @claude/);
+  assert.match(html,/1 commit →/);
+  assert.doesNotMatch(html,/@other|@tom|@rory|verified|approve/i);
+});
+test("private messages, previous chats, general updates and partial IDs cannot give credit",()=>{
+  for(const patch of [{to:"you"},{kind:"reply"},{kind:"message"},{from:"crew"},{from:"you"},{id:3},
+    {text:"Reviewed ffffffffffff."},{text:"I authored ffffff."},{text:"I authored ffffffffffff maybe."}]) {
+    assert.deepEqual(peopleUI.reviewContext({entries:[{...note,...patch}],members}).credits,[]);
+  }
+  const {credits}=peopleUI.reviewContext({entries:[note],members});
+  const duplicate={...commit,sha:"f".repeat(12)+"e".repeat(28)};
+  for(const data of [{...people,earlier:true},{...people,commits:[commit,duplicate]}])
+    assert.ok(peopleUI.contributions(data,credits).every(c=>!c.reports.length));
+});
+test("People distinguishes connected agents, PR opener, requester, Git authors, reports, reviewer and signer",()=>{
+  const context=peopleUI.reviewContext({entries:[note],members:[...members,{provider:"claude",name:"claude-2",connected:false}]});
+  const html=display("People",{people},{...context,requester:"Claude Code"});
+  for(const label of ["Codex, Claude Code","Merge requested by","@tom","@rory","Other or unknown commit","@sam","@claude","Unsigned","Reported by Codex #5","&lt;script&gt;"]) assert.ok(html.includes(label),label);
+  assert.doesNotMatch(html,/Claude 2|GitHub verified|<script>|Approve &amp; merge|Reject|decide_merge/);
+  for(const [signature,label] of [["verified","GitHub verified"],["unverified","Signature unverified"],["unknown","Signature unavailable"]]){
+    const signed=display("People",{people:{...people,commits:[{...commit,signature,signer:"@alex"}]}});
+    assert.ok(signed.includes(label));
+    assert.equal(signed.includes("@alex"),signature==="verified");
+  }
+});
+test("missing and partial credits are explicit and never inferred from the requester",()=>{
+  const html=display("Files",{people:{...people,commits:[{...commit,files:null}]}},{requester:"Codex"});
+  assert.match(html,/File credits unavailable/);
+  assert.match(html,/Partial/);
+  assert.doesNotMatch(html,/Reported by|Codex|@claude/);
+  assert.match(display("People"),/GitHub credits unavailable/);
+  assert.match(display("People",{people:{...people,earlier:true,reviewers:null}}),/latest 100 commits/);
 });

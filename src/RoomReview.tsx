@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { call } from "./api";
 import type { MergeRequest } from "./RoomMerges";
+import { FileCredits, ReviewPeople, contributions, type People, type RoomContext } from "./ReviewPeople";
 import "./room-review.css";
 
 type Pull = NonNullable<MergeRequest["pull"]>;
@@ -15,6 +16,7 @@ type Check = { name:string; state:"passed"|"failed"|"running"|"skipped" };
 type Comment = { by:string; path:string|null; line:number|null; text:string };
 export type Review = {
   sha:string; files:FileChange[]; more:number|null; checks:Check[]|null; comments:Comment[]|null;
+  people?:People|null;
 };
 export type ReviewScope = { id:string; audience:string[][] };
 export type ReviewRequest = ReviewScope & { request:string; sha:string };
@@ -64,7 +66,7 @@ const Patch = memo(function Patch({lines}:{lines:Line[]}) {
   </table>;
 });
 
-function Changes({file,pull,sha}:{file:FileChange;pull:Pull;sha:string}) {
+function Changes({file,pull,sha,children}:{file:FileChange;pull:Pull;sha:string;children:React.ReactNode}) {
   const [wrap,setWrap]=useState(true);
   const url=fileUrl(pull,sha,file);
   const clipped=file.lines?.some(line=>/ … \d+ more characters$/.test(line.text));
@@ -78,6 +80,7 @@ function Changes({file,pull,sha}:{file:FileChange;pull:Pull;sha:string}) {
       <Counts {...file}/>
       {file.lines && <button className="rv-btn rv-wrap" type="button" aria-pressed={wrap} onClick={()=>setWrap(!wrap)}>Wrap lines</button>}
     </div>
+    {children}
     {clipped && <p className="rv-warning">Some lines are shortened. <GitHub url={url}>Read the full file</GitHub></p>}
     {file.lines ? <div className="rv-scroll" tabIndex={0} data-wrap={wrap}><Patch lines={file.lines}/></div> :
       <div className="rv-blank">
@@ -106,12 +109,17 @@ function CommentText({text}:{text:string}) {
   </>;
 }
 
-export function ReviewContent({review,pull,initial="Files"}:{review:Review;pull:Pull;initial?:"Files"|"Checks"|"Comments"}) {
-  const {files,sha,checks,comments,more}=review;
+const tabs=["Files","People","Checks","Comments"] as const;
+export function ReviewContent({review,pull,initial="Files",requester,credits,connected}:RoomContext & {review:Review;pull:Pull;initial?:typeof tabs[number]}) {
+  const {files,sha,checks,comments,more,people}=review;
   const [tab,select]=useState(initial);
   const [index,choose]=useState(0);
   const [query,filter]=useState("");
+  const [onlyFile,limit]=useState(false);
   const file=files[index];
+  const commits=people ? contributions(people,credits) : [];
+  const matching=commits.filter(c=>c.files?.includes(index));
+  const partial=!!people?.earlier || commits.some(c=>c.files===null);
   const list=files.map((f,i)=>({f,i})).filter(({f})=>[f.path,f.previous].some(p=>p?.toLowerCase().includes(query.trim().toLowerCase())));
   const total=files.reduce((n,f)=>({additions:n.additions+f.additions,deletions:n.deletions+f.deletions}),{additions:0,deletions:0});
   const url="https://github.com/"+pull.repo+"/pull/"+pull.number;
@@ -120,11 +128,11 @@ export function ReviewContent({review,pull,initial="Files"}:{review:Review;pull:
   const running=checks?.some(c=>c.state==="running");
   return <>
     <div className="rv-tabs" role="group" aria-label="Review sections">
-      {(["Files","Checks","Comments"] as const).map(name=>{
+      {tabs.map(name=>{
         const n=name==="Files" ? files.length+(missing?"+":"") : name==="Checks" ? checks?.length : comments?.length;
-        return <button type="button" key={name} aria-pressed={tab===name} onClick={()=>select(name)}>
-          {name} <span data-state={name==="Checks" && (failed?"failed":running?"running":undefined)}
-            title={n===undefined?"Unavailable":undefined}>{n??"?"}</span>
+        return <button type="button" key={name} aria-pressed={tab===name} onClick={()=>{limit(false);select(name);}}>
+          {name} {name!=="People" && <span data-state={name==="Checks" && (failed?"failed":running?"running":undefined)}
+            title={n===undefined?"Unavailable":undefined}>{n??"?"}</span>}
         </button>;
       })}
       {files.length>0 && <div title="Total for files listed"><Counts {...total}/></div>}
@@ -149,9 +157,14 @@ export function ReviewContent({review,pull,initial="Files"}:{review:Review;pull:
           <select aria-label="Changed file" value={index} onChange={e=>choose(Number(e.target.value))}>
             {files.map((f,i)=><option key={i} value={i}>{i+1} / {files.length} · {f.path} (+{f.additions} −{f.deletions})</option>)}
           </select>
-          <Changes key={index} file={file} pull={pull} sha={sha}/>
+          <Changes key={index} file={file} pull={pull} sha={sha}>
+            <FileCredits items={matching} partial={partial} show={()=>{limit(true);select("People");}}/>
+          </Changes>
         </div>}
     </div>}
+    {tab==="People" && <ReviewPeople people={people} requester={requester} connected={connected} partial={partial}
+      items={onlyFile?matching:commits} file={onlyFile?file?.path:undefined} all={()=>limit(false)}
+      link={id=>id ? <GitHub url={url+"/commits/"+id}>{id.slice(0,8)}</GitHub> : <GitHub url={url+"/commits"}>GitHub commits</GitHub>}/>}
     {tab==="Checks" && <div className="rv-list" tabIndex={0}>
       {!checks ? <p role="status">GitHub checks are unavailable. <GitHub url={url+"/checks"}>View checks on GitHub</GitHub></p> :
        !checks.length ? <p>No checks reported for this commit.</p> :
@@ -172,9 +185,9 @@ export function ReviewContent({review,pull,initial="Files"}:{review:Review;pull:
   </>;
 }
 
-type Props = { args:ReviewRequest; pull:Pull; details:Details; seconds:number; close:()=>void; stale:()=>void };
+type Props = RoomContext & { args:ReviewRequest; pull:Pull; details:Details; seconds:number; close:()=>void; stale:()=>void };
 
-export function RoomReview({args,pull,details,seconds,close,stale}:Props) {
+export function RoomReview({args,pull,details,seconds,close,stale,requester,credits,connected}:Props) {
   const modal=useRef<HTMLDialogElement>(null);
   const [reload,retry]=useState(0);
   const [review,show]=useState<Review>();
@@ -206,7 +219,7 @@ export function RoomReview({args,pull,details,seconds,close,stale}:Props) {
       <span><bdi>{details.branch}</bdi> → <bdi>{details.base}</bdi></span>
       <small>{seconds<60?seconds+"s":Math.ceil(seconds/60)+" min"} left</small>
     </div>
-    {review ? <ReviewContent review={review} pull={pull}/> :
+    {review ? <ReviewContent review={review} pull={pull} requester={requester} credits={credits} connected={connected}/> :
       <div className="rv-blank">{error?<p role="alert">{error}</p>:<p role="status">Loading changes for {args.sha.slice(0,8)}…</p>}</div>}
     <div className="rv-bottom">
       <GitHub url={"https://github.com/"+pull.repo+"/pull/"+pull.number}>GitHub</GitHub>

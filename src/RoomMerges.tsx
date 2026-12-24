@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { harnessLogo } from "./logos";
 import { names, providerOf, type Seat } from "./roomTeam";
 import { RoomReview, type ReviewScope, type ReviewRequest } from "./RoomReview";
+import type { RoomContext } from "./ReviewPeople";
 import "./room-merges.css";
 
 export type MergeRequest = {
@@ -19,9 +20,9 @@ export type MergeRequest = {
 };
 
 export type MergeDecision = { action: "decide_merge"; request: string; sha: string; approve: boolean };
-type Actions = { scope: ReviewScope; disabled: boolean; post: (choice: MergeDecision) => Promise<boolean> };
+type Actions = { scope: ReviewScope; context?: RoomContext; disabled: boolean; post: (choice: MergeDecision) => Promise<boolean> };
 
-function MergeCard({ item, post, disabled, scope }: Actions & { item: MergeRequest }) {
+function MergeCard({ item, post, disabled, scope, context }: Actions & { item: MergeRequest }) {
   const { by, pull, details, status, secondsLeft } = item;
   const test = item.test && !pull && !details;
   const exception = details?.github_state === "blocked" && !!details.user_exception;
@@ -84,7 +85,7 @@ function MergeCard({ item, post, disabled, scope }: Actions & { item: MergeReque
       </button>}
     </footer>}
     {review && available && details && pull && secondsLeft>0 && <RoomReview args={review} pull={pull} details={details}
-      seconds={secondsLeft} close={()=>inspect(undefined)} stale={changed}/>}
+      {...context} requester={names[by]} seconds={secondsLeft} close={()=>inspect(undefined)} stale={changed}/>}
   </article>;
 }
 

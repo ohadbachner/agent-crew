@@ -3,6 +3,7 @@
 //! Code and comments stay in that window. They never enter the room.
 use super::merge_github::{gh_up_to, Details, Pull, CHANGED};
 use super::*;
+mod contributors;
 
 const LOOKUP: &str = "Could not read the changes. Review them on GitHub.";
 const NO_PREVIEW: &str = "No preview for this file. Open it on GitHub.";
@@ -25,6 +26,9 @@ struct Line {
 
 #[derive(Serialize, PartialEq, Debug)]
 struct File {
+    // Never match commits using a shortened or escaped display name.
+    #[serde(skip)]
+    raw_path: String,
     path: String,
     previous: Option<String>,
     status: String,
@@ -56,6 +60,7 @@ pub struct Review {
     more: Option<u64>,
     checks: Option<Vec<Check>>,
     comments: Option<Vec<Comment>>,
+    people: Option<contributors::People>,
 }
 
 // Reviewed code can hide its meaning with direction marks and invisible
@@ -164,6 +169,7 @@ fn parse_file(v: &Value, sha: &str, budget: &mut usize) -> Result<File, &'static
         }
     };
     Ok(File {
+        raw_path: v["filename"].as_str().ok_or(LOOKUP)?.into(),
         path: path(&v["filename"]).ok_or(LOOKUP)?,
         previous: path(&v["previous"]),
         status: path(&v["status"]).ok_or(LOOKUP)?,
@@ -260,12 +266,17 @@ fn comments(pr: &Value) -> Option<Vec<Comment>> {
 
 const QUERY: &str = "query=query($owner:String!, $name:String!, $number:Int!) {
     repository(owner:$owner,name:$name) { pullRequest(number:$number) {
-        changedFiles
+        changedFiles headRefOid baseRefName author {login}
+        history:commits(last:100) { pageInfo {hasPreviousPage} nodes { commit {
+            oid messageHeadline parents {totalCount}
+            authors(first:10) { pageInfo {hasNextPage} nodes {name user {login}} }
+            signature {isValid state signer {login}}
+        } } }
         commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100) {
             pageInfo {hasNextPage}
             nodes { __typename ... on CheckRun {name status conclusion} ... on StatusContext {context state} }
         } } } } }
-        latestReviews(first:50) { pageInfo {hasNextPage} nodes { author {login} state body } }
+        latestReviews(first:50) { pageInfo {hasNextPage} nodes { author {login} state body commit {oid} } }
         reviewThreads(first:100) { pageInfo {hasNextPage} nodes { isResolved path line
             comments(first:20) { pageInfo {hasNextPage} nodes { author {login} body } }
         } }
@@ -323,6 +334,12 @@ fn read(
         )
     });
     let (files, full) = listed?;
+    let pr = &graph["data"]["repository"]["pullRequest"];
+    let people = if graph["errors"].is_null() {
+        contributors::read(pr, pull, card, &files, &get)
+    } else {
+        None
+    };
     // The same head shows other changes once the pull request targets another
     // branch. Confirm the card's identity last, after everything was read.
     let now = get(&[&pull.api(), "--jq", IDENTITY]).ok_or(LOOKUP)?;
@@ -332,7 +349,6 @@ fn read(
     {
         return Err(CHANGED);
     }
-    let pr = &graph["data"]["repository"]["pullRequest"];
     let more = if full {
         pr["changedFiles"]
             .as_u64()
@@ -346,6 +362,7 @@ fn read(
         more,
         checks: checks(pr, &card.sha),
         comments: comments(pr),
+        people,
     })
 }
 
