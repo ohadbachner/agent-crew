@@ -3301,3 +3301,55 @@ fn proposals_are_limited_to_room_members_and_deduplicated_per_pr() {
     assert!(rooms.0[0].decide_merge(&id, "", true).is_err());
     assert!(rooms.0[0].decide_merge(&id, "", false).unwrap().0.is_none());
 }
+
+#[test]
+fn brief_follows_the_active_revision_and_allows_only_user_milestones() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    for invalid in ["", "First → Second", &"a".repeat(241), &"Test\n".repeat(13)] {
+        assert!(rooms.human(&id, text("roadmap", "", invalid)).is_err());
+    }
+    rooms
+        .human(&id, text("roadmap", "", "Build cart\nVerify totals"))
+        .unwrap();
+    let task = begin(&mut rooms, "both");
+    let sent =
+        |rooms: &mut Rooms, chat: &Chat, key: &str, a| rooms.process(chat, key.into(), a).unwrap();
+    sent(
+        &mut rooms,
+        &codex,
+        "build1",
+        report("build", "passed", "aaaaaaa"),
+    );
+    sent(
+        &mut rooms,
+        &claude,
+        "test1",
+        report("test", "passed", "aaaaaaa"),
+    );
+    sent(
+        &mut rooms,
+        &codex,
+        "build2",
+        report("build", "passed", "bbbbbbb"),
+    );
+    let snapshot = rooms.1.briefs.view(&rooms.0[0], true);
+    let md = snapshot["markdown"].as_str().unwrap();
+    assert!(md.contains(&format!("Task #{task}")));
+    assert!(md.contains("test (stale)"));
+    assert!(md.contains("bbbbbbb"));
+    assert!(md.contains("Build cart"));
+    assert!(!md.contains("aaaaaaa"));
+    assert!(rooms.0[0].starts.is_empty());
+    assert!(rooms.0[0].merges.is_empty());
+    let mut edit = text("roadmap", "", "Preview\nDeliver");
+    edit.reply_to = rooms.0[0].roadmap().map(|e| e.id);
+    let (_, notices) = rooms.human(&id, edit).unwrap();
+    assert!(notices.is_empty());
+    let (checked, _) = sent(&mut rooms, &claude, "check-plan", action("check"));
+    assert_eq!(
+        checked["missionBrief"]["roadmap"],
+        json!(["Preview", "Deliver"])
+    );
+    assert!(checked["userTask"].is_null());
+}

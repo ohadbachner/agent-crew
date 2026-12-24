@@ -1,0 +1,125 @@
+import { useEffect, useState } from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { Button } from "./affect/button";
+import { AppIcon, Tile } from "./logos";
+import { call } from "./api";
+
+export const apps = {
+  antigravity:"Antigravity", devin:"Devin", copilot:"GitHub Copilot",
+  desktop:"Claude Desktop", cursor:"Cursor", gemini:"Gemini CLI",
+};
+export type App = keyof typeof apps;
+export const appIds = Object.keys(apps) as App[];
+const installedNames = {
+  antigravity:"Antigravity", devin:"Devin", copilot:"Visual Studio Code",
+  desktop:"Claude", cursor:"Cursor", gemini:null,
+};
+const hints = {
+  antigravity:"Antigravity on this Mac", devin:"Devin Local in Devin Desktop",
+  copilot:"Copilot in VS Code or the CLI", desktop:"Separate from Claude Code",
+  cursor:"Cursor editor", gemini:"Gemini in the terminal",
+};
+const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce"};
+export function AppName({target}:{target:App}) {
+  const name=apps[target], icon=installedNames[target];
+  const fallback=<Tile letter={name[0]} bg={colors[target]} size={22}/>;
+  return <span className="linked-name">
+    {icon ? <AppIcon app={icon} alt="" size={24} fallback={fallback}/> : fallback}
+    {name}
+  </span>;
+}
+type Setup = { state:"ready" | "empty" | "manual"; path:string; sample:{mcpServers:object} };
+function config(target:App, install=false) {
+  return call<Setup>("mission_link_setup",{target,install});
+}
+
+// Recheck when returning from Settings or an external config editor. An
+// unavailable config must never hide controls for an existing connection.
+export function useReadyApps() {
+  const [ready,setReady]=useState<App[]>([]);
+  useEffect(()=>{
+    let last=0;
+    async function refresh(){
+      const request=++last;
+      const results=await Promise.all(appIds.map(target=>config(target).catch(()=>null)));
+      if(request===last) setReady(appIds.filter((_,i)=>results[i]?.state==="ready"));
+    }
+    void refresh();
+    window.addEventListener("focus",refresh);
+    return ()=>{ ++last; window.removeEventListener("focus",refresh); };
+  },[]);
+  return ready;
+}
+
+function Connection({target}:{target:App}) {
+  const name=apps[target];
+  const [setup,set]=useState<Setup>();
+  const [open,expand]=useState(false);
+  const [error,warn]=useState("");
+  const [busy,working]=useState(false);
+  const configure=async(install=false)=>{
+    working(true); warn("");
+    try { set(await config(target,install)); }
+    catch(e) { warn(typeof e==="string" ? e : "Couldn’t check MCP settings."); }
+    finally { working(false); }
+  };
+  useEffect(()=>{ void configure(); },[target]);
+  const ready=setup?.state==="ready";
+  return <div className="linked-option">
+    <div className="pref-action">
+      <div>
+        <AppName target={target}/>
+        <small>{hints[target]}</small>
+      </div>
+      <div className="linked-choice">
+        {ready && <span>Available</span>}
+        <button className="personal-link" aria-expanded={open} aria-label={(ready?"Manage ":"Add ")+name}
+          onClick={()=>expand(!open)}>{open?"Close":ready?"Manage":"Add"}</button>
+      </div>
+    </div>
+    {open && <div className="linked-options">
+      {error && <p role="alert">{error}</p>}
+      {setup && <>
+        <code>{setup.path}</code>
+        {ready ? <p>Configured. Refresh MCP servers in {name}, then invite it from a room. To remove the tool, delete only the agent_crew entry in this file.</p> :
+        setup.state==="empty" ? <p>Set up adds the Agent Crew tool to this app’s local MCP settings. It won’t join a room or start a chat.</p> :
+        <>
+          <p>Existing settings are unchanged. Add this entry inside <code>mcpServers</code>, then check again. Keep your other servers.</p>
+          <pre>{JSON.stringify(setup.sample.mcpServers,null,2).slice(1,-1).trim()}</pre>
+        </>}
+      </>}
+      <div className="rm-actions">
+        {setup?.state==="empty" && <Button size="sm" disabled={busy} onClick={()=>configure(true)}>Set up {name}</Button>}
+        {setup?.state==="manual" && <Copy value={JSON.stringify(setup.sample.mcpServers,null,2).slice(1,-1).trim()} label="Copy entry"/>}
+        {setup && setup.state!=="empty" && <Button variant="secondary" size="sm" onClick={()=>{
+          void revealItemInDir(setup.path).catch(()=>warn("Couldn’t reveal the file in Finder."));
+        }}>Show in Finder</Button>}
+        <Button variant="ghost" size="sm" disabled={busy} onClick={()=>configure()}>Check again</Button>
+      </div>
+    </div>}
+  </div>;
+}
+
+export function LinkedApps() {
+  return <>
+    <h3>Linked apps</h3>
+    <p className="linked-intro">Set up a local app once. Choose who joins each mission in Rooms. Only invited apps can read the shared MISSION.md and post progress.</p>
+    <div className="pref-group" aria-label="Optional app connections">
+      {appIds.map(target=><Connection key={target} target={target}/>)}
+    </div>
+  </>;
+}
+
+export function Copy({ value, label }: { value: string; label: string }) {
+  const [result, set] = useState("");
+  useEffect(() => { set(""); }, [value]);
+  useEffect(() => {
+    if (!result) return;
+    const timer = window.setTimeout(() => set(""), 2500);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+  return <Button size="sm" variant="secondary" onClick={async () => {
+    try { await navigator.clipboard.writeText(value); set("Copied"); }
+    catch { set("Select and copy the text"); }
+  }}>{result || label}</Button>;
+}

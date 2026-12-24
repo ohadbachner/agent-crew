@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { usage } from "./usage";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Avatar } from "./affect/avatar";
+import appIcon from "../src-tauri/icons/64x64.png";
 import { Badge, type BadgeTone } from "./affect/badge";
 import { Button } from "./affect/button";
 import { EmptyState } from "./affect/empty-state";
@@ -176,7 +176,9 @@ export default function App() {
       <div className="main">
         <header className="topbar" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
-            <Avatar kind="agent" name="Agent Crew" seed="agent-crew" size={24} color="#16A34A" working={groups.active.length > 0} />
+            <span className="crew-mark" data-active={groups.active.length > 0}>
+              <img src={appIcon} alt="" width="30" height="30"/>
+            </span>
             <span>Agent Crew</span>
           </div>
           <Navigation current={page === "rooms" ? "rooms" : page ? null : view} conflicts={overlaps.length} change={v=>{

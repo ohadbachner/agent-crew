@@ -112,6 +112,8 @@ test("a fresh check clears the old handle and reports the current version", asyn
 test("Settings makes updates opt-in and release notes are accessible without a network request", () => {
   const controls = renderToStaticMarkup(createElement(settings.Settings));
   assert.match(controls, /Check for updates/);
+  assert.match(controls, /Linked apps/);
+  assert.match(controls, /Add Devin/);
   assert.match(controls, /Install updates automatically.*?<input(?:(?!checked).)*?\/>/);
   assert.match(controls, /What’s new/);
   const notes = renderToStaticMarkup(createElement(ui.WhatsNew));

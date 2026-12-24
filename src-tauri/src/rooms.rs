@@ -1,8 +1,12 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod brief;
 mod codex_call;
 mod images;
+pub mod link_setup;
+mod links;
 mod mcp;
+pub use links::stdio as link_stdio;
 mod merge_github;
 pub mod merge_review;
 pub mod merges;
@@ -42,6 +46,7 @@ type Outbox = HashMap<String, VecDeque<Job>>;
 #[derive(Clone, Default)]
 pub struct Hub(Arc<Mutex<Rooms>>, Arc<Mutex<Outbox>>);
 struct Ready;
+struct LinkReady;
 const UNVERIFIED: &str =
     "Cannot verify this open chat. Use a saved, independent session in the local client.";
 const OFFLINE: &str = "Open the same installed copy of Agent Crew on your Mac and try again.";
@@ -382,6 +387,9 @@ pub fn listen(app: &tauri::AppHandle) {
     if let Ok(mut rooms) = hub.0.lock() {
         *rooms = Rooms::open(path.with_file_name("rooms.json"));
     }
+    if links::listen(hub.clone()).is_ok() {
+        app.manage(LinkReady);
+    }
     app.manage(Ready);
     std::thread::spawn(move || serve(hub, listener, lock));
 }
@@ -446,6 +454,7 @@ pub fn fixture_host() -> io::Result<()> {
         println!("ready");
     }
     let hub = Hub(Arc::new(Mutex::new(rooms)), Default::default());
+    links::listen(hub.clone())?;
     // Exercise the same UI action, real delivery and MCP pickup in disposable
     // profiles. Only the local deterministic test models need a copy of the
     // notifications while their CLI turn is still running.
@@ -456,6 +465,9 @@ pub fn fixture_host() -> io::Result<()> {
                 let (action, target, text) = match line.trim() {
                     "start-fixture" => ("start_work", "both", "Test the discount total"),
                     "helper-fixture" => ("invite_helper", "", ""),
+                    "devin" => ("link_app", "devin", ""),
+                    "antigravity" => ("link_app", "antigravity", ""),
+                    "pause-fixture" => ("pause", "", ""),
                     _ => return,
                 };
                 let mut rooms = host.0.lock().unwrap();
@@ -470,7 +482,17 @@ pub fn fixture_host() -> io::Result<()> {
                         },
                     )
                     .unwrap();
-                let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+                let invite = if action == "link_app" {
+                    rooms.0[0]
+                        .link_view()
+                        .as_array()
+                        .unwrap()
+                        .last()
+                        .unwrap()
+                        .clone()
+                } else {
+                    rooms.0[0].snapshot()["helperInvite"].clone()
+                };
                 rooms.save();
                 drop(rooms);
                 let alerts: HashMap<_, _> = notices
@@ -517,13 +539,26 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
     rooms.expire();
     rooms.save();
+    let linking = window.try_state::<LinkReady>().is_some();
     let exe = std::env::current_exe().map_err(|_| OFFLINE)?;
     let snapshot = rooms
         .0
         .iter()
-        .map(state::Room::snapshot)
+        .map(|room| {
+            let mut row = room.snapshot();
+            if room.members.len() >= 2 {
+                if linking {
+                    row["links"] = room.link_view();
+                }
+                row["brief"] = rooms.1.briefs.view(room, rooms.storage_warning().is_none());
+            }
+            row
+        })
         .collect::<Vec<_>>();
-    Ok(json!({"command":exe,"rooms":snapshot,"storageWarning":rooms.storage_warning()}))
+    let warning = rooms.storage_warning().or_else(|| rooms.1.briefs.cleanup_failed.then_some(
+        "Agent Crew couldn’t sync the local mission documents. Check the missions folder in room storage."
+    ));
+    Ok(json!({"command":exe,"rooms":snapshot,"storageWarning":warning}))
 }
 
 // A helper name can be reused. Compare the window's exact audience under
@@ -555,6 +590,11 @@ pub async fn mission_action(
 ) -> Result<(), &'static str> {
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
+    }
+    if action.action == "link_app"
+        && link_setup::mission_link_setup(window, action.target.clone(), false)?["state"] != "ready"
+    {
+        return Err("Set up this app in Settings before inviting it.");
     }
     if action.action == "reconnect" {
         let hub = hub.inner().clone();

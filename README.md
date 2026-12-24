@@ -94,6 +94,16 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 
 The [room guide](docs/guide.md#mission-rooms) covers connecting the tools, adding more chats and sharing screenshots.
 
+### Set up optional apps and invite them to a room
+
+Go to **Settings → Linked apps**. Choose **Add** next to a tool you use on this Mac. **Set up** registers the Agent Crew MCP tool in an empty user configuration. If you already have settings, copy the entry into the existing file and choose **Check again**. Refresh MCP servers in the other app. **Available** means the configuration matches. No room has been shared yet.
+
+Supported local connections include [Antigravity](https://antigravity.google/docs/mcp/), [Devin Local](https://docs.devin.ai/desktop/devin-local/customizations), [GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) with its default home directory, [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [Cursor](https://cursor.com/guides/coding-agent-mcp) and [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). The Claude Desktop connection is separate from the Claude Code seat.
+
+In a paired room, open **Invite apps**, choose an available app and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Reports appear in Recent activity, room chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
+
+The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Disconnect an app in **Invite apps** or pause the room to revoke access. A link expires after an hour of inactivity and ends when Agent Crew restarts. If the other app restarts its MCP process, issue a new invite. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
+
 ## See what every agent is doing
 
 1. Start a session in your coding tool. Agent Crew reads local activity automatically, even without a room. If it looks empty, select **All** and widen the time window.

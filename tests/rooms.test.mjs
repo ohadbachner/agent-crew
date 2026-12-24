@@ -355,3 +355,58 @@ test("the room has its own approvals control but no decision on the basis of loc
   room.entries.push({id:8,kind:"update",from:"codex",to:"both",text:"Sample",at:1,delivery:"room",image:{kind:"image/png",opened_by:[]}});
   assert.match(show(room),/Picture for you · Only visible on this Mac/);
 });
+
+test("a paired room has a single live document and gracefully reports a blocked copy", () => {
+  const brief = { sections: [], markdown: "# Mission", path: "/mock/missions/a/MISSION.md", roadmap: [], revision:null };
+  const room = { ...fixture(), brief };
+  const html = show(room);
+  assert.match(html,/Mission\.md/);
+  assert.match(html,/Auto-updated/);
+  assert.equal(html.match(/aria-label="Mission document"/g).length, 1);
+  assert.ok(html.indexOf("Task pipeline") < html.indexOf("Mission document"));
+  assert.match(show({...room, brief:{...brief,path:null}}), /File unavailable/);
+  assert.doesNotMatch(show({...room, members:room.members.slice(0,1),invitation:{code:"A",expiresInSeconds:42}}),/Mission document/);
+});
+
+test("milestones fit in a single room update and use one line each", async () => {
+  const {roadmapError}=await server.ssrLoadModule("/src/MissionBrief.tsx");
+  assert.equal(roadmapError("Plan\nCheck totals\nDeliver"), "");
+  for(const invalid of ["   ","Plan → Merge","x".repeat(241),"🧪".repeat(61),"Test\n".repeat(13),("a".repeat(225)+"\n").repeat(5)]) {
+    assert.ok(roadmapError(invalid),invalid);
+  }
+});
+
+test("linked apps are optional and only their shared reports appear in Recent activity", () => {
+  const room = {...fixture(),links:[],entries:[
+    {id:1,from:"crew",to:"both",kind:"linked_update",at:Date.now()-3600001,text:"Devin · out of date"},
+    {id:2,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Devin · public report"},
+    {id:3,from:"you",to:"codex",kind:"message",at:Date.now(),text:"Antigravity · private note"},
+    {id:4,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Antigravity · tested the build"},
+    {id:5,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Antigravity · latest build"},
+  ].map(e=>({...e,delivery:"room"}))};
+  const html=show(room);
+  assert.doesNotMatch(html,/Invite apps|Set up Antigravity|Set up Devin/);
+  const latest=html.match(/<ol aria-label="Latest from linked apps">(.+?)<\/ol>/s)[1];
+  assert.match(latest,/public report/);
+  assert.match(latest,/latest build/);
+  assert.doesNotMatch(latest,/private note|tested the build|out of date/);
+  assert.match(show({...room,links:[{app:"devin",code:null,seconds:100}]}),/1 linked/);
+  assert.equal(ui.newActivity(room,3),2);
+});
+
+test("settings offer all six app connectors while rooms only invite configured apps", async () => {
+  const {LinkedApps,apps} = await server.ssrLoadModule("/src/LinkedApps.tsx");
+  const {InviteApps,inviteOptions} = await server.ssrLoadModule("/src/RoomLinks.tsx");
+  const catalog = renderToStaticMarkup(createElement(LinkedApps));
+  assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI"]);
+  for(const name of Object.values(apps)) assert.ok(catalog.includes("Add "+name));
+  assert.doesNotMatch(catalog,/Invite apps|Copy for/);
+  const render = (ready,links=[]) => renderToStaticMarkup(createElement(InviteApps,{ready,links,disabled:false,post:async()=>true}));
+  assert.equal(render([]),"");
+  const panel = render(["antigravity","devin"]);
+  assert.match(panel,/Antigravity &amp; Devin/);
+  assert.doesNotMatch(panel,/Set up|Cursor|Copilot|Gemini|Claude Desktop/);
+  // Removing a config outside the app must leave existing links revocable.
+  assert.deepEqual(inviteOptions(["devin"],[{app:"gemini",code:null,seconds:60}]),["devin","gemini"]);
+  assert.match(render([], [{app:"desktop",code:null,seconds:60}]),/Claude Desktop/);
+});
