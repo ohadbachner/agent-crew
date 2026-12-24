@@ -53,7 +53,7 @@ export function chatIntent(room: Room, recipient: Target | undefined, draft: str
     const tag = /^@(\S*)(?: +(.+))?$/.exec(task);
     if (tag) {
       const target = room.members.map(seat).find(name => name === tag[1].toLowerCase());
-      if (!target) return { ...plan, problem: "That chat isn’t in this room. Check the @name." };
+      if (!target) return { ...plan, problem: "That chat isn’t in this crew. Check the @name." };
       plan.target = target;
       plan.text = tag[2] ?? "";
     } else plan.text = task;

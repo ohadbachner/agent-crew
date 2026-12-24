@@ -53,7 +53,7 @@ function message(s: Status) {
     case "available": return "Version " + s.version + " is available.";
     case "downloading": return s.percent == null ? "Downloading…" : "Downloading " + s.percent + "%";
     case "installing": return "Installing update…";
-    case "installed": return "Version " + s.version + " is installed. Paired rooms reopen paused. Private messages and unsent room drafts won’t carry over.";
+    case "installed": return "Version " + s.version + " is installed. Paired crews reopen paused. Private messages and unsent crew drafts won’t carry over.";
     default: return isMock ? "Open the Mac app to check for updates." : "";
   }
 }

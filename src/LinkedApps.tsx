@@ -82,8 +82,8 @@ function Connection({target}:{target:App}) {
       {error && <p role="alert">{error}</p>}
       {setup && <>
         <code>{setup.path}</code>
-        {ready ? <p>Configured. Refresh MCP servers in {name}, then invite it from a room. To remove the tool, delete only the agent_crew entry in this file.</p> :
-        setup.state==="empty" ? <p>Set up adds the Agent Crew tool to this app’s local MCP settings. It won’t join a room or start a chat.</p> :
+        {ready ? <p>Configured. Refresh MCP servers in {name}, then invite it from a crew. To remove the tool, delete only the agent_crew entry in this file.</p> :
+        setup.state==="empty" ? <p>Set up adds the Agent Crew tool to this app’s local MCP settings. It won’t join a crew or start a chat.</p> :
         <>
           <p>Existing settings are unchanged. {setup.snippet ? "Add this section once to config.toml, then check again." : <>Add this entry inside <code>mcpServers</code>, then check again.</>} Keep your other servers.</p>
           <pre>{entry}</pre>
@@ -111,7 +111,7 @@ export function LinkedApps() {
   useEffect(()=>{ void call<{command:string}>("mission_rooms").then(r=>setCommand(r.command)).catch(()=>{}); },[]);
   return <>
     <h3>Linked apps</h3>
-    <p className="linked-intro">Set up once, then choose who joins each room. Chats sharing an invited connection can read MISSION.md and report progress until removed. Pause suspends access.</p>
+    <p className="linked-intro">Set up once, then choose who joins each crew. Chats sharing an invited connection can read MISSION.md and report progress until removed. Pause suspends access.</p>
     <div className="pref-group" aria-label="Optional app connections">
       <details className="linked-option linked-core">
         <summary>Codex and Claude Code</summary>

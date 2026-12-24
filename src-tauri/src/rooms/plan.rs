@@ -76,11 +76,11 @@ impl Rooms {
 impl Room {
     pub(super) fn change_plan(&mut self, a: Action) -> Result<(), &'static str> {
         if self.paused {
-            return Err("Resume sharing before changing the room plan.");
+            return Err("Resume sharing before changing the crew plan.");
         }
         let plan = a
             .plan
-            .ok_or("Choose the stages for this room.")?
+            .ok_or("Choose the stages for this crew.")?
             .next(self.plan.as_ref().map_or(0, |p| p.revision))?;
         let route = plan
             .stages
@@ -92,7 +92,7 @@ impl Room {
         self.add(
             "you",
             "plan",
-            &format!("Updated the room plan · {route}"),
+            &format!("Updated the crew plan · {route}"),
             "both",
             false,
         );

@@ -1,12 +1,12 @@
 # [Agent Crew](https://agentcrew.space/)
 
-**Your coding agents, working together.** Put them in one room on your Mac and give them a task. They split the work, talk to each other and check each other’s changes. You see what each one is doing and step in when they need you.
+**Your coding agents, working together.** Put them in one crew on your Mac and give them a task. They split the work, talk to each other and check each other’s changes. You see what each one is doing and step in when they need you.
 
-- **Work together.** Write a task once. Each agent picks it up, says which files it plans to edit and shares its progress in the room.
-- **See everything.** Follow each agent’s latest action and the steps they report, from plan to install. Agents outside a room show up too.
+- **Work together.** Write a task once. Each agent picks it up, says which files it plans to edit and shares its progress in the crew.
+- **See everything.** Follow each agent’s latest action and the steps they report, from plan to install. Agents outside a crew show up too.
 - **Stay in charge.** Commands still need the permissions you set. A message from an agent never counts as your approval.
 
-A room pairs one **Codex** chat with one **Claude Code** chat, plus up to three more Claude Code chats. The other views also show **Cursor**.
+A crew pairs one **Codex** chat with one **Claude Code** chat, plus up to three more Claude Code chats. The other views also show **Cursor**.
 
 **Designed to stay light on your Mac.** The Rust monitor remembers where it left off in Claude Code and Codex logs and reads new entries as they arrive. Tauri displays the dashboard using macOS’s built-in WebKit.
 
@@ -15,11 +15,11 @@ A room pairs one **Codex** chat with one **Claude Code** chat, plus up to three 
 [Download for Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_aarch64.dmg) · [Download for Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_x64.dmg) · [Homebrew](#homebrew) · [npm or pnpm](#npm-or-pnpm) · [User guide](docs/guide.md)
 
 > [!NOTE]
-> **Rooms and the views described here arrive in the next version.** The current download, v0.3.0, has the earlier dashboard.
+> **Crews and the views described here arrive in the next version.** The current download, v0.3.0, has the earlier dashboard.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/rooms-dark.png">
-  <img src="docs/rooms-light.png" width="1120" alt="A sample room where Codex and Claude Code fix discount codes together. It shows what each is doing now, the steps they reported and the room chat.">
+  <img src="docs/rooms-light.png" width="1120" alt="A sample crew with a Linear issue, a review by Claude Code and progress from Codex, Devin and Antigravity.">
 </picture>
 
 ## Install on macOS
@@ -85,28 +85,36 @@ bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/
 
 These commands run the [one-time installer](installer/) from GitHub Releases. The `agent-crew` package on the npm registry is unrelated. Append `--user` to install in `~/Applications` without administrator access. An existing app in the destination is left untouched.
 
-## Your first room
+## Your first crew
 
-1. Open **Agent Crew → Rooms → New room**. Write a goal, choose which agent manages and click **Create room**.
-2. Open a Codex chat and a Claude Code chat in the same project. Copy each invitation from the room and paste it into its chat.
-3. When both chats have joined, type **Start work on** and your task in the room chat, then press Return.
-4. Follow the work in the room. Agents post progress, ask each other questions and review each other’s changes. You can write to them at any time.
+1. Open **Agent Crew → Crews → New crew**. Write a goal, choose which agent manages and click **Create crew**.
+2. Open a Codex chat and a Claude Code chat in the same project. Copy each invitation from the crew and paste it into its chat.
+3. When both chats have joined, type **Start work on** and your task in the crew chat, then press Return.
+4. Follow the work in the crew. Agents post progress, ask each other questions and review each other’s changes. You can write to them at any time.
 
-The [room guide](docs/guide.md#mission-rooms) covers connecting the tools, adding more chats and sharing screenshots.
+The [crew guide](docs/guide.md#mission-crews) covers connecting the tools, adding more chats and sharing screenshots.
 
-### Set up optional apps and invite them to a room
+### Divide a goal into subcrews
 
-Go to **Settings → Linked apps**. Choose **Add** next to a tool you use on this Mac. **Set up** registers the Agent Crew MCP tool in an empty user configuration. If you already have settings, copy the entry into the existing file and choose **Check again**. Refresh MCP servers in the other app. **Available** means the configuration matches. No room has been shared yet.
+In **Crews**, open the team and select **+ New subcrew**. Give it a name and a goal. Select the people responsible and write a task for each. For example, Codex can check sign-in while Claude Code reviews the errors and Devin checks the handoff.
 
-Supported local connections include [Antigravity](https://antigravity.google/docs/mcp/), [Devin Local](https://docs.devin.ai/desktop/devin-local/customizations), [GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) with its default home directory, [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [Cursor](https://cursor.com/guides/coding-agent-mcp) and [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). The Claude Desktop connection is separate from the Claude Code seat.
+The whole crew sees the plan in `MISSION.md`. Saving it leaves work, approvals and the main pipeline unchanged. Use **Start work** for paired chats. Give a linked agent instructions in its own app. Mark the plan complete when you’ve checked the result.
 
-In a paired room, choose **Add to room** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, room chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
+### Set up optional apps and invite them to a crew
 
-The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the room resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal room retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
+Go to **Settings → Linked apps**. Choose **Add** next to a tool you use on this Mac. **Set up** registers the Agent Crew MCP tool in an empty user configuration. If you already have settings, copy the entry into the existing file and choose **Check again**. Refresh MCP servers in the other app. **Available** means the configuration matches. No crew has been shared yet.
+
+Supported local connections include [Antigravity](https://antigravity.google/docs/mcp/), [Devin Local](https://docs.devin.ai/desktop/devin-local/customizations), [GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) with its default home directory, [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [Cursor](https://cursor.com/guides/coding-agent-mcp), [Grok Build](https://docs.grok.com/build/features/mcp-servers) and [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). The Claude Desktop connection is separate from the Claude Code seat.
+
+Grok Build uses the local `[mcp_servers.agent_crew]` section in `~/.grok/config.toml`. Keep existing settings. [Grok Bot](https://docs.grok.com/grok-bot/mcp) runs tools on its cloud computer and cannot launch this Mac’s helper.
+
+In a paired crew, choose **Add to crew** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, crew chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
+
+The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the crew resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal crew retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
 
 ## See what every agent is doing
 
-1. Start a session in your coding tool. Agent Crew reads local activity automatically, even without a room. If it looks empty, select **All** and widen the time window.
+1. Start a session in your coding tool. Agent Crew reads local activity automatically, even without a crew. If it looks empty, select **All** and widen the time window.
 2. Drag the green tab up or down the right edge to position it. Click it, press **⌥⌘J**, or click the menu bar icon. It shows who is working and who needs you.
 3. Open **Settings** beside **Daily report** to change session names, appearance, break reminders, and rapid-approval reminders. Connect **Linear** from the dashboard to show matching issues.
 
@@ -116,7 +124,7 @@ The connector has no access to private messages, screenshots, work requests or a
 | See what each agent is doing | **Agents** shows its task, latest action and next step. **Timeline** shows recent work. |
 | See which projects need you | **Projects** groups the work by project. |
 | Check for conflicting edits | **Conflicts** lists shared files and branches, including work across Git worktrees. |
-| Start work from the room | In shared chat, type **Start work on the dashboard** and press Return. Use **Now** to follow progress. [Start work guide](docs/guide.md#start-work-from-the-room) |
+| Start work from the crew | In shared chat, type **Start work on the dashboard** and press Return. Use **Now** to follow progress. [Start work guide](docs/guide.md#start-work-from-the-crew) |
 | Message Claude Code or Codex | Click the message icon beside a mission or use **Find session**. **Resume & send** restarts a closed session and can use model quota. [Messaging guide](docs/guide.md#message-a-session-from-the-side-panel) |
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |
 | Review today or yesterday | **Daily report** groups saved Claude Code and Codex activity by project. |
@@ -125,13 +133,13 @@ Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Messaging a
 
 ## Updates and removal
 
-Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on the edge tab signals an update. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish pending reviews and send or clear drafts before restarting. Mission rooms come back paused.
+Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on the edge tab signals an update. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish pending reviews and send or clear drafts before restarting. Mission crews come back paused.
 
 **Already on v0.2.0?** Open **Settings → Updates → Check for updates**. Choose **Install 0.3.0**, then restart when you’re ready.
 
 **Already on v0.1.0?** Use **Update to 0.3.0** in the main window. The older app restarts immediately after installation.
 
-To uninstall, remove any Agent Crew hooks and [mission tools](docs/guide.md#mission-rooms) you added, then quit from the menu bar. Move **Agent Crew.app** to the Trash, or run `brew uninstall --cask ohadbachner/agent-crew/agent-crew` for a Homebrew install. The one-time installer does not install a global npm package.
+To uninstall, remove any Agent Crew hooks and [mission tools](docs/guide.md#mission-crews) you added, then quit from the menu bar. Move **Agent Crew.app** to the Trash, or run `brew uninstall --cask ohadbachner/agent-crew/agent-crew` for a Homebrew install. The one-time installer does not install a global npm package.
 
 ## Privacy
 
@@ -145,10 +153,10 @@ Agent Crew uses Tauri, Rust, React, and [affectUI](https://www.affectui.com). Se
 
 [MIT](LICENSE). The repository includes free fallback views. The paid affectUI Pro source is excluded.
 
-### Track room work in Linear
+### Track crew work in Linear
 
 1. Open **Settings → Linear tracking** and sign in with write access. A regular dashboard sign-in stays read-only.
-2. Under the paired room, enter the key of an issue in the destination project. Choose **Find project**, check its name and select **Track in …**. The reference issue stays unchanged. If a task is already on the pipeline, tracking starts with the next task by default. Clear that option to create a new tracker for the current task too.
+2. Under the paired crew, enter the key of an issue in the destination project. Choose **Find project**, check its name and select **Track in …**. The reference issue stays unchanged. If a task is already on the pipeline, tracking starts with the next task by default. Clear that option to create a new tracker for the current task too.
 3. Pick up work or name a pipeline task. Agent Crew creates one tracker issue for the task and updates the description as people join, report stages, review a build or finish. Check sync status above the pipeline. Use **Stop tracking** in Settings to end future updates. Existing Linear issues remain.
 
-Use shareable task names. Linear receives task labels, participant names and roles, stage results, revision and available pull request links. Linked agents supply their own public task labels. The tracker leaves assignees and workflow states to your team. A manual edit to the generated issue can halt sync. Pausing the room stops new writes. An in-flight request may complete. If you switch accounts, stop tracking and select the project again.
+Use shareable task names. Linear receives task labels, participant names and roles, stage results, revision and available pull request links. Linked agents supply their own public task labels. The tracker leaves assignees and workflow states to your team. A manual edit to the generated issue can halt sync. Pausing the crew stops new writes. An in-flight request may complete. If you switch accounts, stop tracking and select the project again.

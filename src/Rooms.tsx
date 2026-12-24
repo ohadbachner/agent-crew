@@ -1,3 +1,4 @@
+import { Subcrews, type Subcrew, type GroupEdit } from "./Subcrews";
 import {defaultPlan, planError, type Plan} from "./pipelineView";
 import {PlanFields} from "./RoomPlan";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -36,6 +37,7 @@ export type Room = {
   pipeline?: Pipeline | null;
   brief?: Brief;
   links?: AppLink[];
+  subcrews?: Subcrew[];
   tracking?: Tracking | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
@@ -44,7 +46,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
+type Action = GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -59,9 +61,9 @@ type Action = LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume"
   { action: "handoff"; file: string; target: Seat };
 type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
-const kinds: Record<string, string> = { linked_update:"Linked app report", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { subcrew:"Subcrew plan", linked_update:"Linked app report", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
-  sending: "Sending notice…", room: "In room only", inbox: "Claude inbox", queued: "Queued in Codex",
+  sending: "Sending notice…", room: "Only in this crew", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
 };
 
@@ -83,14 +85,14 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
     setBusy(true);
     setError("");
     try { await create(goal.trim(), manager, plan); }
-    catch (e) { setError(typeof e === "string" ? e : "Check your room list before trying again."); }
+    catch (e) { setError(typeof e === "string" ? e : "Check your crew list before trying again."); }
     finally { setBusy(false); }
   }}>
     <div className="rm-sample" aria-hidden="true">{harnessLogo("codex", 29)}<Link />{harnessLogo("claude", 29)}</div>
     <div><h2>Bring your coding agents together</h2>
       <p>Give your agents a shared task and follow each one’s progress.</p>
       <p>To start, invite one Codex chat and one Claude Code chat.</p></div>
-    <label className="rm-field">Room goal
+    <label className="rm-field">Crew goal
       <input value={goal} disabled={busy} onChange={e => change(e.target.value)} placeholder="e.g. Review the checkout redesign" maxLength={160} required />
     </label>
     {invalid && <p role="alert">Use a shorter goal without credentials.</p>}
@@ -104,12 +106,12 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
     </fieldset>
     <PlanFields plan={plan} change={design} disabled={busy}/>
     <div className="rm-actions">
-      <Button type="submit" disabled={busy || invalid || !!planError(plan) || !goal.trim()}>Create room</Button>
+      <Button type="submit" disabled={busy || invalid || !!planError(plan) || !goal.trim()}>Create crew</Button>
       {cancel && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>}
     </div>
     {error && <div className="rm-alert" role="alert">{error}</div>}
     <small>First time here? Connect your apps in Settings.</small>
-    <p className="rm-note">{!storageWarning && "Agent Crew saves paired rooms on this Mac until you disconnect or the room is unused for 7 days. "}Each provider can process shared content and use quota.</p>
+    <p className="rm-note">{!storageWarning && "Agent Crew saves paired crews on this Mac until you disconnect or the crew is unused for 7 days. "}Each provider can process shared content and use quota.</p>
   </form>;
 }
 
@@ -136,7 +138,7 @@ function Invitations({ room }: {room: Room}) {
           </div> : <small>Waiting for the invitation…</small>}
       </div>;
     })}</div>
-    <small>{remaining != null && <>Single use · {Math.max(1, Math.ceil(remaining / 60))} min left · </>}Each chat can join one room.</small>
+    <small>{remaining != null && <>Single use · {Math.max(1, Math.ceil(remaining / 60))} min left · </>}Each chat can join one crew.</small>
   </section>;
 }
 
@@ -200,7 +202,7 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
         {m.files.slice(1).map(file => <div key={file} className="rm-file">Plans to edit <code>{file}</code></div>)}
         {m.excluded.map(file => <div key={file} className="rm-file">Handed off <code>{file}</code></div>)}
         {key !== m.provider && (removing ? <div className="rm-actions">
-          <span>Remove {name} from this room?</span>
+          <span>Remove {name} from this crew?</span>
           <Button size="sm" variant="ghost" onClick={()=>remove(false)}>Cancel</Button>
           <Button size="sm" disabled={disabled && !room.paused} onClick={()=>post({action:"remove_helper", target:key})}>Remove chat</Button>
         </div> : <button type="button" className="personal-link" disabled={disabled && !room.paused} onClick={()=>remove(true)}>Remove {name}…</button>)}
@@ -227,7 +229,7 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
       </label>
       {invalid && <small role="alert">Use a shorter task without credentials.</small>}
       <div className="rm-actions">
-        <small>Shared with the room</small>
+        <small>Shared with the crew</small>
         <Button size="sm" variant="ghost" onClick={closeEditor}>Hide</Button>
         <Button size="sm" type="submit" variant="secondary" disabled={disabled || !!pickup || invalid || !draft.text.trim()}>Assign only</Button>
         <Button size="sm" aria-label={"Start work with "+name} disabled={disabled || !!pickup || invalid || !draft.text.trim()} onClick={async ()=>{
@@ -333,7 +335,7 @@ function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestL
       <span>{label}</span>
       {at !== undefined && time(at)}
       {report && <button type="button" className="rm-latest"
-        title={"Show update from " + new Date(report.at).toLocaleTimeString() + " in room chat"}
+        title={"Show update from " + new Date(report.at).toLocaleTimeString() + " in crew chat"}
         onClick={()=>showReport(report.id)}><span className="rm-progress">{report.text}</span>
         <svg width="14" height="14" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M2 3h12v8H8l-4 3v-3H2z"/></svg></button>}
@@ -365,6 +367,7 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest }: WorkProp
     {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
     <Activity rows={rows} linked={latestLinkedReports(room).filter(r=>r.at>Date.now()-3600000)} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
+    <Subcrews key={room.id} room={room} post={post} disabled={disabled}/>
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
@@ -530,7 +533,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
       if (action.action === "message") { draft.clear(); shot.clear(); }
       return true;
     } catch (e) {
-      setError(typeof e === "string" ? e : "Check the room before trying again.");
+      setError(typeof e === "string" ? e : "Check the crew before trying again.");
       return false;
     } finally { setBusy(false); }
   };
@@ -559,7 +562,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
       }
       if (previous.current.recipient !== draft.target) {
         thread.current?.querySelector("select")?.focus({preventScroll:true});
-        setError("That chat left the room. Choose a recipient before continuing.");
+        setError("That chat left the crew. Choose a recipient before continuing.");
       }
     }
     previous.current = {roster, recipient: draft.target};
@@ -634,7 +637,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         <small>{room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
       </div>
       <div className="rm-actions">
-        {onCreate && <Button size="sm" variant="secondary" disabled={busy} onClick={onCreate}>New room</Button>}
+        {onCreate && <Button size="sm" variant="secondary" disabled={busy} onClick={onCreate}>New crew</Button>}
         {!waiting && <Button size="sm" variant="secondary" aria-expanded={chatOpen} aria-controls="room-chat" onClick={toggleChat}>
           {chatOpen ? (compact ? "Show work" : "Hide chat") : unread ? "Show chat · " + unread + " new" : "Show chat"}
         </Button>}
@@ -643,7 +646,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(!confirm)}>{confirm ? "Cancel" : "Disconnect"}</Button>
       </div>
     </div>
-    {confirm && <div className="rm-alert">{waiting ? "Close this room and revoke its invitations?" : "Disconnect all chats and delete this room from this Mac?"}
+    {confirm && <div className="rm-alert">{waiting ? "Close this crew and revoke its invitations?" : "Disconnect all chats and delete this crew from this Mac?"}
       <Button size="sm" disabled={busy} onClick={() => post({ action: "disconnect" })}>Disconnect now</Button>
     </div>}
     {error && !starting && <div role="alert" className="rm-alert">{error}</div>}
@@ -653,7 +656,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         <Button size="sm" disabled={busy || requested} onClick={async()=>{
           if (await post({action:"reconnect"})) setRequested(true);
         }}>{requested ? "Waiting for check-in…" : "Reconnect"}</Button>
-        <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this room. Wait for me to resume sharing."/>
+        <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this crew. Wait for me to resume sharing."/>
       </div> : room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
       <div className="rm-columns" data-chat={chatOpen}>
       <div className="rm-board">
@@ -689,22 +692,22 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
       </details>
       </div>
       </div>
-      <aside className="rm-thread" id="room-chat" aria-label="Room chat" ref={thread} hidden={!chatOpen} data-drop={dropping && !disabled}
+      <aside className="rm-thread" id="room-chat" aria-label="Crew chat" ref={thread} hidden={!chatOpen} data-drop={dropping && !disabled}
         onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
         onDrop={e => { setDropping(false); if (!disabled) shot.drop(e); }}>
-        <header><strong>Room chat</strong>
+        <header><strong>Crew chat</strong>
           {pending && <small aria-live="polite">{pending.kind === "review" ? "Review requested from " : "Waiting for "}{names[pending.to]}</small>}
           <button className="rm-find" type="button" aria-label="Find messages" title="Find messages" aria-expanded={search !== null}
             onClick={() => search === null ? setSearch("") : closeSearch()}><SearchIcon/></button>
         </header>
         {search !== null ? <div className="rm-query">
-          <input type="search" aria-label="Search this room" placeholder="Search this room" autoFocus value={search}
+          <input type="search" aria-label="Search this crew" placeholder="Search this crew" autoFocus value={search}
             onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if (e.key === "Escape") closeSearch();}}/>
           {search.trim() && <small role="status">{recent.length} {recent.length === 1 ? "match" : "matches"}</small>}
           <Button size="sm" variant="ghost" onClick={closeSearch}>Done</Button>
         </div> : room.entries.length > 8 && <button className="personal-link" onClick={()=>{following.current = true; showHistory(!history);}}>{history ? "Show latest" : "Show earlier messages"}</button>}
-        <div ref={timeline} className="rm-log" role="log" tabIndex={0} aria-label="Room messages" aria-relevant="additions"
+        <div ref={timeline} className="rm-log" role="log" tabIndex={0} aria-label="Crew messages" aria-relevant="additions"
           onScroll={e => {
             const log = e.currentTarget;
             following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -720,7 +723,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
           <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? Object.values(apps).find(name=>e.text.startsWith(name+" · ")) || "Linked app" : names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
             {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
-            {e.kind==="plan" ? <small>Room plan</small> : kinds[e.kind] && <small>{kinds[e.kind]}</small>}
+            {e.kind==="plan" ? <small>Crew plan</small> : kinds[e.kind] && <small>{kinds[e.kind]}</small>}
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
             <ReplyContext entry={e} room={room} />
             <p>{e.kind === "linked_update" ? e.text.split(" · ").slice(1).join(" · ") : e.text}</p>
@@ -730,7 +733,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
               onClick={()=>post({action:"cancel", reply_to:e.id})}>Close request</Button>}
             {e.from === "you" && e.kind === "message" && e.to === "both" &&
               <button type="button" className="personal-link rm-from-message" disabled={disabled}
-                onClick={()=>openStart(e.image && e.image.kind !== "removed" ? e.text + " See room screenshot #" + e.id + "." : e.text)}>Start work from this message</button>}
+                onClick={()=>openStart(e.image && e.image.kind !== "removed" ? e.text + " See crew screenshot #" + e.id + "." : e.text)}>Start work from this message</button>}
           </div>
         </div>)}
         </div>
@@ -760,7 +763,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
           onClick={()=>openStart()}>{canUseDraft ? "Use this draft to start work…" : "Choose a task and agents…"}</button>}
         <small id="rm-audience" className="rm-audience" aria-live="polite">{plan && !problem
           ? "Return starts " + who + " · Shared task" : target === "both"
-          ? "Shared with the team and Architect" : "Private to " + names[target]}</small>
+          ? ("Visible to paired chats" + (room.architect ? " and Architect" : "") + (room.links?.some(l=>l.lastSeen>0) ? " · Linked apps see MISSION.md only" : "")) : "Private to " + names[target]}</small>
       </aside>
       </div>
     </>}
@@ -817,9 +820,9 @@ export function RoomList({ rooms, id, open }: { rooms: Room[]; id: string; open:
   const visible = (attention ? needsYou : items).filter(i => matchesRoom(i.room, query));
   const reset = () => { filter(false); search(""); };
   const choose = (roomId: string) => { reset(); open(roomId); };
-  return <nav className="rm-list" aria-label="Open rooms">
+  return <nav className="rm-list" aria-label="Open crews">
     <div className="rm-filter">
-      <label><SearchIcon/><input type="search" aria-label="Find a room" placeholder="Find a room" value={query}
+      <label><SearchIcon/><input type="search" aria-label="Find a crew" placeholder="Find a crew" value={query}
         onChange={e=>search(e.target.value)} onKeyDown={e=>{ if (e.key === "Escape") reset(); }}/></label>
       <div className="rm-tabs">
         <button aria-pressed={!attention} onClick={()=>filter(false)}>All <span>{rooms.length}</span></button>
@@ -828,8 +831,8 @@ export function RoomList({ rooms, id, open }: { rooms: Room[]; id: string; open:
     </div>
     <div className="rm-links">
       {!visible.length && <div className="rm-no-results" role="status">
-        <small>{query.trim() ? "No matching rooms" : "Nothing needs attention"}</small>
-        <button className="personal-link" onClick={reset}>Show all rooms</button>
+        <small>{query.trim() ? "No matching crews" : "Nothing needs attention"}</small>
+        <button className="personal-link" onClick={reset}>Show all crews</button>
       </div>}
       {visible.map(({room, label, tone, project, activity}) =>
       <button type="button" key={room.id} onClick={() => choose(room.id)} aria-current={room.id === id ? "page" : undefined}>
@@ -842,7 +845,7 @@ export function RoomList({ rooms, id, open }: { rooms: Room[]; id: string; open:
       </button>)}
     </div>
     <select value={id} aria-label="Choose mission" onChange={e => choose(e.target.value)}>
-      {!id && <option value="" disabled>Choose an open room</option>}
+      {!id && <option value="" disabled>Choose an open crew</option>}
       {items.map(({room,label,activity}) => <option key={room.id} value={room.id}>{activity ? activity + " new · " : ""}{room.goal} · {label} · #{room.id.slice(-6)}</option>)}
     </select>
   </nav>;
@@ -951,19 +954,19 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   const single = dashboard && !offline && selected && !showList;
   return <div className="rm" ref={top} data-single={!!single}>
     {!single && <header className="rm-title">
-      <h1>Rooms{data && data.rooms.length > 0 && <small> · {data.rooms.length}</small>}</h1>
+      <h1>Crews{data && data.rooms.length > 0 && <small> · {data.rooms.length}</small>}</h1>
       <div className="rm-actions">
         {data && !offline && !creating && !!data.rooms.length && <Button size="sm" onClick={() => setCreating(true)}>
-          <span aria-hidden="true">＋ </span>New room
+          <span aria-hidden="true">＋ </span>New crew
         </Button>}
         {!dashboard && <Button variant="ghost" size="sm" onClick={close}>Back</Button>}
       </div>
     </header>}
     <Reviews agents={agents} only={request => offline || !inRoom(selected, request)}/>
     {data?.storageWarning && <div className="rm-alert" role="alert">{data.storageWarning}</div>}
-    {missing && <div role="status" className="rm-alert">This room closed or its invitation expired. {data?.rooms.length ? "Choose another room or start a new one." : "Start a new room below."}</div>}
+    {missing && <div role="status" className="rm-alert">This crew closed or its invitation expired. {data?.rooms.length ? "Choose another crew or start a new one." : "Start a new crew below."}</div>}
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
-      !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
+      !data ? <p>Checking crews…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
         {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} send={async action => {
           const current = {id: selected.id, audience: recipientSessions(selected)};

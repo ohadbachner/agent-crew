@@ -36,9 +36,9 @@ function room() {
 function render(view,rows){
   return renderToStaticMarkup(createElement(ui.WorkList,{view,rows}));
 }
-test("Rooms leads the navigation and older saved diagram choices still resolve",()=>{
+test("Crews leads the navigation and older saved diagram choices still resolve",()=>{
   const html=renderToStaticMarkup(createElement(ui.Navigation,{current:"rooms",conflicts:2}));
-  assert.match(html,/aria-current="page".+Rooms.+Tasks.+Agents.+Projects.+Timeline.+Conflicts.+2/);
+  assert.match(html,/aria-current="page".+Crews.+Tasks.+Agents.+Projects.+Timeline.+Conflicts.+2/);
   for(const v of ["board","crew","fleet","lanes","overlaps"]) assert.equal(ws.savedView(v),v);
   for(const v of [null,"room","constructor","__proto__"])assert.equal(ws.savedView(v),"board");
 });

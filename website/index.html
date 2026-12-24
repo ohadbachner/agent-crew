@@ -46,7 +46,7 @@
       <div class="wrap intro">
         <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><span>v0.3.0</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
         <h1 id="title">Your coding agents,<br>working together<span>.</span></h1>
-        <p>Put your agents in one room and give them a task. They split the work and check each other. You see what each one is doing and step in when they need you.</p>
+        <p>Put your agents in one crew and give them a task. They split the work and check each other. You see what each one is doing and step in when they need you.</p>
         <div class="actions">
           <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
@@ -57,28 +57,28 @@
 
     <section id="tour" class="wrap tour" aria-label="Product tour">
       <div class="window">
-        <button class="screen" aria-label="Enlarge the Rooms screenshot" aria-haspopup="dialog">
-          <img src="./assets/rooms.webp" width="2240" height="1160" alt="A sample room where two agents share a task, with their progress, recent activity and the room chat">
+        <button class="screen" aria-label="Enlarge the Crews screenshot" aria-haspopup="dialog">
+          <img src="./assets/rooms.webp" width="2240" height="1160" alt="A sample crew with a Linear issue, pipeline progress, linked contributors and chat">
           <span class="lights" aria-hidden="true"></span>
           <span class="expand-control"><svg aria-hidden="true" class="icon expand"><use href="#i-expand"/></svg></span>
         </button>
       </div>
       <div class="chooser" role="group" aria-label="Preview an app view">
-        <button aria-pressed="true" data-view="rooms" data-caption="Give your agents a task together. Follow their progress, their messages and the steps they report, from plan to install.">Rooms</button>
+        <button aria-pressed="true" data-view="rooms" data-caption="Set a goal, split it into subcrews and see who owns each part. Follow progress from the first plan to merge approval.">Crews</button>
         <button aria-pressed="false" data-view="board" data-caption="See what stage each task is at, and what’s blocked.">Tasks</button>
         <button aria-pressed="false" data-view="crew" data-caption="See each agent’s task, latest action and next step.">Agents</button>
         <button aria-pressed="false" data-view="fleet" data-caption="See which projects have agents working, and which need you.">Projects</button>
         <button aria-pressed="false" data-view="lanes" data-caption="Look back at who did what over the last two hours.">Timeline</button>
         <button aria-pressed="false" data-view="overlaps" data-caption="Catch two agents editing the same file or branch, even across Git worktrees.">Conflicts</button>
       </div>
-      <p id="caption" aria-live="polite">Give your agents a task together. Follow their progress, their messages and the steps they report, from plan to install.</p>
-      <p class="upcoming"><strong>Coming in the next version:</strong> Rooms and the views shown here. The current download, v0.3.0, has the earlier dashboard.</p>
+      <p id="caption" aria-live="polite">Set a goal, split it into subcrews and see who owns each part. Follow progress from the first plan to merge approval.</p>
+      <p class="upcoming"><strong>Coming in the next version:</strong> Crews and the views shown here. The current download, v0.3.0, has the earlier dashboard.</p>
     </section>
 
     <section id="together" class="wrap story" aria-labelledby="story-title">
       <div class="story-intro">
         <h2 id="story-title">One task.<br>The whole crew<span>.</span></h2>
-        <p>Tell the room what you want. Your agents split the work, talk to each other and check each other’s changes. You watch it happen in one place.</p>
+        <p>Tell the crew what you want. Your agents split the work, talk to each other and check each other’s changes. You watch it happen in one place.</p>
       </div>
       <ol>
         <li>
@@ -102,7 +102,7 @@
           <blockquote><b>Codex</b> Fixed. 48 tests pass and the review is done. Ready for you.</blockquote>
         </li>
       </ol>
-      <p class="story-note">Example conversation. A room pairs one Codex chat with one Claude Code chat, and you can add up to three more Claude Code chats. The other views also show Cursor.</p>
+      <p class="story-note">Example conversation. A crew pairs one Codex chat with one Claude Code chat, and you can add up to three more Claude Code chats. The other views also show Cursor.</p>
     </section>
 
     <section class="wrap panel-section" aria-labelledby="panel-title">
@@ -110,7 +110,7 @@
         <h2 id="panel-title">They work.<br>You keep going<span>.</span></h2>
         <p>Press <span aria-label="Option Command J" role="img"><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>J</kbd></span> to open Agent Crew at the edge of your screen. See who’s working and who needs you without leaving your editor.</p>
         <ul>
-          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Open your room and talk to the whole crew.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Open your crew and talk to the whole crew.</li>
           <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>See what a command may do before you allow it.</li>
           <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Approve it once, or reject it and say why. This needs the optional hooks.</li>
         </ul>
@@ -125,7 +125,7 @@
       <div>
         <h2 id="install-title">Get Agent Crew<span>.</span></h2>
         <p>Download the Mac app or install it in Terminal. Both include every view in v0.3.0.</p>
-        <p class="upcoming"><strong>Coming in the next version:</strong> Rooms and the new views. The current download, v0.3.0, has the earlier dashboard.</p>
+        <p class="upcoming"><strong>Coming in the next version:</strong> Crews and the new views. The current download, v0.3.0, has the earlier dashboard.</p>
         <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
       </div>
       <div class="cli">
@@ -155,23 +155,31 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
       <div>
         <details>
           <summary>Which agents can work together?</summary>
-          <p>A room starts with one Codex chat and one Claude Code chat in the same project. You can add up to three more Claude Code chats. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#mission-rooms">Set up a room</a>.</p>
+          <p>A crew starts with one Codex chat and one Claude Code chat in the same project. You can add up to three more Claude Code chats. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#mission-crews">Set up a crew</a>.</p>
+        </details>
+        <details>
+          <summary>Can I divide work into subcrews?</summary>
+          <p>Yes. Give each subcrew a goal and choose who does what. Everyone sees the plan in a shared MISSION.md that updates with progress. You decide when to start work and approve each merge.</p>
+        </details>
+        <details>
+          <summary>Can Devin, Antigravity or Grok join?</summary>
+          <p>Set up Devin Local, Antigravity or Grok Build in Settings. Invite each one from the crew. Linked apps can read the mission and report progress. Send instructions in their own apps. Grok Bot runs in the cloud and cannot use the local connection.</p>
         </details>
         <details>
           <summary>Which agents can I see?</summary>
-          <p>Agent Crew shows local sessions from Claude Code, Codex, and Cursor, even when they aren’t in a room. It can also show models loaded in Ollama and LM Studio. Messaging and command reviews work with supported Claude Code and Codex sessions.</p>
+          <p>Agent Crew shows local sessions from Claude Code, Codex, and Cursor, even when they aren’t in a crew. It can also show models loaded in Ollama and LM Studio. Messaging and command reviews work with supported Claude Code and Codex sessions.</p>
         </details>
         <details>
           <summary>Can agents do things without asking me?</summary>
-          <p>Joining a room or starting a task never changes what an agent is allowed to do. Your coding tools still ask for permission the way you set them up. Messages between agents never count as your approval.</p>
+          <p>Joining a crew or starting a task never changes what an agent is allowed to do. Your coding tools still ask for permission the way you set them up. Messages between agents never count as your approval.</p>
         </details>
         <details>
           <summary>Do I need an account or an API key?</summary>
-          <p>The Mac download includes all dashboard views. You can monitor local sessions without an Agent Crew account or an affectUI key. Sign in to Linear only if you want to match issues. Your coding tools still use their own accounts and quotas.</p>
+          <p>The Mac download includes all dashboard views. You can monitor local sessions without an Agent Crew account or an affectUI key. Sign in to Linear for issue matching or optional task tracking. Your coding tools still use their own accounts and quotas.</p>
         </details>
         <details>
           <summary>What stays on my Mac?</summary>
-          <p>Agent Crew reads session logs, saves rooms and builds reports on your Mac. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. Your coding tool receives messages and decisions and may share them with its provider. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Read the privacy notes</a>.</p>
+          <p>Agent Crew reads session logs, saves crews and builds reports on your Mac. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. With tracking enabled for a crew, task names, roles, reported stages and pull request links go to your chosen Linear project. Private messages stay out. Your coding tool receives messages and decisions and may share them with its provider. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Read the privacy notes</a>.</p>
         </details>
         <details>
           <summary>Can I approve commands from the side panel?</summary>
@@ -205,7 +213,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
     <button class="dismiss" aria-label="Close download options"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
     <h2 id="download-title">Download for Mac</h2>
     <p class="launch-warning"><strong>First launch</strong> — Apple hasn’t notarized this release. macOS may block it. <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener noreferrer">Apple’s guidance</a></p>
-    <p class="upcoming"><strong>Coming in the next version:</strong> Rooms and the new views. The current download, v0.3.0, has the earlier dashboard.</p>
+    <p class="upcoming"><strong>Coming in the next version:</strong> Crews and the new views. The current download, v0.3.0, has the earlier dashboard.</p>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
     <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
     <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>

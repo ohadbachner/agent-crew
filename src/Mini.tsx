@@ -119,7 +119,7 @@ export default function Mini() {
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
   const hide = () => void call("toggle_mini").catch(() => {});
   const expandLabel = page !== "rooms" ? "Open Agent Crew" :
-    roomId ? "Open this room in the dashboard" : "Open the new room form in the dashboard";
+    roomId ? "Open this crew in the dashboard" : "Open the new crew form in the dashboard";
 
   function expand() {
     if (page !== "rooms") return openAgent();
@@ -153,7 +153,7 @@ export default function Mini() {
             void usage?.({ event: "mac_view_selected", surface: "panel", view: next });
           }}
           options={[
-            { value: "rooms", label: "Rooms" },
+            { value: "rooms", label: "Crews" },
             { value: "board", label: "Map" },
             { value: "graph", label: "Graph" },
             { value: "list", label: "Agents" },
@@ -184,7 +184,7 @@ export default function Mini() {
       {page !== "rooms" && <Reviews agents={agents} />}
       {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
-        {page === "rooms" && expandFailed && <p role="alert" className="mini__empty">Couldn’t open Rooms in the dashboard. Please try again.</p>}
+        {page === "rooms" && expandFailed && <p role="alert" className="mini__empty">Couldn’t open Crews in the dashboard. Please try again.</p>}
         {page === "rooms" ? <Rooms agents={agents ?? []} scannedAt={snapshot?.scannedAt ?? 0} onRoomChange={setRoomId} close={() => show(null)} /> :
           page === "settings" ? <Settings onClose={() => show(null)} onUpdates={() => show("updates")} /> :
           page === "updates" ? <WhatsNew onClose={() => show(null)} /> :

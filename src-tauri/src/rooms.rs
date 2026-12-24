@@ -15,6 +15,7 @@ mod pipeline;
 mod plan;
 mod state;
 mod store;
+mod subcrews;
 mod team;
 #[cfg(test)]
 mod tests;

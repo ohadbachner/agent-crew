@@ -99,8 +99,8 @@ test("tagged work targets exactly one live seat, and unknown names never start t
   for (const text of ["/work @claude Review it", "Start work on the sidebar"]) {
     assert.match(startProblem(room, chatIntent(room, "both", text), false), /pickup/);
   }
-  assert.match(startProblem(room, chatIntent(room, "both", "/work @claude-3 do it"), false), /isn’t in this room/);
-  assert.match(startProblem(room, chatIntent(room, "both", "/work @"), false), /isn’t in this room/);
+  assert.match(startProblem(room, chatIntent(room, "both", "/work @claude-3 do it"), false), /isn’t in this crew/);
+  assert.match(startProblem(room, chatIntent(room, "both", "/work @"), false), /isn’t in this crew/);
 });
 
 test("paused, offline, attached or invalid starts stay blocked", () => {

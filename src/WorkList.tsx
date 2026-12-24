@@ -25,7 +25,7 @@ function Icon({name}: {name:keyof typeof paths}) {
 export function Navigation({current, conflicts, change}: {
   current: View | "rooms" | null; conflicts:number; change:(v:View|"rooms")=>void;
 }) {
-  const tabs = {rooms:"Rooms",...viewLabels};
+  const tabs = {rooms:"Crews",...viewLabels};
   return <nav className="ac-nav" aria-label="Workspace">
     {(Object.keys(tabs) as Array<keyof typeof tabs>).map(key=>
       <button key={key} aria-current={key===current ? "page":undefined} onClick={()=>change(key)}>
@@ -93,7 +93,7 @@ function Agents({rows,open,onSelect}: {rows:Work[];open:Open;onSelect:(id:Sessio
       <span className="ac-more">
         {when(r.at)}
         {r.agent ? <button onClick={()=>onSelect(r.agent!)}>Details</button> :
-          <button onClick={()=>open(r)}>Open room</button>}
+          <button onClick={()=>open(r)}>Open crew</button>}
       </span>
     </div>)}
   </div>;
@@ -132,11 +132,11 @@ export function WorkList({view,rows,onSelect,onRoom,reset}: Omit<Props,"agents"|
   const count = view==="crew" ? rows.filter(r=>r.source).length : groupWork(rows,view==="board" ? "taskKey":"folder").length;
   return <section className="ac-work">
     <header><h1>{viewLabels[view]} <small>{count}</small></h1>
-      <button className="ac-create" onClick={()=>onRoom(null)}><Icon name="plus"/>New room</button>
+      <button className="ac-create" onClick={()=>onRoom(null)}><Icon name="plus"/>New crew</button>
     </header>
     {!count ? <div className="ac-empty">
       <h2>No matching {viewLabels[view].toLowerCase()}</h2>
-      <p>Choose another time window, or open a room to work together.</p>
+      <p>Choose another time window, or open a crew to work together.</p>
       <button className="personal-link" onClick={reset}>Show all sessions</button>
     </div> : view==="board" ? <Tasks rows={rows} open={open}/> :
       view==="crew" ? <Agents rows={rows} open={open} onSelect={onSelect}/> :
@@ -157,7 +157,7 @@ export function Workspace({agents,filter,scannedAt,...props}: Props & {scannedAt
   if (!data) return <p role="status">Loading work…</p>;
   const fresh = Date.now() - scannedAt < 15_000;
   return <>
-    {data.offline && <p role="alert">Rooms unavailable.</p>}
+    {data.offline && <p role="alert">Crews unavailable.</p>}
     {!fresh && <p role="status">Waiting for current local activity.</p>}
     <WorkList {...props} rows={workRows(data.rooms,fresh ? agents : [],filter)}/>
   </>;

@@ -59,7 +59,7 @@ export function LinearTracking({onConnected}:{onConnected?:()=>void}) {
   const [error,warn]=useState("");
   function refresh(){
     void call<{rooms:Room[]}>("mission_rooms").then(r=>setRooms(r.rooms.filter(room=>room.members.length>=2)))
-      .catch(()=>warn("Open the installed app to connect a room."));
+      .catch(()=>warn("Open the installed app to connect a crew."));
   }
   useEffect(()=>{
     refresh();
@@ -72,7 +72,7 @@ export function LinearTracking({onConnected}:{onConnected?:()=>void}) {
     try {
       const granted=await call<boolean>("linear_tracking",{connect:true});
       setConnected(granted); clearIssueCache(); onConnected?.();
-      if(!granted) warn("Your connection is read-only. Allow writes to track a room.");
+      if(!granted) warn("Your connection is read-only. Allow writes to track a crew.");
     } catch { warn("Couldn’t enable tracking. Check the Linear sign-in and retry."); }
     finally {working(false);}
   }
@@ -81,12 +81,12 @@ export function LinearTracking({onConnected}:{onConnected?:()=>void}) {
     <p className="linked-intro">Create one issue per pipeline task. Its description tracks the agents, stages and pull request. You control the assignee and workflow status. Private messages and files stay out of Linear.</p>
     <div className="pref-group" aria-label="Linear tracking">
       {!connected && <div className="pref-action">
-        <span>Allow issue updates<small>Sign in once, then choose a project for each room.</small></span>
+        <span>Allow issue updates<small>Sign in once, then choose a project for each crew.</small></span>
         <Button size="sm" variant="secondary" disabled={busy} onClick={signIn}>{busy?"Opening Linear…":"Connect Linear for tracking"}</Button>
       </div>}
       {connected && <p className="linked-intro">{rooms.length?
-        "Enter any issue key from the project. The reference issue stays unchanged. Only selected rooms sync.":
-        "Connect two chats in a room to choose a Linear project."}</p>}
+        "Enter any issue key from the project. The reference issue stays unchanged. Only selected crews sync.":
+        "Connect two chats in a crew to choose a Linear project."}</p>}
       {error && <p role="alert">{error}</p>}
       {rooms.filter(r=>connected||r.tracking).map(room=>
         <RoomProject key={room.id} room={room} connected={connected} refresh={refresh}/>)}

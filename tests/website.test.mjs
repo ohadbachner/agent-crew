@@ -106,3 +106,11 @@ test("every download area says that rooms arrive in the next version", () => {
   }
   assert.ok(readme.indexOf("arrive in the next version") < readme.indexOf("## Install on macOS"));
 });
+
+test("the tour explains subcrews, connected apps and opting in to Linear",()=>{
+  for(const page of [html, readme]){
+    for(const text of ["subcrews","Grok Build","Devin Local","Antigravity","MISSION.md","Linear"])assert.ok(page.includes(text),text);
+  }
+  assert.match(html,/data-view="rooms"[^>]*>Crews</);
+  assert.match(html,/With tracking enabled for a crew/);
+});

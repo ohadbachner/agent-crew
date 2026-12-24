@@ -84,7 +84,7 @@ fn title(s: &str) -> String {
         || s.contains(['/', '\\', '@', '=', ':'])
         || s.split_whitespace().any(|word| word.len() > 36)
     {
-        return "Room task".into();
+        return "Crew task".into();
     }
     s.chars()
         .filter(|c| c.is_alphanumeric() || " .,()-".contains(*c))
@@ -94,7 +94,7 @@ fn title(s: &str) -> String {
 
 fn summary(room: &Room, pipeline: &Value, current: bool) -> String {
     let mut rows = vec![format!(
-        "Room task {} · {}",
+        "Crew task {} · {}",
         pipeline["task"],
         pipeline["state"].as_str().unwrap_or("unknown")
     )];
@@ -200,7 +200,7 @@ pub(super) fn capture(room: &mut Room) {
         job.body = body;
     } else if tracker.jobs.len() < MAX_QUEUE {
         let tag = tag(&room.id, task);
-        let name = title(pipeline["title"].as_str().unwrap_or("Room task"));
+        let name = title(pipeline["title"].as_str().unwrap_or("Crew task"));
         tracker.jobs.push(Job {
             task,
             title: format!("{name} · {tag}"),
@@ -356,7 +356,7 @@ pub async fn track_room(
     }
     if let (Some(t), Some(task)) = (&mut new, skip_task) {
         if room.pipeline.as_ref().map(|p| p.task) != Some(task) {
-            return Err("The room task changed. Check the tracking options again.");
+            return Err("The crew task changed. Check the tracking options again.");
         }
         t.after = task;
     }
@@ -655,9 +655,9 @@ mod tests {
         ] {
             assert!(!body.contains(forbidden) && !t.jobs[0].title.contains(forbidden));
         }
-        assert_eq!(title("token=secret"), "Room task");
-        assert_eq!(title("/Users/test/private"), "Room task");
-        assert_eq!(title("@name"), "Room task");
+        assert_eq!(title("token=secret"), "Crew task");
+        assert_eq!(title("/Users/test/private"), "Crew task");
+        assert_eq!(title("@name"), "Crew task");
         let before = r.tracking.as_ref().unwrap().jobs[0].body.clone();
         r.paused = true;
         r.pipeline.as_mut().unwrap().done("codex", "done");
