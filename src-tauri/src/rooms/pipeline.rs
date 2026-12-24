@@ -1,7 +1,7 @@
 //! What the chats report about a task the user started, from plan to install.
 //! Every result is a claim by one chat about one version. It never merges,
 //! installs or approves anything. A new version makes older results stale.
-use super::state::{clean, Room, HELPERS};
+use super::state::{clean, Room};
 use super::*;
 
 const STEPS: [&str; 7] = [
@@ -16,6 +16,8 @@ const NO_BUILD: &str = "Report the build with its version first.";
 pub(super) struct Evidence {
     step: String,
     status: String,
+    // Empty once that chat was removed, so a new chat with the same name does
+    // not take over its reports.
     by: String,
     version: Option<String>,
     // The built version when this was reported.
@@ -29,7 +31,7 @@ pub(super) struct Evidence {
 pub(super) struct Pipeline {
     pub task: u64,
     version: Option<String>,
-    // The first chat to report this version. Another chat must review it.
+    // Session of the first chat to report this version. Another must review it.
     builder: Option<String>,
     evidence: Vec<Evidence>,
 }
@@ -54,16 +56,15 @@ impl Pipeline {
         }
     }
 
-    pub(super) fn valid(&self, next: u64) -> bool {
-        let chat = |name: &str| matches!(name, "claude" | "codex") || HELPERS.contains(&name);
+    pub(super) fn valid(&self, next: u64, known: impl Fn(&str) -> bool) -> bool {
         self.task < next
             && self.version.as_deref().is_none_or(valid_version)
-            && self.builder.as_deref().is_none_or(chat)
+            && self.builder.as_deref().is_none_or(|s| clean(s, 200))
             && self.evidence.iter().enumerate().all(|(i, e)| {
                 STEPS.contains(&e.step.as_str())
                     && !self.evidence[..i].iter().any(|other| other.step == e.step)
                     && matches!(e.status.as_str(), "active" | "passed" | "failed")
-                    && chat(&e.by)
+                    && (e.by.is_empty() || known(&e.by))
                     && e.version.as_deref().is_none_or(valid_version)
                     && e.of.as_deref().is_none_or(valid_version)
                     && clean(&e.note, 1000)
@@ -87,14 +88,14 @@ impl Pipeline {
                 None => json!({"step":step, "state":"waiting", "by":null, "version":null, "note":"", "at":null}),
                 Some(e) => json!({
                     "step":step, "state":if self.stale(e) { "stale" } else { &e.status },
-                    "by":e.by, "version":e.version, "note":e.note, "at":e.at
+                    "by":(!e.by.is_empty()).then_some(&e.by), "version":e.version, "note":e.note, "at":e.at
                 }),
             })
             .collect();
         json!({"task":self.task, "version":self.version, "steps":steps})
     }
 
-    fn report(&self, who: &str, a: &Action) -> Result<Evidence, &'static str> {
+    fn report(&self, who: &str, session: &str, a: &Action) -> Result<Evidence, &'static str> {
         let step = a.step.as_deref().unwrap_or_default();
         if !STEPS.contains(&step) {
             return Err("Set step to plan, build, test, review, preview, merge or install.");
@@ -117,16 +118,15 @@ impl Pipeline {
             "build" if status == "passed" && version.is_none() => {
                 return Err("Add the version you built.");
             }
-            "test" | "review" | "preview" => {
+            "test" | "review" | "preview" | "merge" | "install" => {
                 let current = self.version.as_deref().ok_or(NO_BUILD)?;
                 if !version.is_some_and(|v| same(v, current)) {
                     return Err("Name the current version. Use check to see it, because the build may have changed.");
                 }
-                if step == "review" && self.builder.as_deref() == Some(who) {
+                if step == "review" && self.builder.as_deref() == Some(session) {
                     return Err("Another chat must review the version you built.");
                 }
             }
-            "merge" | "install" if self.version.is_none() => return Err(NO_BUILD),
             _ => {}
         }
         Ok(Evidence {
@@ -140,19 +140,47 @@ impl Pipeline {
         })
     }
 
-    pub(super) fn record(&mut self, e: Evidence) {
+    pub(super) fn record(&mut self, session: &str, e: Evidence) {
         if let Some(v) = e
             .version
             .as_ref()
             .filter(|_| e.step == "build" && e.status == "passed")
         {
-            if !self.version.as_deref().is_some_and(|now| same(now, v)) {
-                self.version = Some(v.clone());
-                self.builder = Some(e.by.clone());
+            match &mut self.version {
+                // The same commit, possibly with a more exact hash.
+                Some(now) if same(now, v) => {
+                    if v.len() > now.len() {
+                        // Keep earlier results tied to this exact commit.
+                        for old in &mut self.evidence {
+                            if old.of.as_ref() == Some(now) {
+                                old.of = Some(v.clone());
+                            }
+                        }
+                        *now = v.clone();
+                    }
+                }
+                _ => {
+                    self.version = Some(v.clone());
+                    self.builder = Some(session.into());
+                }
             }
         }
         self.evidence.retain(|old| old.step != e.step);
         self.evidence.push(e);
+    }
+}
+
+impl Pipeline {
+    pub(super) fn forget(&mut self, who: &str) {
+        for e in self.evidence.iter_mut().filter(|e| e.by == who) {
+            e.by.clear();
+        }
+    }
+
+    /// Work started before the app kept a pipeline can still report its steps.
+    pub(super) fn resume(team: Option<&super::team::Team>) -> Option<Self> {
+        let task = team?.parts.iter().map(|p| p.entry).max()?;
+        Some(Self::new(task))
     }
 }
 
@@ -174,6 +202,11 @@ impl Room {
         self.pipeline = Some(Pipeline::new(entry));
     }
 
+    pub(super) fn session_of(&self, who: &str) -> Option<&str> {
+        let member = self.members.iter().find(|m| m.name == who)?;
+        Some(&member.chat.session.id)
+    }
+
     /// Checks a reported step without changing the room.
     pub(super) fn evidence(&self, who: &str, a: &Action) -> Result<Option<Evidence>, &'static str> {
         if a.step.is_none() && a.status.is_none() && a.version.is_none() {
@@ -184,6 +217,7 @@ impl Room {
             .as_ref()
             .filter(|p| self.part(who).is_some_and(|part| part.entry == p.task))
             .ok_or(NOT_TRACKED)?;
-        pipeline.report(who, a).map(Some)
+        let session = self.session_of(who).ok_or(NOT_TRACKED)?;
+        pipeline.report(who, session, a).map(Some)
     }
 }

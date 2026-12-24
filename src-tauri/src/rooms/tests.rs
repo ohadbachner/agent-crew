@@ -2497,8 +2497,12 @@ fn a_new_version_makes_earlier_pipeline_results_stale() {
     send(&mut rooms, &codex, report("review", "passed", &full)).unwrap();
     send(&mut rooms, &claude, report("test", "failed", one)).unwrap();
     send(&mut rooms, &claude, report("test", "passed", one)).unwrap();
-    // A merge has its own commit.
-    send(&mut rooms, &codex, report("merge", "passed", "ccccccc")).unwrap();
+    // A merge belongs to the version that was built, tested and reviewed.
+    for step in ["merge", "install"] {
+        assert!(send(&mut rooms, &codex, report(step, "passed", "ccccccc")).is_err());
+        assert!(send(&mut rooms, &codex, report(step, "passed", "")).is_err());
+    }
+    send(&mut rooms, &codex, report("merge", "passed", &full)).unwrap();
     let done = [
         "passed", "passed", "passed", "passed", "waiting", "passed", "waiting",
     ];
@@ -2553,7 +2557,10 @@ fn old_rooms_load_without_a_pipeline_and_damaged_ones_are_refused() {
     assert!(load(good.clone()));
     let mut old = good.clone();
     old.as_object_mut().unwrap().remove("pipeline");
-    assert!(load(old));
+    // A task from an older version keeps going and can report its steps.
+    let old = state::Room::restore(serde_json::from_value(old).unwrap()).unwrap();
+    assert_eq!(old.snapshot()["pipeline"]["task"], good["pipeline"]["task"]);
+    assert!(old.snapshot()["pipeline"]["version"].is_null());
     for (path, value) in [
         ("/pipeline/version", json!("main")),
         ("/pipeline/task", json!(9999)),
@@ -2566,4 +2573,50 @@ fn old_rooms_load_without_a_pipeline_and_damaged_ones_are_refused() {
         *bad.pointer_mut(path).unwrap() = value;
         assert!(!load(bad), "{path}");
     }
+}
+
+#[test]
+fn a_new_chat_does_not_take_over_reports_of_a_removed_one() {
+    let (mut rooms, _, _) = paired();
+    let id = rooms.0[0].id.clone();
+    let (first, name) = helper(&mut rooms, "first");
+    begin(&mut rooms, "both");
+    rooms
+        .process(&first, "b".into(), report("build", "passed", "aaaaaaa"))
+        .unwrap();
+    rooms.human(&id, text("remove_helper", &name, "")).unwrap();
+    let build = |rooms: &Rooms| rooms.0[0].snapshot()["pipeline"]["steps"][1].clone();
+    let (second, reused) = helper(&mut rooms, "second");
+    assert_eq!(name, reused);
+    assert_eq!(build(&rooms)["state"], "passed");
+    assert!(build(&rooms)["by"].is_null());
+    assert!(state::Room::restore(rooms.0[0].saved().unwrap()).is_some());
+    // It has no part in this task until the user starts work with it.
+    let review = || report("review", "passed", "aaaaaaa");
+    assert!(rooms.process(&second, "r".into(), review()).is_err());
+}
+
+#[test]
+fn a_more_exact_hash_of_the_same_build_keeps_its_results() {
+    let (mut rooms, codex, claude) = paired();
+    begin(&mut rooms, "both");
+    let full = format!("abcdef1{}", "2".repeat(33));
+    for (i, (who, a)) in [
+        (&codex, report("build", "passed", "ABCDEF1")),
+        (&claude, report("review", "passed", "abcdef1")),
+        (&codex, report("build", "passed", &full)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rooms.process(who, format!("h{i}"), a).unwrap();
+    }
+    assert_eq!(states(&rooms)[3], "passed");
+    assert_eq!(rooms.0[0].snapshot()["pipeline"]["version"], full);
+    let other = format!("abcdef1{}", "3".repeat(33));
+    rooms
+        .process(&codex, "o".into(), report("build", "passed", &other))
+        .unwrap();
+    assert_eq!(rooms.0[0].snapshot()["pipeline"]["version"], other);
+    assert_eq!(states(&rooms)[3], "stale");
 }

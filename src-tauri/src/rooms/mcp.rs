@@ -131,7 +131,7 @@ fn tool() -> Value {
             "next":{"type":"string","description":"For update only. Your next step in one short line (240 bytes)."},
             "step":{"type":"string","enum":["plan","build","test","review","preview","merge","install"],"description":"For update only. The pipeline step of the started task this update reports. Needs status."},
             "status":{"type":"string","enum":["started","passed","failed"],"description":"For update with step only."},
-            "version":{"type":"string","description":"For update with step only. The commit hash it applies to (7 to 40 characters). Required when a build passed, and for test, review and preview."},
+            "version":{"type":"string","description":"For update with step only. The commit hash it applies to (7 to 40 characters). Required when a build passed and for every step after it, which must name the built version. Mention a separate merge commit in text."},
             "files":{"type":"array","maxItems":24,"items":{"type":"string"},"description":"For update only. Replace the plan with this list. Use [] to clear."}
         }}
     })
