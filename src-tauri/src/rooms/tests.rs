@@ -610,7 +610,7 @@ fn cancel_requires_the_current_request_and_sender_manager_or_human() {
         },
     )
     .unwrap();
-    assert!(r.0[0].pending.is_none());
+    assert!(r.0[0].pending().is_none());
     let q = r.process(&w, "ask".into(), action("ask")).unwrap().0;
     r.process(
         &m,
@@ -621,7 +621,7 @@ fn cancel_requires_the_current_request_and_sender_manager_or_human() {
         },
     )
     .unwrap();
-    assert!(r.0[0].pending.is_none());
+    assert!(r.0[0].pending().is_none());
 }
 
 #[test]
@@ -786,7 +786,7 @@ fn architect_is_a_separate_read_only_chat_without_private_messages() {
                 &observer,
                 kind.into(),
                 Action {
-                    reply_to: r.0[0].pending,
+                    reply_to: r.0[0].pending(),
                     ..action(kind)
                 }
             )
@@ -1136,7 +1136,7 @@ fn saved_rooms_leave_out_private_messages_codes_requests_and_permissions() {
     let mut rooms = Rooms::open(folder.file());
     let room = &rooms.0[0];
     assert!(!room.delegate && room.architect.is_none() && room.architect_code.is_none());
-    assert_eq!(room.pending, None);
+    assert_eq!(room.pending(), None);
     // Private message numbers are not handed out again.
     let back = restarted(&worker);
     rooms.process(&back, "b".into(), action("check")).unwrap();
@@ -1163,7 +1163,7 @@ fn updater_allows_saved_pairs_but_protects_invitations_and_open_requests() {
         .unwrap();
     assert!(rooms.restart_block().is_some());
     let answer = Action {
-        reply_to: rooms.0[0].pending,
+        reply_to: rooms.0[0].pending(),
         ..action("reply")
     };
     rooms.process(&worker, "answer".into(), answer).unwrap();
@@ -1262,7 +1262,7 @@ fn pending_delegation_preserves_the_prior_user_task_after_history_rolls_off() {
     assert!(!folder.text().contains("Check discounts"));
     let restored = Rooms::open(folder.file());
     assert_eq!(restored.0[0].members[1].task, "Review the checkout");
-    assert!(restored.0[0].pending.is_none());
+    assert!(restored.0[0].pending().is_none());
     assert_eq!(rooms.0[0].members[1].task, "Check discounts");
 }
 
@@ -1284,7 +1284,7 @@ fn cancelling_a_delegation_restores_the_previous_task_unless_the_user_changed_it
         if changed {
             rooms.human(&id, task("New user task")).unwrap();
         }
-        let reply_to = rooms.0[0].pending;
+        let reply_to = rooms.0[0].pending();
         rooms
             .human(
                 &id,
@@ -1313,7 +1313,7 @@ fn replying_or_requesting_a_review_settles_the_previous_delegation() {
         rooms
             .process(&manager, "first".into(), action("assign"))
             .unwrap();
-        let reply_to = rooms.0[0].pending;
+        let reply_to = rooms.0[0].pending();
         rooms
             .process(
                 &worker,
@@ -1330,7 +1330,7 @@ fn replying_or_requesting_a_review_settles_the_previous_delegation() {
             "Check discounts"
         );
         if response == "review" {
-            let reply_to = rooms.0[0].pending;
+            let reply_to = rooms.0[0].pending();
             rooms
                 .process(
                     &manager,
@@ -2061,4 +2061,372 @@ fn only_the_selected_worker_can_export_to_the_window_for_a_collected_task() {
     std::fs::rename(root.0.join(&dir), &real).unwrap();
     symlink(&real, root.0.join(&dir)).unwrap();
     assert!(rooms.process(&codex, "folder_link".into(), export).is_err());
+}
+
+fn text(kind: &str, target: &str, text: &str) -> Action {
+    Action {
+        action: kind.into(),
+        target: target.into(),
+        text: text.into(),
+        ..Action::default()
+    }
+}
+
+fn window(kind: &str) -> Action {
+    text(kind, "", "")
+}
+
+fn begin(rooms: &mut Rooms, target: &str) -> u64 {
+    let id = rooms.0[0].id.clone();
+    let (_, notices) = rooms.human(&id, start_action(target)).unwrap();
+    for n in &notices {
+        rooms
+            .process(
+                &n.target,
+                format!("start-{}-{}", n.entry, n.name),
+                pickup(n),
+            )
+            .unwrap();
+    }
+    notices[0].entry
+}
+
+fn helper(rooms: &mut Rooms, session: &str) -> (Chat, String) {
+    let id = rooms.0[0].id.clone();
+    rooms.human(&id, window("invite_helper")).unwrap();
+    let code = rooms.0[0].snapshot()["helperInvite"]["code"].clone();
+    let mut chat = chat("claude");
+    chat.session.id = session.into();
+    let joined = rooms
+        .process(
+            &chat,
+            "join".into(),
+            use_code("join", code.as_str().unwrap()),
+        )
+        .unwrap()
+        .0;
+    (chat, joined["yourName"].as_str().unwrap().into())
+}
+
+#[test]
+fn a_started_task_lets_the_team_work_until_finished_stopped_or_at_the_limit() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let assign = || text("assign", "", "Check the totals");
+    // A plain task, a message or an unclaimed start never opens teamwork.
+    rooms.human(&id, text("task", "codex", "Plan")).unwrap();
+    rooms
+        .human(&id, text("message", "both", "Start now"))
+        .unwrap();
+    assert!(rooms.process(&codex, "a".into(), assign()).is_err());
+    let (_, notices) = rooms.human(&id, start_action("both")).unwrap();
+    assert!(rooms.0[0].snapshot()["team"].is_null());
+    assert!(rooms.process(&codex, "b".into(), assign()).is_err());
+    rooms
+        .process(&codex, "c".into(), pickup(&notices[0]))
+        .unwrap();
+    // The teammate has not picked it up.
+    assert!(rooms.process(&codex, "d".into(), assign()).is_err());
+    let picked = rooms
+        .process(&claude, "e".into(), pickup(&notices[1]))
+        .unwrap()
+        .0;
+    assert_eq!(picked["userTask"]["for"], "claude");
+    assert_eq!(rooms.0[0].snapshot()["team"]["state"], "active");
+
+    let (state, sent) = rooms.process(&codex, "f".into(), assign()).unwrap();
+    assert!(state["guidance"]
+        .as_str()
+        .unwrap()
+        .contains("without waiting for the user"));
+    assert!(sent[0].text.contains("not user permission"));
+    assert!(sent[0].text.contains("carry on with that task"));
+    // Only the manager splits work, and an open request comes first.
+    assert!(rooms.process(&claude, "g".into(), assign()).is_err());
+    assert!(rooms
+        .process(&claude, "h".into(), text("finish", "", "Done"))
+        .is_err());
+    let reply = Action {
+        reply_to: rooms.0[0].pending(),
+        ..text("reply", "", "Totals match")
+    };
+    rooms.process(&claude, "i".into(), reply).unwrap();
+    rooms
+        .process(&claude, "j".into(), text("finish", "", "Done"))
+        .unwrap();
+    assert_eq!(rooms.0[0].snapshot()["team"]["state"], "active");
+    assert_eq!(rooms.0[0].snapshot()["members"][1]["done"], true);
+
+    rooms.human(&id, window("stop_work")).unwrap();
+    assert_eq!(rooms.0[0].snapshot()["team"]["state"], "stopped");
+    for kind in ["say", "ask", "review", "assign", "finish"] {
+        assert!(rooms
+            .process(&codex, format!("stop-{kind}"), text(kind, "", "More"))
+            .is_err());
+    }
+    // An agent cannot continue its own task.
+    assert!(rooms
+        .process(&codex, "k".into(), window("continue_work"))
+        .is_err());
+    let (_, told) = rooms.human(&id, window("continue_work")).unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].name, "codex");
+    for n in 0..60 {
+        rooms
+            .process(&codex, format!("say-{n}"), text("say", "", "More"))
+            .unwrap();
+    }
+    assert!(rooms
+        .process(&codex, "over".into(), text("say", "", "More"))
+        .is_err());
+    assert_eq!(rooms.0[0].snapshot()["team"]["state"], "limit");
+    rooms
+        .process(&codex, "progress".into(), text("update", "", "Ready"))
+        .unwrap();
+    rooms.human(&id, window("continue_work")).unwrap();
+    rooms
+        .process(&codex, "end".into(), text("finish", "", "All done"))
+        .unwrap();
+    assert_eq!(rooms.0[0].snapshot()["team"]["state"], "finished");
+    assert!(rooms.human(&id, window("continue_work")).is_err());
+    assert!(rooms.process(&codex, "z".into(), assign()).is_err());
+    // A finished task never blocks later messages, even after its limit.
+    rooms.0[0].team.as_mut().unwrap().used = 60;
+    rooms
+        .process(&codex, "after".into(), text("say", "", "Thanks"))
+        .unwrap();
+    // Work for one chat does not cover a teammate from an earlier task.
+    begin(&mut rooms, "codex");
+    assert!(rooms.0[0].working("codex"));
+    assert!(rooms.process(&codex, "other".into(), assign()).is_err());
+}
+
+#[test]
+fn extra_chats_join_by_app_invitation_and_work_as_separate_seats() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    assert!(rooms
+        .process(&codex, "no".into(), window("invite_helper"))
+        .is_err());
+    rooms.human(&id, window("invite_helper")).unwrap();
+    let code = rooms.0[0].snapshot()["helperInvite"]["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!json!(rooms.0).to_string().contains(&code));
+    let mut elsewhere = chat("claude");
+    elsewhere.session.id = "x".into();
+    elsewhere.session.cwd = "/".into();
+    let mut other = chat("codex");
+    other.session.id = "y".into();
+    for wrong in [&elsewhere, &other] {
+        assert!(rooms
+            .process(wrong, "w".into(), use_code("join", &code))
+            .is_err());
+    }
+    rooms.human(&id, window("revoke_helper")).unwrap();
+    rooms
+        .human(&id, text("message", "both", "Old question"))
+        .unwrap();
+    let (two, name) = helper(&mut rooms, "two");
+    assert_eq!(name, "claude-2");
+    let (three, _) = helper(&mut rooms, "three");
+    let (_, last) = helper(&mut rooms, "four");
+    assert_eq!(last, "claude-4");
+    assert!(rooms.human(&id, window("invite_helper")).is_err());
+
+    // Messages from before a chat joined are not its to answer.
+    let check =
+        |rooms: &mut Rooms, c: &Chat| rooms.process(c, "check".into(), window("check")).unwrap().0;
+    assert_eq!(check(&mut rooms, &two)["awaitingYourReply"], json!([]));
+    rooms
+        .human(&id, text("message", "claude-2", "Private note"))
+        .unwrap();
+    for c in [&codex, &claude, &three] {
+        assert!(!check(&mut rooms, c).to_string().contains("Private note"));
+    }
+    assert_eq!(
+        check(&mut rooms, &two)["awaitingYourReply"][0]["text"],
+        "Private note"
+    );
+
+    // Each pair can hold one open request, and only its recipient can reply.
+    assert!(rooms
+        .process(&codex, "t".into(), text("ask", "", "Which file?"))
+        .is_err());
+    for (n, target) in ["claude", "claude-2"].iter().enumerate() {
+        let (_, sent) = rooms
+            .process(
+                &codex,
+                format!("ask{n}"),
+                text("ask", target, "Which file?"),
+            )
+            .unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].name, *target);
+    }
+    assert_eq!(rooms.0[0].requests.len(), 2);
+    let second = Action {
+        reply_to: Some(rooms.0[0].requests[1]),
+        ..text("reply", "", "src/a.ts")
+    };
+    assert!(rooms.process(&claude, "r1".into(), second.clone()).is_err());
+    assert!(rooms.process(&three, "r2".into(), second.clone()).is_err());
+    let (_, sent) = rooms.process(&two, "r3".into(), second).unwrap();
+    assert_eq!(sent[0].target, codex);
+    // Say reaches everyone else once, never the sender.
+    let (_, sent) = rooms
+        .process(&three, "s".into(), text("say", "both", "Ready"))
+        .unwrap();
+    assert_eq!(sent.len(), 4);
+    assert!(sent.iter().all(|n| n.name != "claude-3"));
+
+    // Overlaps name each chat they affect. A handoff leaves one owner.
+    let plan = |file: &str| Action {
+        files: Some(vec![file.into()]),
+        ..text("update", "", "Editing")
+    };
+    rooms.process(&two, "p1".into(), plan("src")).unwrap();
+    let (_, sent) = rooms
+        .process(&three, "p2".into(), plan("src/a.ts"))
+        .unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].name, "claude-2");
+    let give = Action {
+        file: Some("src/a.ts".into()),
+        ..text("handoff", "claude-3", "")
+    };
+    rooms.human(&id, give).unwrap();
+    assert!(rooms.0[0].conflicts().is_empty());
+
+    // Work reaches only the chosen seat, though two seats share a provider.
+    let (_, starts) = rooms.human(&id, start_action("claude-2")).unwrap();
+    assert_eq!(starts.len(), 1);
+    assert!(rooms
+        .process(&claude, "bad".into(), pickup(&starts[0]))
+        .is_err());
+    let task = rooms
+        .process(&two, "good".into(), pickup(&starts[0]))
+        .unwrap()
+        .0;
+    assert_eq!(task["userTask"]["for"], "claude-2");
+    assert!(rooms.0[0].members[1].task.is_empty());
+
+    // Leaving or removing an extra chat keeps the room and frees the seat.
+    rooms.process(&two, "bye".into(), window("leave")).unwrap();
+    assert!(rooms.0[0].snapshot()["team"].is_null());
+    for core in ["codex", "claude", "nobody"] {
+        assert!(rooms.human(&id, text("remove_helper", core, "")).is_err());
+    }
+    rooms
+        .human(&id, text("remove_helper", "claude-3", ""))
+        .unwrap();
+    assert!(rooms
+        .process(&three, "gone".into(), window("check"))
+        .is_err());
+    let (new, name) = helper(&mut rooms, "five");
+    assert_eq!(name, "claude-2");
+    let seen = check(&mut rooms, &new).to_string();
+    assert!(!seen.contains("Private note"));
+}
+
+#[test]
+fn a_larger_team_survives_a_restart_paused_and_older_files_still_open() {
+    let folder = Folder::new();
+    let (pair, codex, claude) = paired();
+    let mut rooms = Rooms::open(folder.file());
+    rooms.0 = pair.0;
+    rooms.save();
+    // A file from before rooms had names, seats or a running task.
+    let mut old: Value = serde_json::from_str(&folder.text()).unwrap();
+    for m in old["rooms"][0]["members"].as_array_mut().unwrap() {
+        for key in ["name", "since", "next", "tests"] {
+            m.as_object_mut().unwrap().remove(key);
+        }
+    }
+    let earlier = Folder::new();
+    store::write(&earlier.file(), old.to_string().as_bytes(), false).unwrap();
+    let restored = Rooms::open(earlier.file());
+    assert!(restored.storage_warning().is_none());
+    assert_eq!(restored.0[0].members[1].name, "claude");
+
+    let (two, _) = helper(&mut rooms, "two");
+    let entry = begin(&mut rooms, "both");
+    rooms.save();
+    let mut again = Rooms::open(folder.file());
+    let id = again.0[0].id.clone();
+    assert_eq!(again.0[0].members.len(), 3);
+    assert_eq!(again.0[0].snapshot()["team"]["parts"][2]["entry"], entry);
+    assert!(again.human(&id, window("resume")).is_err());
+    for c in [&codex, &claude, &two] {
+        let c = restarted(c);
+        let state = again.process(&c, "back".into(), window("check")).unwrap().0;
+        assert_eq!(state, json!({"paused":true}));
+        assert!(again
+            .process(&c, "early".into(), text("say", "", "Go"))
+            .is_err());
+    }
+    again.human(&id, window("resume")).unwrap();
+    assert!(again.0[0].working("claude-2"));
+
+    // A changed file cannot invent seats or parts.
+    let good: Value = serde_json::from_str(&folder.text()).unwrap();
+    for (path, value) in [
+        ("/rooms/0/members/2/name", json!("codex")),
+        ("/rooms/0/members/2/name", json!("claude-9")),
+        ("/rooms/0/members/2/session/provider", json!("codex")),
+        ("/rooms/0/team/parts/0/name", json!("claude-4")),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        let dir = Folder::new();
+        store::write(&dir.file(), bad.to_string().as_bytes(), false).unwrap();
+        let rooms = Rooms::open(dir.file());
+        assert!(
+            rooms.0.is_empty() && rooms.storage_warning().is_some(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn window_actions_require_the_sessions_shown_at_send_time() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let mut shown = vec![
+        ("codex".to_string(), codex.session.id),
+        ("claude".to_string(), claude.session.id),
+    ];
+    assert!(verify_audience(&rooms, &id, &shown).is_ok());
+    let (third, name) = helper(&mut rooms, "third");
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    shown.push((name.clone(), third.session.id));
+    assert!(verify_audience(&rooms, &id, &shown).is_ok());
+    rooms.human(&id, text("remove_helper", &name, "")).unwrap();
+    let (_, reassigned) = helper(&mut rooms, "replacement");
+    assert_eq!(name, reassigned);
+    assert!(verify_audience(&rooms, &id, &shown).is_err());
+    assert!(verify_audience(&rooms, "another", &shown).is_err());
+}
+
+#[test]
+fn active_team_start_stays_visible_until_replaced_in_a_busy_room() {
+    let (mut rooms, _, _) = paired();
+    let first = begin(&mut rooms, "both");
+    let fill = |rooms: &mut Rooms| {
+        for _ in 0..100 {
+            rooms.0[0].add("codex", "update", "Checking", "both", false);
+        }
+        assert_eq!(rooms.0[0].entries.len(), 80);
+    };
+    fill(&mut rooms);
+    let saved = rooms.0[0].saved().unwrap();
+    assert!(saved
+        .entries
+        .iter()
+        .any(|e| e.id == first && e.kind == "work"));
+    let second = begin(&mut rooms, "both");
+    fill(&mut rooms);
+    assert!(!rooms.0[0].entries.iter().any(|e| e.id == first));
+    assert!(rooms.0[0].entries.iter().any(|e| e.id == second));
 }

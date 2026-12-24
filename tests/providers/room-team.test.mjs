@@ -1,0 +1,146 @@
+// Three real CLIs share one started task in a disposable, local-only profile.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import test from "node:test";
+import { model } from "./model.mjs";
+
+const app = resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/agent-crew");
+
+test("Codex and two Claude chats split, answer and finish a started task without the user", { timeout: 60000 }, async t => {
+  const home = realpathSync(mkdtempSync("/tmp/act-"));
+  const env = {
+    HOME: home, TMPDIR: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"),
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin", NO_PROXY: "127.0.0.1", DISABLE_AUTOUPDATER: "1",
+    HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1",
+    DISABLE_TELEMETRY: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  };
+  mkdirSync(env.CODEX_HOME);
+  mkdirSync(join(home, ".local/bin"), { recursive: true });
+  const cli = name => execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim();
+  for (const name of ["claude", "codex"]) symlinkSync(cli(name), join(home, ".local/bin", name));
+  const children = [];
+  t.after(() => {
+    for (const child of children) if (child.exitCode == null) child.kill("SIGKILL");
+    rmSync(home, { recursive: true, force: true });
+  });
+  const host = spawn(app, ["--mission-test-host"], {
+    cwd: home, env: { ...env, AGENT_CREW_TEST_CREATE_ROOM: "codex", AGENT_CREW_TEST_START: "1" },
+  });
+  children.push(host);
+  const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
+  const read = async () => JSON.parse((await lines.next()).value);
+  const tell = async command => { host.stdin.write(command + "\n"); return read(); };
+  const { setup, room } = await read();
+  const saved = () => readFileSync(join(home, "Library/Application Support/com.sizo.agentcrew/rooms/rooms.json"), "utf8");
+
+  const delivered = /codex · queued, claude · inbox, claude-2 · inbox/;
+  const gate = () => Promise.withResolvers();
+  const ready = { codex: gate(), claude: gate(), "claude-2": gate() };
+  const started = gate(), assigned = gate(), answered = gate(), last = gate(), failure = gate();
+  const picked = { codex: gate(), claude: gate(), "claude-2": gate() };
+  const everyone = gates => Promise.all(Object.values(gates).map(g => g.promise));
+
+  // Each chat's next mission call, given the room state it just received.
+  const scripts = {
+    codex: [
+      () => ({ action: "join", code: setup.codex }),
+      async () => { ready.codex.resolve(); return (await started.promise).codex; },
+      async state => {
+        assert.equal(state.userTask.for, "codex");
+        assert.match(state.guidance, /without waiting for the user/);
+        picked.codex.resolve();
+        await everyone(picked);
+        return { action: "assign", target: "claude-2", text: "Check the refund total" };
+      },
+      async state => { assert.equal(state.pending.to, "claude-2"); assigned.resolve(); await answered.promise; return { action: "check" }; },
+      state => { assert.equal(state.recent.find(e => e.kind === "reply").text, "Refund total is right"); return { action: "finish", text: "Split and checked" }; },
+      state => { assert.equal(state.team.state, "active"); last.resolve(); },
+    ],
+    claude: [
+      async () => { await ready.codex.promise; return { action: "join", code: setup.claude }; },
+      async () => { ready.claude.resolve(); return (await started.promise).claude; },
+      async state => { assert.equal(state.userTask.for, "claude"); picked.claude.resolve(); await last.promise; return { action: "finish", text: "Tests written" }; },
+      state => assert.equal(state.team.state, "finished"),
+    ],
+    "claude-2": [
+      async () => {
+        await ready.claude.promise;
+        const { code } = await tell("helper-fixture");
+        assert.ok(!saved().includes(code));
+        return { action: "join", code };
+      },
+      async state => {
+        assert.equal(state.yourName, "claude-2");
+        const alerts = Object.entries(await tell("start-fixture"));
+        // Every chat is still open here, so each real delivery must land.
+        for (let i = 0; !delivered.test(saved()); i++) {
+          assert.ok(i < 100, "Start work never reached all three chats");
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        started.resolve(Object.fromEntries(alerts.map(([name, text]) => [name, JSON.parse(text.match(/\{.*\}/)[0])])));
+        return (await started.promise)["claude-2"];
+      },
+      async state => { assert.equal(state.userTask.for, "claude-2"); picked["claude-2"].resolve(); await assigned.promise; return { action: "check" }; },
+      state => {
+        assert.equal(state.pending.text, "Check the refund total");
+        return { action: "reply", reply_to: state.waitingForReply, text: "Refund total is right" };
+      },
+      () => ({ action: "finish", text: "Refunds checked" }),
+      state => { assert.ok(state.team.parts.find(p => p.name === "claude-2").done); answered.resolve(); },
+    ],
+  };
+
+  async function client(name) {
+    const claude = name !== "codex";
+    const { url } = await model(t, claude ? "claude" : "codex", async (body, step) => {
+      try {
+        let state;
+        if (step > 1) {
+          const result = claude ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content
+            : body.input.findLast(c => c.type === "function_call_output")?.output;
+          const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
+          assert.ok(text?.startsWith("{"), name + " has no room response at step " + step + ": " + text);
+          state = JSON.parse(text.split("\n")[0]);
+          assert.equal(state.room, room);
+        }
+        return await scripts[name][step - 1]?.(state) ?? null;
+      } catch (error) { failure.reject(error); return null; }
+    });
+    const config = { command: app, args: ["--mission-mcp"] };
+    if (!claude) writeFileSync(join(env.CODEX_HOME, "config.toml"), `model = "gpt-5.4"
+model_provider = "fixture"
+[model_providers.fixture]
+name = "fixture"
+base_url = "${url}/v1"
+wire_api = "responses"
+[mcp_servers.agent_crew]
+command = ${JSON.stringify(app)}
+args = ["--mission-mcp"]
+required = true
+[mcp_servers.agent_crew.tools.mission]
+approval_mode = "approve"
+`);
+    const args = claude ? ["-p", "Test the team", "--strict-mcp-config", "--tools", "",
+      "--mcp-config", JSON.stringify({ mcpServers: { agent_crew: config } }),
+      "--allowedTools", "mcp__agent_crew__mission", "--model", "claude-sonnet-4-6"]
+      : ["exec", "--skip-git-repo-check", "Test the team"];
+    const child = spawn(cli(claude ? "claude" : "codex"), args, {
+      cwd: home, timeout: 50000,
+      env: claude ? { ...env, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "local-test-only" } : env,
+    });
+    children.push(child);
+    child.stdin.end();
+    child.stdout.resume();
+    child.stderr.resume();
+    assert.deepEqual(await once(child, "close"), [0, null]);
+  }
+
+  await Promise.race([failure.promise, Promise.all(Object.keys(scripts).map(client))]);
+  const [stored] = JSON.parse(saved()).rooms;
+  assert.deepEqual(stored.members.map(m => m.name), ["codex", "claude", "claude-2"]);
+  assert.ok(stored.team.parts.every(p => p.done));
+});

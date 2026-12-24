@@ -68,22 +68,42 @@ export function Edge() {
 
 const EMPTY: Request[] = [];
 
+// Open the first live request directly in a room. Never swap the decision
+// under someone's pointer when a request expires or the queue reorders.
+export function initialRoomReview(pending: Request[], hadRequests: boolean, selected: string, sent: string) {
+  if (selected || hadRequests || pending.length !== 1 || pending[0].id === sent) return "";
+  return pending[0].id;
+}
+
 // Rooms splits the requests between the open room and everything else. Each
 // request must appear in exactly one place, so it is only offered once.
-export function Reviews({ agents = [], only, room = false }: {
+export function Reviews({ agents = [], only, room = false, roomName }: {
   agents?: Agent[];
   only?: (request: Request) => boolean;
   room?: boolean;
+  roomName?: (request: Request) => string | undefined;
 }) {
   const title = (r: Request) => room ? undefined : agents.find(a => a.source === r.provider && a.id === r.session && a.cwd === r.cwd)?.title;
   const all = useLive("pending_approvals", EMPTY);
   const pending = only ? all.filter(only) : all;
   const [notice, setNotice] = useState("");
+  const [automatic, setAutomatic] = useState("");
   const [sent, setSent] = useState("");
   const [selected, setSelected] = useState("");
   const active = pending.find((p) => p.id === selected);
   const posting = useRef(false);
+  const previous = useRef(false);
   const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!room || posting.current) return;
+    const open = initialRoomReview(pending, previous.current, selected, sent);
+    previous.current = pending.length > 0;
+    if (open) {
+      setNotice("");
+      setAutomatic(open);
+      setSelected(open);
+    }
+  }, [pending, selected, sent, room]);
   useEffect(() => {
     if (panel.current) panel.current.scrollTop = 0;
   }, [selected]);
@@ -100,7 +120,7 @@ export function Reviews({ agents = [], only, room = false }: {
     <section ref={panel} className="reviews" data-room={room} aria-label={room ? "Approvals in this room" : "Live requests"}>
       {pace}
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
-      {active ? <Review key={active.id} request={active} title={title(active)} onBack={() => setSelected("")}
+      {active ? <Review key={active.id} request={active} automatic={automatic === active.id} title={title(active)} name={roomName?.(active)} queueSize={room ? pending.length : undefined} onBack={() => setSelected("")}
         onSend={async (decision, message, elapsed) => {
           if (posting.current) return;
           posting.current = true;
@@ -111,29 +131,30 @@ export function Reviews({ agents = [], only, room = false }: {
             setSent(id);
             setSelected("");
             setNotice(decision === "original" ? "Returned to the original tool." :
-              `Sent your ${decision === "allow" ? "one-time approval" : "rejection"} to ${HARNESS[provider].name}.`);
+              `Sent your ${decision === "allow" ? "one-time approval" : "rejection"} to ${roomName?.(active) ?? HARNESS[provider].name}.`);
           } catch (e) {
             setNotice(typeof e === "string" ? e : "Delivery unconfirmed. Check the original session.");
           } finally {
             posting.current = false;
           }
         }} /> :
-        pending.filter(p => p.id !== sent).map(p => <ReviewLine key={p.id} request={p} title={title(p)} room={room}
-          onOpen={() => { setNotice(""); setSelected(p.id); }} />)}
+        pending.filter(p => p.id !== sent).map(p => <ReviewLine key={p.id} request={p} title={title(p)} name={roomName?.(p)} room={room}
+          onOpen={() => { setNotice(""); setAutomatic(""); setSelected(p.id); }} />)}
     </section>
   );
 }
 
-export function ReviewLine({ request: r, title, room, onOpen }: {
+export function ReviewLine({ request: r, title, name, room, onOpen }: {
   request: Request;
   title?: string;
+  name?: string;
   room: boolean;
   onOpen: () => void;
 }) {
   const file = r.kind && r.kind !== "shell";
   return <button className="review-line" onClick={onOpen}>
     {harnessLogo(r.provider, 18)}
-    {room ? <span>{HARNESS[r.provider].name} {file ? "wants to change" : "wants to run"} <code dir="ltr">{literal(r.path || r.command)}</code></span> :
+    {room ? <span>{name ?? HARNESS[r.provider].name} {file ? "wants to change" : "wants to run"} <code dir="ltr">{literal(r.path || r.command)}</code></span> :
       <span>{HARNESS[r.provider].name} · {title || r.cwd.split("/").pop() || r.cwd} · {r.session.slice(-6)}</span>}
     <b>{file ? "Review changes" : "Review command"}</b>
     {room && <small className="review-time">{Math.ceil(r.remainingMs / 1000)}s</small>}
@@ -157,28 +178,43 @@ function ExactText({ value }: { value: string }) {
   return value.length ? <pre dir="ltr">{literal(value)}</pre> : <em>Empty text</em>;
 }
 
-export function Review({ request: r, title, onSend, onBack }: {
+export function Review({ request: r, title, name, automatic, queueSize, onSend, onBack }: {
   request: Request;
   title?: string;
+  name?: string;
+  queueSize?: number;
+  automatic?: boolean;
   onSend: (decision: Choice, message: string, elapsed: number) => Promise<void>;
   onBack: () => void;
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  // Live requests appear without stealing focus. Ignore a click that was
+  // already headed for the work underneath when the approval appeared.
+  const [guarded, guard] = useState(!!automatic);
+  useEffect(() => {
+    if (!automatic) return;
+    const timer = window.setTimeout(() => guard(false), 1000);
+    return () => window.clearTimeout(timer);
+  }, [automatic]);
   const opened = useRef(performance.now());
   const expires = useRef(Date.now() + r.remainingMs);
   const send = async (decision: Choice) => {
-    if (sending || Date.now() >= expires.current) return;
+    if (guarded || sending || Date.now() >= expires.current) return;
     setSending(true);
     try { await onSend(decision, text.trim(), performance.now() - opened.current); } finally { setSending(false); }
   };
-  const busy = sending || r.remainingMs < 500;
+  const busy = guarded || sending || r.remainingMs < 500;
+  const feedback = <textarea aria-label="Feedback on rejection"
+    placeholder="Optional feedback if you reject"
+    value={text} disabled={busy} onChange={e => setText(e.target.value)} rows={2} />;
   return <div className="review-detail">
     <div className="review-head">
       {harnessLogo(r.provider, 18)}
-      <strong>{HARNESS[r.provider].name}</strong>
+      <strong>{name ?? HARNESS[r.provider].name}</strong>
+      {queueSize && <b>Needs approval</b>}
       <span>{Math.ceil(r.remainingMs / 1000)}s</span>
-      <button onClick={onBack} disabled={sending}>Back</button>
+      <button onClick={onBack} disabled={sending}>{queueSize ? queueSize > 1 ? `All requests (${queueSize})` : "Collapse" : "Back"}</button>
     </div>
     {title && <strong>{title}</strong>}
     <div className="review-identity">Session {r.session}</div>
@@ -195,9 +231,7 @@ export function Review({ request: r, title, onSend, onBack }: {
     {r.timeoutMs != null && <small>Command timeout · {r.timeoutMs / 1000} seconds</small>}
     <ExactText value={r.command}/>
     {r.provider === "codex" && r.kind !== "patch" && <p>Codex may run this outside its sandbox. Check the full command and folder.</p>}
-    <textarea aria-label="Feedback on rejection"
-      placeholder="Optional feedback if you reject"
-      value={text} disabled={busy} onChange={e => setText(e.target.value)} rows={2} />
+    {queueSize ? <details><summary>{text.trim() ? "Edit rejection feedback" : "Add feedback if rejecting"}</summary>{feedback}</details> : feedback}
     {sending && <div role="status">Sending…</div>}
     <div className="review-actions">
       <Button size="sm" variant="primary" disabled={busy || !!text.trim()} onClick={() => void send("allow")}>Approve once</Button>

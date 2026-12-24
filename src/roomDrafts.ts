@@ -31,8 +31,19 @@ export function createDrafts<T extends string>() {
     rooms.set(id, { target: current.target, values });
     changed();
   }
-  function retain(active: Set<string>) {
-    for (const id of rooms.keys()) if (!active.has(id)) rooms.delete(id);
+  function retain(active: Set<string>, recipients?: Map<string, Set<string>>, fallback?: T) {
+    for (const [id, current] of rooms) {
+      if (!active.has(id)) { rooms.delete(id); continue; }
+      const keep = recipients?.get(id);
+      if (!keep) continue;
+      const values = { ...current.values };
+      for (const key of Object.keys(values) as T[]) if (!keep.has(key)) delete values[key];
+      const target = keep.has(current.target) ? current.target : fallback;
+      if (!target) rooms.delete(id);
+      else if (target !== current.target || Object.keys(values).length !== Object.keys(current.values).length) {
+        rooms.set(id, { target, values });
+      }
+    }
   }
   function useDraft(id: string, initial: T, mode: "select" | "fixed" = "select") {
     const state = useSyncExternalStore(subscribe, () => read(id), () => undefined);

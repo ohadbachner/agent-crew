@@ -66,35 +66,55 @@ To open another room, choose **New room** and use two different chats. Each chat
 
 In the dashboard, **Find a room** searches goals, project folders and room IDs. **Needs you** shows invitations, reconnects, file conflicts and pending starts. A **new** count shows agent activity since your last visit to that room in this window. Use the magnifying glass beside **Room chat** to search the room’s recent messages, including earlier entries.
 
-Unsent messages and assignments stay in memory, separately for each room and recipient. Changing from one agent to **Both** keeps the private draft with its original recipient. Choose that agent again to continue. Drafts stay in the window where you typed them and disappear when you disconnect or quit.
+Unsent messages and assignments stay in memory, separately for each room and recipient. Changing from one agent to **Both** keeps the private draft with its original recipient. Choose that agent again to continue. Drafts stay in the window where you typed them and disappear when you disconnect or quit. Removing a chat clears its drafts. A new chat that takes its place starts with an empty draft.
 
 You can also start from either chat. Say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” If you don't specify a manager, the inviter manages. Use **Copy invitation** in Rooms or type **Join Agent Crew** followed by the code in the other chat.
 
 ### Start work from the room
 
-Choose **Start work**, pick **Both chats**, **Codex** or **Claude Code**, and describe the task. For example, “Codex, add the search field. Claude, write the search tests.” Check the project and recipients, then press **Start both chats** or the named chat’s button. You can also choose **Use this draft to start work** while typing a message to both chats, or **Start work from this message** under one of your own shared messages. Review or edit the text before you send it. Tasks are shared with the room even when you select just one chat.
+Choose **Start work**, select one chat or the whole team and describe the task. For example, “Codex, add the search field. Claude, write the search tests.” Check the project and recipients, then press **Start both chats**, **Start all chats** or the named chat’s button. You can also choose **Use this draft to start work** while typing a message to both chats, or **Start work from this message** under one of your own shared messages. Review or edit the text before you send it. Tasks are shared with the room even when you select just one chat.
 
 **Queued** or **In inbox** means the request reached the client. **Picked up** means that chat collected your task. Look for its progress and results in the room. The chat can still need your permission to use a tool. Starting a task never changes permissions.
 
 Each selected chat has 15 minutes to pick up the task once. Until then, its previous assignment stays in place. Use **Cancel start** under that chat to withdraw its pending request. Pausing, reconnecting or restarting invalidates pending requests. None of these actions stops work a chat has already picked up.
 
-For planning, choose **Assign task** or **Change task** under a chat, then **Assign only**. Ordinary messages, screenshots and assignments do not start work.
+### Let the chats work together
+
+Once a chat picks up a task you started, it can work with the other chats without waiting for you. They can split the task, ask each other questions and review the results. The manager can assign parts of it, but only to chats that picked up the same task. Each chat reports progress and marks its part finished.
+
+The chats can exchange 60 messages before they have to stop. Replies and progress updates don't count. Choose **Continue work** to allow 60 more, or **Stop work** to end the exchange sooner. Stopping cancels starts that no chat has picked up. It does not interrupt a response that is already running, so use the chat itself for that. After a restart, the task continues only when you resume the room.
+
+Working together never grants permissions. Commands and edits still ask you as usual.
+
+A chat in the middle of a long step may not see your message straight away. Chats on a task you started are told to check the room between steps.
+
+### Add more Claude Code chats
+
+A room starts with one Codex chat and one Claude Code chat. You can add up to three more Claude Code chats, called **claude-2**, **claude-3** and **claude-4**. Choose **Add Claude → Copy for Claude**, open a new Claude Code chat in the same project folder, and paste it there. Each code works once and lasts ten minutes.
+
+A new chat sees the room’s recent shared messages, but not messages you sent before it joined that were private. It has no task until you start one. It is always a worker. Removing it, or asking it to leave, keeps the room open. Every chat in the room must be connected before you start work, so remove any you no longer need.
+
+### Plan without starting
+
+Choose **Assign task** or **Change task** under a chat, then **Assign only**. Ordinary messages, screenshots and assignments do not start work.
 
 ### Follow the work
 
-**Now** shows both chats’ activity and how recently it changed. It uses the exact local session, recent tool categories and shared updates. A private prompt or command stays out of this line. **Turn finished** means the chat finished a response. The task may still need work.
+The mission and shared task sit above the team. **Hide chat** expands the work area. In the narrow panel, switch between **Show chat** and **Show work**.
 
-The two columns show each chat’s task and latest shared work report. Use **View request** to jump straight to an open review or question.
+**Now** shows each chat’s activity and how recently it changed. It uses the exact local session, recent tool categories and shared updates. A private prompt or command stays out of this line. **Turn finished** means the chat finished a response. The task may still need work.
 
-Open **Roles** to switch managers when no request is open. Tasks stay with their chats. Only enable **Let the manager assign the worker** if you want to delegate. Switching managers turns that option off.
+Each chat shows its task, latest report, planned files and any tests or next steps it reported. **Recent activity** lists the last few actions observed on this Mac. A terminal action alone cannot tell you whether a test passed. Use **View request** to jump straight to an open review or question.
 
-The line under the two chats shows who needs to respond or whether you need to resolve a file conflict. Read the full exchange under **Room chat**. Either agent can ask a question or request a review. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
+Open **Roles** to switch managers when no request is open. Tasks stay with their chats. Enable **Let the manager assign work** to delegate assignments outside a shared task. Switching managers turns that option off.
 
-Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. Open **Details** for handoffs, the chat ID, and the last local edit attempt. That attempt can predate the assignment or fail.
+The line under the team shows who needs to respond or whether you need to resolve a file conflict. Read the full exchange under **Room chat**. Any agent can ask a question or request a review. Each request accepts one reply. Use **Close request** if no reply is coming. The sender or manager can also cancel by request number.
 
-### Talk to both agents
+Ask each chat to report progress and list the files or directories it plans to edit. If plans overlap, the first chat gets a notice and the second sees the conflict in its tool result. Choose who should edit each shared path. A handoff informs both agents and leaves other paths in place. It cannot lock a file or stop an edit. Open **Details** for handoffs, the chat ID and the full file plan. The last local edit attempt can predate the assignment or fail.
 
-In **Room chat**, choose **Both** or a single recipient and press Return to send. Both agents can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Assign work directly under the chat you choose.
+### Talk to the team
+
+In **Room chat**, choose **Both**, **Everyone** or a single recipient and press Return to send. Each chat can answer the same message independently. Each reply quotes your message, even when there is an open review between the agents. A direct message and the reply to it stay between you and the selected chat. Assign work directly under the chat you choose.
 
 ### Share a screenshot
 
@@ -108,7 +128,7 @@ Only the chats you address can open the image. The Architect cannot. Agent Crew 
 
 When you use **Start work**, you can ask the selected agent for a picture of the result. Its preview appears under the progress update. Click to enlarge it. The caption is shared. Only the app window can fetch the actual picture through Agent Crew. **Remove screenshot** deletes the room copy. It cannot delete the original export or copies saved elsewhere.
 
-For a task it picked up, the agent can export a PNG or JPEG under `~/Library/Application Support/com.sizo.agentcrew/rooms/exports/<room>/<provider>/<task>/`. Use a new regular file with mode `0600`, a simple filename and at most 1,500,000 bytes. Send a mission `update` with a caption in `text`, the work ID in `reply_to` and `picture:preview.png` in `file`. Clean up your own temporary export after success. Never include private prompts or commands. Each participant can keep two pictures in the room. This leaves at least four slots for your own attachments.
+For a task it picked up, the agent can export a PNG or JPEG under `~/Library/Application Support/com.sizo.agentcrew/rooms/exports/<room>/<name>/<task>/`. Use a new regular file with mode `0600`, a simple filename and at most 1,500,000 bytes. Send a mission `update` with a caption in `text`, the work ID in `reply_to` and `picture:preview.png` in `file`. Clean up your own temporary export after success. Never include private prompts or commands. `<name>` is the chat’s name in the room, such as `claude` or `claude-2`. Each chat can keep two pictures in the room, and all chats together can keep four. This leaves at least four slots for your own attachments.
 
 ### Approve a command from the room
 
@@ -134,13 +154,13 @@ For a chat-created room, changing the goal or manager before the second chat joi
 
 **Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the room. A room message cannot authorize commands.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask the manager or worker to leave to end the room. The Architect can leave without ending the room. Agent Crew keeps up to 80 recent entries per room. Provider histories remain with the provider.
+**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask one of the first two chats to leave to end the room. The Architect and any extra Claude Code chats can leave without ending it. Agent Crew keeps up to 80 entries per room, including the current team task and open requests. Provider histories remain with the provider.
 
 ### Reopen a saved room
 
-Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired rooms come back paused. Open the original chats and click **Reconnect** in the room. This sends a fixed check-in request only to missing open chats. If a chat misses the request, use **Copy reconnect message** and paste it into that chat. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when both have checked in. A different chat needs a new invitation, even in the same folder.
+Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired rooms come back paused. Open the original chats and click **Reconnect** in the room. This sends a fixed check-in request only to missing open chats. If a chat misses the request, use **Copy reconnect message** and paste it into that chat. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when all chats have checked in. A different chat needs a new invitation, even in the same folder.
 
-Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. Images sent to both chats are kept beside it in an `images` folder until you remove them or the room closes. It skips private messages and replies, images sent to one chat, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
+Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. Images sent to the whole team are kept beside it in an `images` folder until you remove them or the room closes. It skips private messages and replies, images sent to one chat, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved room. Rooms expire after 7 days of inactivity.
 
 If you close an unanswered delegated request, the previous task returns. The same applies if you quit and reopen the room while the request is still unanswered. Any newer task you assign directly takes priority.
 
@@ -156,7 +176,7 @@ Requests appear in the dashboard, the side panel and the matching room. Choose *
 
 1. Run a single installed copy. Agent Crew recognizes native Claude Code and Codex executables under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, including symlinks. It also recognizes the vendor-signed binaries bundled with desktop apps. The provider must launch the hook directly. Development servers and wrappers that change its parent process are unsupported.
 2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Replace only the matching Agent Crew entry when updating. Keep other settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.
-3. For a live **Review command** request, check the session, folder and entire command. **Approve once** grants that command once. **Reject** can include feedback. **Use original tool** hands control back to the CLI. A sent response means the helper wrote it to the provider's pipe. Check the session for execution results.
+3. A single live request opens directly in the matching room. Its decision buttons stay disabled for the first second. If several requests arrive, choose **Review command** or **Review changes**. Check the session, folder and full command or changes. **Approve once** grants that command once. **Reject** can include feedback. **Use original tool** hands control back to the CLI. A sent response means the helper wrote it to the provider's pipe. Check the session for execution results.
 
 Remove the Agent Crew hook entries and restart your CLI to disconnect. The menu bar's **Show / hide edge button** hides the tab.
 

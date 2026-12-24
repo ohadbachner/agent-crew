@@ -3,13 +3,12 @@ import { call } from "./api";
 import { Button } from "./affect/button";
 import "./room-images.css";
 
-type Provider = "claude" | "codex";
-export type RoomImage = { kind: string; opened_by: Provider[] };
+import { names, type Seat } from "./roomTeam";
+export type RoomImage = { kind: string; opened_by: Seat[] };
 type Attachment = { url: string; data: string };
 
 const MAX_BYTES = 1_500_000;
 const MAX_SIDE = 2000;
-const names = { claude: "Claude Code", codex: "Codex" };
 
 export function fit(width: number, height: number, max = MAX_SIDE) {
   const scale = Math.min(1, max / Math.max(width, height));
@@ -67,8 +66,11 @@ export function createAttachments() {
     sent(room: string, target: string, value: Attachment) {
       if (items.get(key(room, target)) === value) set(key(room, target));
     },
-    retain(active: Set<string>) {
-      for (const id of items.keys()) if (!active.has(id.split(":")[0])) set(id);
+    retain(active: Set<string>, recipients?: Map<string, Set<string>>) {
+      for (const id of items.keys()) {
+        const [room, target] = id.split(":");
+        if (!active.has(room) || (recipients && !recipients.get(room)?.has(target))) set(id);
+      }
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

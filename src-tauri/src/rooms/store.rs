@@ -1,7 +1,8 @@
 //! Paired rooms survive a restart, but access does not. Every restored room is
 //! paused and each original session must be verified again before it can resume.
 //! Private messages, codes, open requests, Architect access and the manager's
-//! permission to assign work are never written.
+//! permission to assign work are never written. A started task is saved, and
+//! continues only after the user resumes the room.
 use super::state::{Entry, Room, Rooms};
 use super::*;
 use rustix::fs::{fgetxattr, fremovexattr, fsetxattr, renameat_with, RenameFlags, XattrFlags, CWD};
@@ -26,6 +27,15 @@ const SAVE_FAILED: &str = "Agent Crew couldn’t save room changes. Keep the app
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SavedMember {
+    // Empty in rooms saved before a room could hold more than two chats.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub since: u64,
+    #[serde(default)]
+    pub next: String,
+    #[serde(default)]
+    pub tests: String,
     pub session: Session,
     pub task: String,
     pub progress: String,
@@ -33,9 +43,21 @@ pub(super) struct SavedMember {
     pub excluded: Vec<String>,
 }
 
+impl SavedMember {
+    pub(super) fn name(&self) -> &str {
+        if self.name.is_empty() {
+            &self.session.provider
+        } else {
+            &self.name
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SavedRoom {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<super::team::Team>,
     pub id: String,
     pub goal: String,
     pub manager: String,
