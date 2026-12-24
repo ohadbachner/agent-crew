@@ -58,6 +58,7 @@ pub struct Action {
     pub step: Option<String>,
     pub status: Option<String>,
     pub version: Option<String>,
+    pub title: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -765,6 +766,7 @@ impl Rooms {
             "resume" => room.paused = false,
             // Also while paused, or after a chat has disconnected.
             "remove_image" => room.remove_image(a.reply_to)?,
+            "close_work" => room.close_work(a.reply_to)?,
             "start_work" => return room.start_work(&a),
             "cancel_start" => return room.cancel_start(&a),
             "message" | "handoff" | "cancel" => return room.act("you", &a, None),
@@ -906,7 +908,7 @@ impl Room {
             || saved
                 .pipeline
                 .as_ref()
-                .is_some_and(|p| !p.valid(saved.next, known))
+                .is_some_and(|p| !p.valid(saved.next, &known))
             || saved.team.as_ref().is_some_and(|t| {
                 t.parts.is_empty()
                     || t.parts.iter().enumerate().any(|(i, p)| {
@@ -936,6 +938,7 @@ impl Room {
             }
             true
         });
+        let pipeline = Pipeline::resume(saved.pipeline, saved.team.as_ref(), &entries);
         Some(Self {
             id: saved.id,
             goal: saved.goal,
@@ -973,9 +976,7 @@ impl Room {
             entries,
             paused: true,
             requests: vec![],
-            pipeline: saved
-                .pipeline
-                .or_else(|| Pipeline::resume(saved.team.as_ref())),
+            pipeline,
             team: saved.team,
             helper_invite: None,
             starts: vec![],
@@ -1115,6 +1116,10 @@ impl Room {
             Invitation::Closed => {}
         }
         value
+    }
+
+    pub(super) fn next_entry(&self) -> u64 {
+        self.next
     }
 
     fn waiting(&self) -> Value {
@@ -1391,7 +1396,12 @@ impl Room {
         Err("Set target to a teammate’s name from members.")
     }
 
-    fn act(&mut self, who: &str, a: &Action, room_root: Option<&std::path::Path>) -> Outcome {
+    pub(super) fn act(
+        &mut self,
+        who: &str,
+        a: &Action,
+        room_root: Option<&std::path::Path>,
+    ) -> Outcome {
         if self.paused {
             return Err(PAUSED);
         }
@@ -1413,10 +1423,10 @@ impl Room {
         if (a.next.is_some() || a.tests.is_some()) && kind != "update" {
             return Err("Use update to report tests and next.");
         }
-        if (a.step.is_some() || a.status.is_some() || a.version.is_some())
+        if (a.step.is_some() || a.status.is_some() || a.version.is_some() || a.title.is_some())
             && (kind != "update" || who == "you")
         {
-            return Err("Use update to report a pipeline step.");
+            return Err("Use update to name work or report a pipeline step.");
         }
         let exchange = who != "you" && matches!(kind, "say" | "ask" | "review" | "assign");
         if exchange {
@@ -1440,6 +1450,9 @@ impl Room {
                     room_root.ok_or("Room storage is unavailable.")?,
                 )?;
                 self.members[index].progress = text.into();
+                if let Some(pipeline) = &mut self.pipeline {
+                    pipeline.touch(who, text);
+                }
                 self.add(who, kind, text, "both", false);
                 if let Some(entry) = self.entries.last_mut() {
                     entry.image = Some(picture);
@@ -1453,7 +1466,7 @@ impl Room {
                         return Err("Keep next and tests to one short line without credentials.");
                     }
                 }
-                let evidence = self.evidence(who, a)?;
+                let pipeline = self.progress(who, a)?;
                 let before = self.members[index].clone();
                 let member = &mut self.members[index];
                 member.plan(a)?;
@@ -1464,9 +1477,7 @@ impl Room {
                 if let Some(tests) = &a.tests {
                     member.tests = tests.trim().into();
                 }
-                if let (Some(pipeline), Some(evidence)) = (&mut self.pipeline, evidence) {
-                    pipeline.record(&self.members[index].chat.session.id, evidence);
-                }
+                self.pipeline = pipeline;
                 self.add(who, kind, text, "both", false);
                 let mut alerts = vec![];
                 for other in self.members.iter().filter(|m| m.name != who) {

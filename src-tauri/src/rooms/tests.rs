@@ -2570,6 +2570,8 @@ fn old_rooms_load_without_a_pipeline_and_damaged_ones_are_refused() {
         ("/pipeline/evidence/0/step", json!("ship")),
         ("/pipeline/evidence/0/by", json!("you")),
         ("/pipeline/evidence/0/note", json!("token=secret")),
+        ("/pipeline/title", json!("token=secret")),
+        ("/pipeline/people/0/name", json!("you")),
     ] {
         let mut bad = good.clone();
         *bad.pointer_mut(path).unwrap() = value;
@@ -2621,6 +2623,184 @@ fn a_more_exact_hash_of_the_same_build_keeps_its_results() {
         .unwrap();
     assert_eq!(rooms.0[0].snapshot()["pipeline"]["version"], other);
     assert_eq!(states(&rooms)[3], "stale");
+}
+
+fn named(title: &str) -> Action {
+    Action {
+        title: Some(title.into()),
+        ..text("update", "", "Starting")
+    }
+}
+
+fn joining(task: u64) -> Action {
+    Action {
+        reply_to: Some(task),
+        ..text("update", "", "Joining")
+    }
+}
+
+#[test]
+fn chats_can_name_work_the_user_gave_them_elsewhere() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let mut n = 0;
+    let mut send = |rooms: &mut Rooms, who: &Chat, a: Action| {
+        n += 1;
+        rooms.process(who, format!("n{n}"), a).map(|r| r.0)
+    };
+    let line = |rooms: &Rooms| rooms.0[0].snapshot()["pipeline"].clone();
+    // Only a chat names work, and only with one clean line.
+    let mut window = named("Review changes");
+    window.action = "message".into();
+    window.target = "both".into();
+    assert!(rooms.human(&id, window).is_err());
+    let long = "x".repeat(121);
+    for bad in ["", " ", "two\nlines", "token=secret", long.as_str()] {
+        assert!(send(&mut rooms, &claude, named(bad)).is_err(), "{bad}");
+    }
+    assert!(line(&rooms).is_null());
+
+    let entries = rooms.0[0].entries.len();
+    let mut open = named("Review changes");
+    open.step = Some("build".into());
+    open.status = Some("started".into());
+    send(&mut rooms, &claude, open).unwrap();
+    assert_eq!(rooms.0[0].entries.len(), entries + 1);
+    let p = line(&rooms);
+    let task = rooms.0[0].entries.last().unwrap().id;
+    assert_eq!(p["task"], task);
+    assert_eq!(p["title"], "Review changes");
+    assert_eq!(
+        (&p["source"], &p["by"]),
+        (&json!("named"), &json!("claude"))
+    );
+    assert_eq!(p["state"], "active");
+    assert_eq!(states(&rooms)[1], "active");
+    // Naming work starts no team task, assigns nothing and approves nothing.
+    assert!(rooms.0[0].team.is_none());
+    assert!(rooms.0[0].starts.is_empty() && rooms.0[0].merges.is_empty());
+
+    // The other chat neither replaces it nor reports before joining.
+    assert!(send(&mut rooms, &codex, named("Something else")).is_err());
+    assert!(send(&mut rooms, &codex, report("plan", "passed", "")).is_err());
+    send(&mut rooms, &codex, text("update", "", "Unrelated")).unwrap();
+    assert_eq!(line(&rooms)["people"].as_array().unwrap().len(), 1);
+    let mut join = joining(task);
+    join.step = Some("plan".into());
+    join.status = Some("passed".into());
+    send(&mut rooms, &codex, join).unwrap();
+    assert_eq!(states(&rooms)[..2], ["passed", "active"]);
+
+    // Normal updates show who is working, but never move a step.
+    let before = states(&rooms);
+    send(&mut rooms, &codex, text("update", "", "Drawing the screen")).unwrap();
+    assert_eq!(states(&rooms), before);
+    let person = line(&rooms)["people"][1].clone();
+    assert_eq!(person["name"], "codex");
+    assert_eq!(person["note"], "Drawing the screen");
+    assert!(person["at"].is_i64());
+
+    send(&mut rooms, &claude, text("finish", "", "Done")).unwrap();
+    assert_eq!(line(&rooms)["state"], "active");
+    assert!(send(&mut rooms, &claude, text("finish", "", "Again")).is_err());
+    assert!(send(&mut rooms, &claude, named("Next")).is_err());
+    send(&mut rooms, &codex, text("finish", "", "Done")).unwrap();
+    assert_eq!(line(&rooms)["state"], "finished");
+    assert!(line(&rooms)["endedAt"].is_i64());
+
+    // New work keeps one finished item, also after a restart.
+    send(&mut rooms, &claude, named("Second")).unwrap();
+    assert_eq!(line(&rooms)["previous"]["title"], "Review changes");
+    assert_eq!(states(&rooms), ["waiting"; 7]);
+    assert!(send(&mut rooms, &codex, joining(task)).is_ok());
+    assert_eq!(line(&rooms)["people"].as_array().unwrap().len(), 1);
+    send(&mut rooms, &claude, text("finish", "", "Done")).unwrap();
+    let ended = line(&rooms)["task"].as_u64().unwrap();
+    assert!(send(&mut rooms, &codex, joining(ended)).is_err());
+    send(&mut rooms, &codex, named("Third")).unwrap();
+    let p = line(&rooms);
+    assert_eq!(p["previous"]["title"], "Second");
+    assert!(p["previous"]["previous"].is_null());
+    let saved = serde_json::to_value(rooms.0[0].saved().unwrap()).unwrap();
+    let again = state::Room::restore(serde_json::from_value(saved).unwrap()).unwrap();
+    assert_eq!(again.snapshot()["pipeline"], p);
+}
+
+#[test]
+fn the_user_can_replace_or_close_named_work() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms
+        .process(&claude, "a".into(), named("Left open"))
+        .unwrap();
+    let line = |rooms: &Rooms| rooms.0[0].snapshot()["pipeline"].clone();
+    let task = begin(&mut rooms, "both");
+    let p = line(&rooms);
+    assert_eq!(
+        (&p["task"], &p["source"]),
+        (&json!(task), &json!("started"))
+    );
+    assert_eq!(p["people"].as_array().unwrap().len(), 2);
+    assert!(p["title"].is_string());
+    assert_eq!(p["previous"]["title"], "Left open");
+    assert_eq!(p["previous"]["state"], "unfinished");
+
+    let close = |task| Action {
+        reply_to: Some(task),
+        ..window("close_work")
+    };
+    // Running work has its own Stop.
+    assert!(rooms.human(&id, close(task)).is_err());
+    for (n, chat) in [&codex, &claude].into_iter().enumerate() {
+        rooms
+            .process(chat, format!("f{n}"), text("finish", "", "Done"))
+            .unwrap();
+    }
+    assert_eq!(line(&rooms)["state"], "finished");
+    rooms.process(&codex, "b".into(), named("Stuck")).unwrap();
+    let stuck = line(&rooms)["task"].as_u64().unwrap();
+    assert!(rooms.human(&id, close(task)).is_err());
+    assert!(rooms.process(&codex, "c".into(), close(stuck)).is_err());
+    rooms.0[0].paused = true;
+    rooms.human(&id, close(stuck)).unwrap();
+    assert_eq!(line(&rooms)["state"], "unfinished");
+    assert!(rooms.human(&id, close(stuck)).is_err());
+}
+
+#[test]
+fn a_named_item_ends_when_its_last_chat_is_removed() {
+    let (mut rooms, _, _) = paired();
+    let id = rooms.0[0].id.clone();
+    let (first, name) = helper(&mut rooms, "first");
+    rooms
+        .process(&first, "a".into(), named("Helper work"))
+        .unwrap();
+    rooms.human(&id, text("remove_helper", &name, "")).unwrap();
+    let p = rooms.0[0].snapshot()["pipeline"].clone();
+    assert_eq!(p["state"], "unfinished");
+    assert!(p["by"].is_null() && p["people"].as_array().unwrap().is_empty());
+    // A new chat in that seat starts clean, and the room still loads.
+    let (_, reused) = helper(&mut rooms, "second");
+    assert_eq!(name, reused);
+    assert!(state::Room::restore(rooms.0[0].saved().unwrap()).is_some());
+}
+
+#[test]
+fn a_room_saved_by_the_last_version_shows_its_finished_task() {
+    let (mut rooms, codex, claude) = paired();
+    let task = begin(&mut rooms, "both");
+    for (n, chat) in [&codex, &claude].into_iter().enumerate() {
+        rooms
+            .process(chat, format!("f{n}"), text("finish", "", "Done"))
+            .unwrap();
+    }
+    let mut saved = json!(rooms.0[0].saved().unwrap());
+    saved["pipeline"] = json!({"task":task, "version":null, "builder":null, "evidence":[]});
+    let room = state::Room::restore(serde_json::from_value(saved).unwrap()).unwrap();
+    let p = &room.snapshot()["pipeline"];
+    assert_eq!(p["state"], "finished");
+    assert!(p["title"].is_string() && p["endedAt"].is_null() && p["startedAt"].is_null());
+    assert_eq!(p["people"].as_array().unwrap().len(), 2);
 }
 
 #[test]

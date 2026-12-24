@@ -39,9 +39,9 @@ struct File {
 }
 
 #[derive(Serialize, PartialEq, Debug)]
-struct Check {
-    name: String,
-    state: &'static str,
+pub(super) struct Check {
+    pub name: String,
+    pub state: &'static str,
 }
 
 #[derive(Serialize, PartialEq, Debug)]
@@ -287,6 +287,28 @@ const FILES: &str = "[.[]|{filename,previous:.previous_filename,status,additions
 const IDENTITY: &str =
     "{id,repo_id:.base.repo.id,base:.base.ref,sha:.head.sha,open:(.state==\"open\")}";
 
+fn graph(pull: &Pull, get: &impl Fn(&[&str]) -> Option<String>) -> Option<Value> {
+    let (owner, name) = pull.repo.split_once('/')?;
+    let raw = get(&[
+        "graphql",
+        "-f",
+        QUERY,
+        "-f",
+        &format!("owner={owner}"),
+        "-f",
+        &format!("name={name}"),
+        "-F",
+        &format!("number={}", pull.number),
+    ])?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Nothing if GitHub did not answer in full, or about another commit.
+pub(super) fn read_checks(pull: &Pull, sha: &str) -> Option<Vec<Check>> {
+    let answer = graph(pull, &|args: &[&str]| gh_up_to(args, PAGE_BYTES))?;
+    checks(&answer["data"]["repository"]["pullRequest"], sha)
+}
+
 fn list(
     pull: &Pull,
     sha: &str,
@@ -312,22 +334,8 @@ fn read(
     card: &Details,
     get: impl Fn(&[&str]) -> Option<String> + Sync,
 ) -> Result<Review, &'static str> {
-    let (owner, name) = pull.repo.split_once('/').ok_or(LOOKUP)?;
     let (listed, graph) = std::thread::scope(|s| {
-        let graph = s.spawn(|| {
-            let raw = get(&[
-                "graphql",
-                "-f",
-                QUERY,
-                "-f",
-                &format!("owner={owner}"),
-                "-f",
-                &format!("name={name}"),
-                "-F",
-                &format!("number={}", pull.number),
-            ])?;
-            serde_json::from_str::<Value>(&raw).ok()
-        });
+        let graph = s.spawn(|| graph(pull, &get));
         (
             list(pull, &card.sha, &get),
             graph.join().ok().flatten().unwrap_or_default(),
@@ -394,6 +402,12 @@ fn review_card(
     let review = read(&card.0, &card.1, get)?;
     if open_card(hub, id, audience, request, sha)? != card {
         return Err(CHANGED);
+    }
+    if let (Some(list), Ok(mut rooms)) = (&review.checks, hub.0.lock()) {
+        if let Some(room) = rooms.0.iter_mut().find(|r| r.id == id) {
+            room.card_checks(request, sha, list);
+            rooms.save();
+        }
     }
     Ok(review)
 }

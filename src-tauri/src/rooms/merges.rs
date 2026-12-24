@@ -1,6 +1,7 @@
 //! A chat can only propose a merge. The verified local window owns the
 //! decision. No approval token, command, or durable permission goes to a chat.
 use super::merge_github::{self as github, Details, Pull};
+use super::merge_review::{read_checks, Check};
 use super::state::{label, Room};
 use super::*;
 use std::time::Instant;
@@ -37,6 +38,7 @@ pub(super) struct Proposal {
     pull: Option<Pull>,
     details: Option<Details>,
     stage: Stage,
+    work: Option<u64>,
 }
 
 impl Proposal {
@@ -134,6 +136,7 @@ impl Room {
                 "A merge request is already pending for this chat or pull request. Check the room.",
             );
         }
+        let work = self.work_of(who);
         let stage = if pull.is_some() {
             Stage::Queued
         } else {
@@ -147,6 +150,7 @@ impl Room {
             pull,
             details: None,
             stage,
+            work,
         });
         Ok(())
     }
@@ -176,6 +180,7 @@ impl Room {
             pull: Some(pull),
             details: Some(details),
             stage: Stage::Ready,
+            work: self.work_of(&self.members[0].name),
         });
         "card".into()
     }
@@ -289,16 +294,31 @@ impl Room {
         let m = self.merges.remove(i);
         let subject = m.subject();
         match result {
-            Ok(commit) => self.merge_result(
-                &m,
-                &format!(
+            Ok(commit) => {
+                let details = m.details.as_ref().unwrap();
+                let note = format!(
                     "Merged {subject} into {} at {}.",
-                    m.details.as_ref().unwrap().base,
+                    details.base,
                     &commit[..8]
-                ),
-            ),
+                );
+                self.merged(m.work, &details.sha, &note);
+                self.merge_result(&m, &note)
+            }
             Err(e) => self.merge_result(&m, &format!("{subject} · {e}")),
         }
+    }
+}
+
+impl Room {
+    /// GitHub's answer about the commit on a card that is still open.
+    pub(super) fn card_checks(&mut self, id: &str, sha: &str, list: &[Check]) {
+        let Some((work, pull)) = self.merges.iter().find_map(|m| {
+            let shown = m.id == id && m.details.as_ref().is_some_and(|d| d.sha == sha);
+            Some((m.work, m.pull.clone().filter(|_| shown)?))
+        }) else {
+            return;
+        };
+        self.checked(work, &pull, sha, list);
     }
 }
 
@@ -324,26 +344,38 @@ impl Hub {
         std::thread::spawn(move || {
             let Some(pull) = &item.pull else { return };
             let cwd = &item.chat.session.cwd;
-            let update: Box<dyn FnOnce(&mut Room) -> Vec<Notice>> =
-                if let (Stage::Merging, Some(details)) = (&item.stage, &item.details) {
-                    let result = github::merge(cwd, pull, details);
-                    Box::new(move |r| r.completed(&item.id, result))
-                } else {
-                    let result = github::inspect(cwd, pull);
-                    Box::new(move |r| r.inspected(&item.id, result))
-                };
-            let notices = {
-                let Ok(mut rooms) = hub.0.lock() else { return };
-                rooms.expire();
-                let Some(room) = rooms.0.iter_mut().find(|r| r.id == room_id) else {
-                    return;
-                };
-                let notices = update(room);
-                rooms.save();
-                notices
-            };
-            hub.dispatch(notices);
+            if let (Stage::Merging, Some(details)) = (&item.stage, &item.details) {
+                let result = github::merge(cwd, pull, details);
+                hub.apply(&room_id, |r| r.completed(&item.id, result));
+                return;
+            }
+            let result = github::inspect(cwd, pull);
+            let sha = result.as_ref().ok().map(|d| d.sha.clone());
+            hub.apply(&room_id, |r| r.inspected(&item.id, result));
+            // Show the card first. The checks only inform the pipeline.
+            if let (Some(sha), Some(_)) = (sha, item.work) {
+                if let Some(list) = read_checks(pull, &sha) {
+                    hub.apply(&room_id, |r| {
+                        r.card_checks(&item.id, &sha, &list);
+                        vec![]
+                    });
+                }
+            }
         });
+    }
+
+    fn apply(&self, room_id: &str, update: impl FnOnce(&mut Room) -> Vec<Notice>) {
+        let notices = {
+            let Ok(mut rooms) = self.0.lock() else { return };
+            rooms.expire();
+            let Some(room) = rooms.0.iter_mut().find(|r| r.id == room_id) else {
+                return;
+            };
+            let notices = update(room);
+            rooms.save();
+            notices
+        };
+        self.dispatch(notices);
     }
 }
 
@@ -455,6 +487,88 @@ mod tests {
             .unwrap()
             .text
             .contains("into main at cccccccc"));
+    }
+
+    #[test]
+    fn only_a_confirmed_merge_verifies_the_step_of_the_work_that_asked() {
+        let update = |title: Option<&str>, step: Option<&str>, sha: &str| Action {
+            action: "update".into(),
+            text: "Progress".into(),
+            title: title.map(Into::into),
+            step: step.map(Into::into),
+            status: step.map(|_| "passed".into()),
+            version: step.map(|_| sha.into()),
+            ..Default::default()
+        };
+        let list = [("a", "passed"), ("b", "passed"), ("c", "failed")].map(|(name, state)| Check {
+            name: name.into(),
+            state,
+        });
+        // The version the chats reported, or none, or an older one.
+        for built in [Some("a"), None, Some("b")] {
+            let (mut room, _, details) = checking();
+            room.merges.clear();
+            room.act("codex", &update(Some("Fix checkout"), None, ""), None)
+                .unwrap();
+            if let Some(b) = built {
+                room.act("codex", &update(None, Some("build"), &b.repeat(40)), None)
+                    .unwrap();
+            }
+            let merge = |room: &Room| room.snapshot()["pipeline"]["steps"][5].clone();
+            let sha = details.sha.clone();
+            let id = room.ready_card(
+                Pull::parse("https://github.com/team/project/pull/8").unwrap(),
+                details,
+            );
+            room.card_checks(&id, &"b".repeat(40), &list);
+            assert!(room.snapshot()["pipeline"]["checks"].is_null());
+            room.card_checks(&id, &sha, &list);
+            let checks = room.snapshot()["pipeline"]["checks"].clone();
+            assert_eq!(
+                (&checks["passed"], &checks["failed"]),
+                (&json!(2), &json!(1))
+            );
+            assert_eq!(checks["stale"], built == Some("b"));
+            // GitHub's checks are not our tests, and approval is not a merge.
+            room.decide_merge(&id, &sha, true).unwrap();
+            assert_eq!(room.snapshot()["pipeline"]["steps"][2]["state"], "waiting");
+            assert_eq!(merge(&room)["state"], "waiting");
+            let mut failed = room.clone();
+            failed.completed(&id, Err(github::CHANGED));
+            assert_eq!(merge(&failed)["state"], "waiting");
+            room.completed(&id, Ok("c".repeat(40)));
+            let step = merge(&room);
+            assert_eq!(step["verified"], true);
+            assert_eq!(step["version"], sha);
+            let expected = if built == Some("b") {
+                "stale"
+            } else {
+                "passed"
+            };
+            assert_eq!(step["state"], expected);
+            let again = room.act("codex", &update(None, Some("merge"), &sha), None);
+            assert!(again.is_err());
+            assert_eq!(merge(&room), step);
+        }
+    }
+
+    #[test]
+    fn a_merge_does_not_count_for_work_that_came_later() {
+        let (mut room, id, details) = checking();
+        let sha = details.sha.clone();
+        room.inspected(&id, Ok(details));
+        let name = Action {
+            action: "update".into(),
+            text: "Progress".into(),
+            title: Some("Later work".into()),
+            ..Default::default()
+        };
+        room.act("codex", &name, None).unwrap();
+        room.decide_merge(&id, &sha, true).unwrap();
+        room.completed(&id, Ok("c".repeat(40)));
+        let p = room.snapshot()["pipeline"].clone();
+        assert_eq!(p["steps"][5]["state"], "waiting");
+        assert!(p["version"].is_null());
     }
 
     #[test]
