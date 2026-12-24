@@ -581,6 +581,11 @@ pub async fn mission_action(
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
     }
+    if action.action == "link_app"
+        && link_setup::mission_link_setup(window, action.target.clone(), false)?["state"] != "ready"
+    {
+        return Err("Set up this app in Settings before inviting it.");
+    }
     if action.action == "reconnect" {
         let hub = hub.inner().clone();
         return tauri::async_runtime::spawn_blocking(move || {

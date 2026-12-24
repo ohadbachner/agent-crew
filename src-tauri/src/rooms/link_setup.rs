@@ -8,9 +8,16 @@ use std::{
 };
 
 fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Result<Value> {
-    let subdir = match target {
-        "antigravity" => [".gemini", "config"],
-        "devin" => [".config", "devin"],
+    let (subdir, filename): (&[&str], _) = match target {
+        "antigravity" => (&[".gemini", "config"], "mcp_config.json"),
+        "devin" => (&[".config", "devin"], "mcp_config.json"),
+        "copilot" => (&[".copilot"], "mcp-config.json"),
+        "desktop" => (
+            &["Library", "Application Support", "Claude"],
+            "claude_desktop_config.json",
+        ),
+        "cursor" => (&[".cursor"], "mcp.json"),
+        "gemini" => (&[".gemini"], "settings.json"),
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let mut dir = home.to_owned();
@@ -26,8 +33,12 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         }
     }
-    let path = dir.join("mcp_config.json");
-    let helper = json!({"command":command,"args":["--mission-link",target]});
+    let path = dir.join(filename);
+    let mut helper = json!({"command":command,"args":["--mission-link",target]});
+    if target == "copilot" {
+        helper["type"] = json!("stdio");
+        helper["tools"] = json!(["mission_link"]);
+    }
     let sample = json!({"mcpServers":{"agent_crew":helper}});
     let file = fs::OpenOptions::new()
         .read(true)
@@ -116,10 +127,21 @@ fn setup_creates_only_the_chosen_server_and_respects_user_files() {
     let exe = Path::new("/Applications/Agent Crew.app/Contents/MacOS/agent-crew");
     let setup = |app, install| settings(&dir, exe, app, install);
     assert!(setup("other", true).is_err());
-    for app in ["antigravity", "devin"] {
+    for (app, suffix) in [
+        ("antigravity", ".gemini/config/mcp_config.json"),
+        ("devin", ".config/devin/mcp_config.json"),
+        ("copilot", ".copilot/mcp-config.json"),
+        (
+            "desktop",
+            "Library/Application Support/Claude/claude_desktop_config.json",
+        ),
+        ("cursor", ".cursor/mcp.json"),
+        ("gemini", ".gemini/settings.json"),
+    ] {
         let before = setup(app, false).unwrap();
         assert_eq!(before["state"], "empty");
         let path = Path::new(before["path"].as_str().unwrap());
+        assert_eq!(path, dir.join(suffix));
         assert!(!path.exists());
         if app == "antigravity" {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -127,10 +149,14 @@ fn setup_creates_only_the_chosen_server_and_respects_user_files() {
         }
         assert_eq!(setup(app, true).unwrap()["state"], "ready");
         let contents = fs::read(path).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&contents).unwrap(),
-            json!({"mcpServers":{"agent_crew":{"command":exe,"args":["--mission-link",app]}}})
-        );
+        let config = serde_json::from_slice::<Value>(&contents).unwrap();
+        let server = &config["mcpServers"]["agent_crew"];
+        assert_eq!(server["command"], json!(exe));
+        assert_eq!(server["args"], json!(["--mission-link", app]));
+        if app == "copilot" {
+            assert_eq!(server["tools"], json!(["mission_link"]));
+            assert_eq!(server["type"], "stdio");
+        }
         assert_eq!(setup(app, true).unwrap()["state"], "ready");
         assert_eq!(fs::read(path).unwrap(), contents);
         for input in [

@@ -198,7 +198,8 @@ impl Room {
             sections.push(part);
         }
         let mut linked = Section::new("Linked app reports");
-        for name in ["Antigravity", "Devin"] {
+        for app in super::links::App::ALL {
+            let name = app.name();
             let prefix = format!("{name} · ");
             if let Some(text) = self
                 .entries

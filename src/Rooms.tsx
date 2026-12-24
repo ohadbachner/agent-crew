@@ -13,7 +13,8 @@ import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { RoomPipeline } from "./RoomPipeline";
-import { Copy, RoomLinks, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
+import { Copy, apps } from "./LinkedApps";
+import { RoomLinks, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
 
@@ -713,13 +714,13 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
             if (e.id === lastId) latest.current = node;
           }}>
           <span className="rm-avatar">{e.kind === "linked_update" ? "↗" : e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(providerOf(e.from),17)}</span>
-          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? e.text.split(" · ",1)[0] : names[e.from]}</strong>
+          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? Object.values(apps).find(name=>e.text.startsWith(name+" · ")) || "Linked app" : names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
             {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
             {kinds[e.kind] && <small>{kinds[e.kind]}</small>}
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
             <ReplyContext entry={e} room={room} />
-            <p>{e.kind === "linked_update" ? e.text.replace(/^(Devin|Antigravity) · /,"") : e.text}</p>
+            <p>{e.kind === "linked_update" ? e.text.split(" · ").slice(1).join(" · ") : e.text}</p>
             {e.image && <Screenshot room={room.id} entry={e.id} image={e.image} agent={e.from !== "you"} disabled={busy} remove={() => post({ action: "remove_image", reply_to: e.id })}/>}
             <ChatStatus entry={e} room={room} />
             {requestIds(room).includes(e.id) && <Button size="sm" disabled={disabled} variant="secondary"

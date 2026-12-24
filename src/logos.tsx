@@ -40,7 +40,7 @@ function iconOf(app: string) {
   return icons.get(app)!;
 }
 
-function AppIcon({ app, alt, size = 18, fallback }: { app: string; alt: string; size?: number; fallback: ReactNode }) {
+export function AppIcon({ app, alt, size = 18, fallback }: { app: string; alt: string; size?: number; fallback: ReactNode }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -53,7 +53,7 @@ function AppIcon({ app, alt, size = 18, fallback }: { app: string; alt: string; 
   return <img src={src} alt={alt} width={size} height={size} style={{ display: "block", borderRadius: size * 0.22 }} />;
 }
 
-function Tile({ letter, bg, size }: { letter: string; bg: string; size: number }) {
+export function Tile({ letter, bg, size }: { letter: string; bg: string; size: number }) {
   return (
     <span style={{ display: "grid", placeItems: "center", width: size, height: size, borderRadius: size * 0.22, background: bg, color: "#fff", fontSize: size * 0.5, fontWeight: 700 }}>
       {letter}

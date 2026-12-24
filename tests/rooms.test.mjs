@@ -382,12 +382,28 @@ test("linked apps are optional and only their shared reports appear in Recent ac
     {id:5,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Antigravity · latest build"},
   ].map(e=>({...e,delivery:"room"}))};
   const html=show(room);
-  assert.match(html,/Linked apps/);
-  assert.match(html,/Antigravity &amp; Devin/);
+  assert.doesNotMatch(html,/Invite apps|Set up Antigravity|Set up Devin/);
   const latest=html.match(/<ol aria-label="Latest from linked apps">(.+?)<\/ol>/s)[1];
   assert.match(latest,/public report/);
   assert.match(latest,/latest build/);
   assert.doesNotMatch(latest,/private note|tested the build|out of date/);
   assert.match(show({...room,links:[{app:"devin",code:null,seconds:100}]}),/1 linked/);
   assert.equal(ui.newActivity(room,3),2);
+});
+
+test("settings offer all six app connectors while rooms only invite configured apps", async () => {
+  const {LinkedApps,apps} = await server.ssrLoadModule("/src/LinkedApps.tsx");
+  const {InviteApps,inviteOptions} = await server.ssrLoadModule("/src/RoomLinks.tsx");
+  const catalog = renderToStaticMarkup(createElement(LinkedApps));
+  assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI"]);
+  for(const name of Object.values(apps)) assert.ok(catalog.includes("Add "+name));
+  assert.doesNotMatch(catalog,/Invite apps|Copy for/);
+  const render = (ready,links=[]) => renderToStaticMarkup(createElement(InviteApps,{ready,links,disabled:false,post:async()=>true}));
+  assert.equal(render([]),"");
+  const panel = render(["antigravity","devin"]);
+  assert.match(panel,/Antigravity &amp; Devin/);
+  assert.doesNotMatch(panel,/Set up|Cursor|Copilot|Gemini|Claude Desktop/);
+  // Removing a config outside the app must leave existing links revocable.
+  assert.deepEqual(inviteOptions(["devin"],[{app:"gemini",code:null,seconds:60}]),["devin","gemini"]);
+  assert.match(render([], [{app:"desktop",code:null,seconds:60}]),/Claude Desktop/);
 });

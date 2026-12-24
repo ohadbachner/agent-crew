@@ -7,6 +7,7 @@ import { IconButton } from "./affect/icon-button";
 import { aliasKey, changePreferences, displayName, intervals, preferences, saveName, usePreferences, writeLocal, type Preferences } from "./personal";
 import { BREAK_KEY, QUICK_KEY } from "./Pace";
 import { ReviewSetup } from "./Reviews";
+import { LinkedApps } from "./LinkedApps";
 import { UpdateControls } from "./Updater";
 
 export type Page = "rooms" | "settings" | "report" | "updates" | null;
@@ -63,6 +64,7 @@ export function Settings({ onClose, onUpdates }: { onClose: () => void; onUpdate
     <header><h2>Settings</h2><Button size="sm" variant="secondary" onClick={onClose}>Done</Button></header>
     <p className="personal-intro">Saved on this Mac for the dashboard and side panel.</p>
     {error && <p role="alert">Couldn’t save preferences on this Mac.</p>}
+    <LinkedApps/>
     <h3>Display</h3>
     <div className="pref-group">
       <label><span>Appearance</span>
