@@ -162,11 +162,17 @@ For a task it picked up, the agent can export a PNG or JPEG under `~/Library/App
 
 Ask Codex or Claude Code to request a merge for a GitHub pull request. The chat sends the mission action `request_merge` with the full URL, such as `https://github.com/OWNER/REPO/pull/42`, in `text`. Both chats can ask independently. To try the buttons safely, ask each chat to send `request_merge` with `test` in `text`. Test cards never contact GitHub.
 
-Look below **Now** for the request. Check the account, repository, pull request, source and target branches, and commit. Choose **Reject** to dismiss it or **Approve & merge** to have Agent Crew recheck the pull request and submit one merge commit for that exact head. A merge can trigger deployments. The result appears in the shared room chat. If GitHub hasn’t confirmed the result, check the pull request before retrying.
+Look below **Now** for the request. Check the account, repository, pull request, source and target branches, and commit. Choose **Review changes** to read the code in the room. This opens a read-only window for the commit on the card. The code and comments stay in that window and never go into chat. Test cards have no changes to review.
+
+- **Files** shows the changed paths, additions and deletions. Filter paths on the dashboard or switch files with the menu in the narrow panel. Old and new line numbers sit beside each change. For binary, large or incomplete previews, use the GitHub link. The list shows up to 300 files. A warning identifies missing files or shortened lines.
+- **Checks** shows the GitHub checks for this commit. **Comments** shows the latest reviews and unresolved threads. Earlier comments can refer to older code. Unavailable results are labelled separately from empty lists.
+- Choose **Refresh** to fetch a fresh snapshot, or **Back to request** to return without deciding. If someone pushes a different commit or changes the target branch, request a fresh card.
+
+Choose **Reject** to dismiss the request or **Approve & merge** to have Agent Crew recheck the pull request and submit one merge commit for that exact head. A merge can trigger deployments. The result appears in the shared room chat. If GitHub hasn’t confirmed the result, check the pull request before retrying.
 
 If GitHub marks a branch as blocked, the card normally offers only **Reject**. For a branch restricted to specific users, Agent Crew can verify a direct exception for the signed-in account. In that case the button says **Use exception & merge**. It checks the update rule, account, checks and reviews again before submitting. If you see any other unresolved status, check GitHub and ask for a fresh request when ready.
 
-Requests expire after ten minutes. Pausing or restarting clears pending approvals. Once you approve, **Pause** and **Stop work** cannot cancel a merge already in progress. An app update waits for an active merge. The requesting chat gets a notice to check the result. Typing “approved” has no effect. This feature works independently of command approval hooks and doesn’t intercept merges run outside Agent Crew.
+Merge requests expire after 30 minutes. Reading the changes does not extend this time. Pausing or restarting clears pending approvals. Once you approve, **Pause** and **Stop work** cannot cancel a merge already in progress. An app update waits for an active merge. The requesting chat gets a notice to check the result. Typing “approved” has no effect. This feature works independently of command approval hooks and doesn’t intercept merges run outside Agent Crew.
 
 For real requests, sign in to GitHub CLI on your Mac with `gh auth login`. Agent Crew looks for `gh` in `/opt/homebrew/bin` and `/usr/local/bin`. The project’s Git origin must match the GitHub.com repository and the pull request must be open and ready for review.
 

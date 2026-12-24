@@ -660,7 +660,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
         <Now room={room} agents={agents}/>
         <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>
-        {!room.paused && <RoomMerges requests={room.mergeRequests} disabled={disabled} post={post}/>}
+        {!room.paused && <RoomMerges scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests} disabled={disabled} post={post}/>}
       </div>
       {approvals && <ReviewSetup onClose={()=>showApprovals(false)}/>}
       {starting && <StartWork room={room} initial={starting} busy={busy} error={error}
