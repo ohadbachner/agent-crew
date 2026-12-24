@@ -218,7 +218,11 @@ fn apply(st: &mut ParseState, v: &Value) {
                 }
             }
             // Codex runs most tools inside one "exec" step. Name the real ones.
-            let inner = if name == "exec" { inner_tools(p) } else { vec![] };
+            let inner = if name == "exec" {
+                inner_tools(p)
+            } else {
+                vec![]
+            };
             if inner.is_empty() {
                 st.push_event(&name, s, ts);
             } else {
@@ -258,18 +262,26 @@ fn editing_linear_code_is_not_a_linear_tool_call() {
 /// and comments before looking for a call, so they don't override real issue IDs.
 fn inner_tools(p: &Value) -> Vec<String> {
     static TOKENS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r#"(?xs)
+        regex::Regex::new(
+            r#"(?xs)
             "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | `(?:\\.|[^`\\])*`
             | //[^\n]* | /\*.*?\*/
             | \btools\.(?P<call>\w+(?:\.\w+)?)\s*\(
-        "#).unwrap()
+        "#,
+        )
+        .unwrap()
     });
-    let Some(raw) = p["input"].as_str().or(p["arguments"].as_str()) else { return vec![] };
+    let Some(raw) = p["input"].as_str().or(p["arguments"].as_str()) else {
+        return vec![];
+    };
     if !raw.contains("tools.") {
         return vec![];
     }
     let args = serde_json::from_str::<Value>(raw).ok();
-    let code = args.as_ref().and_then(|v| v["code"].as_str()).unwrap_or(raw);
+    let code = args
+        .as_ref()
+        .and_then(|v| v["code"].as_str())
+        .unwrap_or(raw);
     let mut names: Vec<String> = vec![];
     for token in TOKENS.captures_iter(code) {
         if let Some(name) = token.name("call").map(|c| c.as_str()) {
@@ -294,14 +306,27 @@ fn steps_run_through_exec_show_the_tools_inside_without_their_input() {
     use serde_json::json;
     let names = |input: &str| {
         let mut st = ParseState::default();
-        apply(&mut st, &json!({"timestamp":"2026-12-24T10:00:00Z","type":"response_item","payload":{
-            "type":"custom_tool_call","name":"exec","call_id":"c","input":input}}));
-        st.agent.events.iter().map(|e| e.name.clone()).collect::<Vec<_>>()
+        apply(
+            &mut st,
+            &json!({"timestamp":"2026-12-24T10:00:00Z","type":"response_item","payload":{
+            "type":"custom_tool_call","name":"exec","call_id":"c","input":input}}),
+        );
+        st.agent
+            .events
+            .iter()
+            .map(|e| e.name.clone())
+            .collect::<Vec<_>>()
     };
-    assert_eq!(names(r#"await tools.exec_command({cmd:"tools.fake()"})"#), ["exec_command"]);
+    assert_eq!(
+        names(r#"await tools.exec_command({cmd:"tools.fake()"})"#),
+        ["exec_command"]
+    );
     assert_eq!(names("await tools.apply_patch(`*** Begin Patch`); await tools.exec_command({}); tools.exec_command({})"),
         ["apply_patch", "exec_command"]);
-    assert_eq!(names("tools.mcp__agent_crew__mission({action:'check'})"), ["mcp__agent_crew__mission"]);
+    assert_eq!(
+        names("tools.mcp__agent_crew__mission({action:'check'})"),
+        ["mcp__agent_crew__mission"]
+    );
     // Without a recognizable call, say no more than that a step ran.
     for unknown in ["await eval(load('rc'))(`ls`)", "// tools.apply_patch()", ""] {
         assert_eq!(names(unknown), ["exec"]);
