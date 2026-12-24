@@ -1116,7 +1116,9 @@ impl Room {
         for (i, m) in self.members.iter().enumerate() {
             // Lets the window ignore receipts from an earlier chat in this seat.
             value["members"][i]["since"] = json!(m.since);
-            value["members"][i]["done"] = json!(self.part(&m.name).is_some_and(|p| p.done));
+            let tracking = self.pipeline.as_ref().is_some_and(|p| p.on_it(&m.name));
+            value["members"][i]["done"] =
+                json!(!tracking && self.part(&m.name).is_some_and(|p| p.done));
         }
         match &self.invite {
             Invitation::Setup { codex, claude } => {

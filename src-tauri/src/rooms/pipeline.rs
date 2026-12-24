@@ -464,6 +464,23 @@ impl Room {
         {
             return Err(NOT_TRACKED);
         }
+        // A reviewer may still be working after a builder finishes. Let an
+        // existing participant explicitly report a revision on the same item.
+        // This updates tracking only. It never reactivates team permissions.
+        if let Some(p) = item
+            .as_mut()
+            .filter(|p| (reports || a.reply_to == Some(p.task)) && p.has(who) && !p.on_it(who))
+        {
+            if !p.active() {
+                return Err(ENDED);
+            }
+            if !p.named && self.team.as_ref().is_some_and(|t| t.stopped) {
+                return Err("The user stopped this task. Wait for them to continue it.");
+            }
+            if let Some(person) = p.people.iter_mut().find(|person| person.name == who) {
+                person.done = false;
+            }
+        }
         match item.as_mut().filter(|p| p.on_it(who)) {
             None if reports => return Err(NOT_TRACKED),
             None => {}

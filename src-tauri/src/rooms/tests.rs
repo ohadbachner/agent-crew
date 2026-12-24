@@ -2727,6 +2727,68 @@ fn chats_can_name_work_the_user_gave_them_elsewhere() {
 }
 
 #[test]
+fn a_builder_can_report_a_fix_while_the_reviewer_is_still_on_the_task() {
+    for started in [false, true] {
+        let (mut rooms, codex, claude) = paired();
+        let task = if started {
+            begin(&mut rooms, "both")
+        } else {
+            let v = rooms
+                .process(&codex, "name".into(), named("Fix"))
+                .unwrap()
+                .0;
+            let task = v["pipeline"]["task"].as_u64().unwrap();
+            rooms
+                .process(&claude, "join".into(), joining(task))
+                .unwrap();
+            task
+        };
+        let send = |rooms: &mut Rooms, id: &str, a: Action| {
+            rooms.process(&codex, id.into(), a).map(|r| r.0)
+        };
+        let done = || text("finish", "", "Built");
+        let build = |v| report("build", "passed", v);
+        send(&mut rooms, "initial", build("aaaaaaa")).unwrap();
+        send(&mut rooms, "first", done()).unwrap();
+        rooms
+            .process(
+                &claude,
+                "review".into(),
+                report("review", "failed", "aaaaaaa"),
+            )
+            .unwrap();
+
+        let prior = rooms.0[0].snapshot()["pipeline"].clone();
+        send(&mut rooms, "note", text("update", "", "General news")).unwrap();
+        assert!(send(&mut rooms, "invalid", build("oops")).is_err());
+        assert_eq!(rooms.0[0].snapshot()["pipeline"], prior);
+        let fixed = send(&mut rooms, "fix", build("bbbbbbb")).unwrap();
+        assert_eq!(fixed["pipeline"]["task"], task);
+        assert_eq!(fixed["pipeline"]["version"], "bbbbbbb");
+        assert_eq!(states(&rooms)[3], "stale");
+        assert!(rooms.0[0].pipeline.as_ref().unwrap().on_it("codex"));
+        assert_eq!(rooms.0[0].snapshot()["members"][0]["done"], false);
+        assert!(!rooms.0[0].working("codex"));
+        send(&mut rooms, "second", done()).unwrap();
+
+        if started {
+            let id = rooms.0[0].id.clone();
+            rooms.human(&id, window("stop_work")).unwrap();
+            assert!(send(&mut rooms, "stopped", joining(task)).is_err());
+            rooms.human(&id, window("continue_work")).unwrap();
+        }
+        send(&mut rooms, "rejoin", joining(task)).unwrap();
+        assert!(rooms.0[0].pipeline.as_ref().unwrap().on_it("codex"));
+        assert!(!rooms.0[0].working("codex"));
+        send(&mut rooms, "final", done()).unwrap();
+        rooms.process(&claude, "complete".into(), done()).unwrap();
+        assert_eq!(rooms.0[0].snapshot()["pipeline"]["state"], "finished");
+        assert!(send(&mut rooms, "late", joining(task)).is_err());
+        assert!(send(&mut rooms, "old", build("ccccccc")).is_err());
+    }
+}
+
+#[test]
 fn the_user_can_replace_or_close_named_work() {
     let (mut rooms, codex, claude) = paired();
     let id = rooms.0[0].id.clone();
