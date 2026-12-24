@@ -312,7 +312,23 @@ a { color: var(--accent); cursor: pointer; }
 /* The text only. The Codex logo is a span too and must keep its size. */
 .review-line > :nth-child(2) { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 /* In a room the command itself is the point, so show as much as fits. */
-.reviews[data-room=true] { max-height: none; margin-block: 12px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 14px; }
+.reviews[data-room=true] {
+  max-height: min(58vh,520px); padding: 7px 14px; border: 1px solid color-mix(in srgb,var(--warn) 35%,var(--line)); border-radius: 12px;
+  background: color-mix(in srgb,var(--warn) 5%,var(--panel)); box-shadow: 0 4px 12px #0001;
+}
+.review-time { flex: none; font-variant-numeric: tabular-nums; }
+.review-links { display: grid; gap: 6px; margin-block: 12px; }
+.review-links > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.review-links b { font-weight: 550; }
+.review-links > div > span:last-child { margin-inline-start: auto; color: var(--body); }
+.review-setup summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
+.review-tab { background: var(--chip); padding-inline: 2px; color: var(--accent); }
+.review-detail pre[dir] { white-space: break-spaces; font-variant-ligatures: none; unicode-bidi: isolate; }
+@container (max-width: 470px) {
+  .reviews[data-room=true] { padding-inline: 10px; }
+  .reviews[data-room=true] .review-line { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 7px; }
+  .reviews[data-room=true] .review-line b { grid-row: 2; grid-column: 2; }
+}
 .reviews[data-room=true] .review-line > :nth-child(2) { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .review-line b { flex: none; font-weight: 600; color: var(--accent); }
 .review-line:hover b { text-decoration: underline; }

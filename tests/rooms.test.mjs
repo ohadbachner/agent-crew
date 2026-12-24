@@ -340,3 +340,15 @@ test("Now and pickup receipts stay specific to each selected chat", () => {
   assert.equal(work.nowLine(room,codex,[agent],now).time,"1m ago");
   assert.equal(work.nowLine(room,codex,[agent],now+600_000).label,"Working · Check totals");
 });
+
+test("the room has its own approvals control but no decision on the basis of local activity",()=>{
+  const room = fixture();
+  const agent = { source:"codex",id:"manager",cwd:"/project",status:"waiting",statusReason:"Waiting for permission",files:[] };
+  const html=show(room,[agent]);
+  assert.match(html,/Approvals/);
+  assert.match(html,/Needs permission/);
+  assert.doesNotMatch(html,/Approve once|Review command|Reject and send/);
+  assert.ok(html.indexOf("rm-current") < html.indexOf("Work by chat"));
+  room.entries.push({id:8,kind:"update",from:"codex",to:"both",text:"Sample",at:1,delivery:"room",image:{kind:"image/png",opened_by:[]}});
+  assert.match(show(room),/Picture for you · Only visible on this Mac/);
+});

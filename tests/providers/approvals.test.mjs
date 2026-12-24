@@ -44,7 +44,7 @@ function hookSettings(cwd, action) {
   `);
   const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
   const hooks = [{ type: "command", command: "exec " + quote(process.execPath) + " " + quote(hook) }];
-  return { hooks: { [eventName]: [{ matcher: "Bash", hooks }] } };
+  return { hooks: { [eventName]: [{ matcher: action === "deny" ? "Bash|Edit|Write|apply_patch" : "Bash", hooks }] } };
 }
 
 function appServer(run) {

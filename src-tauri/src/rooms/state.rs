@@ -640,7 +640,7 @@ impl Rooms {
         Ok((Value::Null, vec![]))
     }
 
-    /// Local UI only. Chats cannot attach images.
+    /// Only the local window can attach images to a user message.
     pub(super) fn share(
         &mut self,
         id: &str,
@@ -1074,6 +1074,16 @@ impl Room {
             return Err("Provide a short, single-line update without credentials.");
         }
         let notices = match kind {
+            "update" if who != "you" && a.reply_to.is_some() => {
+                let picture = self.exported_picture(who, a)?;
+                self.members[index].progress = text.into();
+                self.add(who, kind, text, "both", false);
+                if let Some(entry) = self.entries.last_mut() {
+                    entry.image = Some(picture);
+                    entry.reply_to = a.reply_to;
+                }
+                vec![]
+            }
             "update" if who != "you" => {
                 let before = self.conflicts();
                 self.members[index].plan(a)?;

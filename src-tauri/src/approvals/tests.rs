@@ -17,9 +17,12 @@ fn unsupported_or_masked_operations_stay_in_the_provider() {
     for cmd in [
         "",
         "curl sk-synthetic-only",
-        "echo\nnext",
+        "echo\rnext",
+        "echo\u{200b}next",
+        "echo\u{2028}next",
+        "echo\u{a0}next",
         "abc\u{202e}cd",
-        &"x".repeat(1025),
+        &"x".repeat(16 * 1024 + 1),
     ] {
         let mut e = event();
         e["tool_input"]["command"] = json!(cmd);
@@ -189,4 +192,60 @@ fn old_stop_hooks_cannot_hold_a_turn_open() {
     for provider in ["codex", "claude"] {
         assert!(Request::parse(provider, &hook).is_none());
     }
+}
+
+#[test]
+fn multiline_commands_and_timeouts_preserve_every_line_and_option() {
+    let mut e = event();
+    let cmd = format!("printf 'Café'\n\t# {}\nnpm test", "done ".repeat(250));
+    e["tool_input"] = json!({"command":cmd,"timeout":120000,"description":"Test"});
+    e["permission_mode"] = json!("acceptEdits");
+    let req = Request::parse("claude", &e).unwrap();
+    assert_eq!(req.command, cmd);
+    assert_eq!(req.timeout_ms, Some(120000));
+    assert_eq!(req.kind, "shell");
+    e["permission_mode"] = json!("default");
+    assert!(Request::parse("codex", &e).is_none());
+    for timeout in [json!(0), json!(600001), json!("30"), json!(-1), json!(null)] {
+        e["tool_input"]["timeout"] = timeout;
+        assert!(Request::parse("claude", &e).is_none());
+    }
+    e["tool_input"] = json!({"command":cmd});
+    assert_eq!(Request::parse("codex", &e).unwrap().command, cmd);
+    for key in [
+        "run_in_background",
+        "dangerouslyDisableSandbox",
+        "unexpected",
+    ] {
+        let mut risky = e.clone();
+        risky["tool_input"][key] = json!(true);
+        assert!(Request::parse("claude", &risky).is_none());
+    }
+    e["tool_input"]["command"] = json!("npm test\nPASSWORD=secret");
+    assert!(Request::parse("claude", &e).is_none());
+}
+
+#[test]
+fn review_exact_file_actions_and_leave_unknown_permissions_with_the_tool() {
+    let mut e = event();
+    e["tool_name"] = json!("Edit");
+    e["tool_input"] =
+        json!({"file_path":"/sample/notes","old_string":"café","new_string":"","replace_all":true});
+    let edit = Request::parse("claude", &e).unwrap();
+    assert_eq!(edit.original.as_deref(), Some("café"));
+    assert!(edit.replace_all && edit.command.is_empty());
+    assert!(Request::parse("codex", &e).is_none());
+    e["tool_input"]["old_string"] = json!("token=secret");
+    assert!(Request::parse("claude", &e).is_none());
+    e["tool_name"] = json!("Write");
+    e["tool_input"] = json!({"file_path":"/sample/notes","content":"changes"});
+    assert_eq!(Request::parse("claude", &e).unwrap().kind, "write");
+    e["tool_input"]["file_path"] = json!("other");
+    assert!(Request::parse("claude", &e).is_none());
+    e["tool_name"] = json!("apply_patch");
+    e["tool_input"] = json!({"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch"});
+    assert_eq!(Request::parse("codex", &e).unwrap().kind, "patch");
+    assert!(Request::parse("claude", &e).is_none());
+    e["additional_permissions"] = json!({"extra":true});
+    assert!(Request::parse("codex", &e).is_none());
 }

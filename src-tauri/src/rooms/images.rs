@@ -239,3 +239,81 @@ pub(super) fn load(dir: &Path, room: &str, entry: &mut Entry) {
         None => image.remove(),
     }
 }
+
+// A participant can deliver an intentionally exported picture for its own
+// collected task. Never resolve arbitrary project paths or follow links.
+// The window can display it. MCP view remains limited to user attachments.
+const BAD_EXPORT: &str = "Use a private PNG or JPEG exported for your own Start work task under .agent-crew/pictures/<room>/<provider>/<task>/<name>. Include the task ID as reply_to.";
+
+impl Room {
+    pub(super) fn exported_picture(&self, who: &str, a: &Action) -> Result<Image, &'static str> {
+        let task = a.reply_to.ok_or(BAD_EXPORT)?;
+        let member = self
+            .members
+            .iter()
+            .find(|m| m.connected && m.chat.name() == who)
+            .ok_or(BAD_EXPORT)?;
+        let collected = self.entries.iter().any(|e| {
+            e.id == task
+                && e.from == "you"
+                && e.kind == "work"
+                && (e.to == "both" || e.to == who)
+                && e.fetched_by.iter().any(|p| p == who)
+        });
+        if !collected
+            || file_name(&self.id, task).is_none()
+            || a.files.is_some()
+            || !a.code.is_empty()
+            || !a.target.is_empty()
+            || !a.manager.is_empty()
+        {
+            return Err(BAD_EXPORT);
+        }
+        if self.image_count() >= MAX_IMAGES {
+            return Err(
+                "The room is full. Ask the user to remove a picture before sharing another.",
+            );
+        }
+        let task = task.to_string();
+        let dirs = [".agent-crew", "pictures", &self.id, who, &task];
+        let file = a.file.as_deref().ok_or(BAD_EXPORT)?;
+        let name = file
+            .strip_prefix(&(dirs.join("/") + "/"))
+            .ok_or(BAD_EXPORT)?;
+        let (stem, extension) = name.rsplit_once('.').ok_or(BAD_EXPORT)?;
+        if stem.is_empty()
+            || stem.len() > 80
+            || !stem
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+            || !matches!(extension, "jpg" | "jpeg" | "png")
+        {
+            return Err(BAD_EXPORT);
+        }
+        let data = read_export(Path::new(&member.chat.session.cwd), &dirs, name)
+            .map_err(|_| BAD_EXPORT)?;
+        let image = Image::new(data).ok_or(NOT_VALID)?;
+        if (image.kind == "image/png") != (extension == "png") {
+            return Err(NOT_VALID);
+        }
+        Ok(image)
+    }
+}
+
+fn read_export(project: &Path, dirs: &[&str], name: &str) -> io::Result<Vec<u8>> {
+    use rustix::fs::{open, openat, Mode, OFlags};
+    use std::os::unix::fs::MetadataExt;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let mut dir = open(project, flags | OFlags::DIRECTORY, Mode::empty())?;
+    for d in dirs {
+        dir = openat(&dir, *d, flags | OFlags::DIRECTORY, Mode::empty())?;
+    }
+    let file = fs::File::from(openat(&dir, name, flags, Mode::empty())?);
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || !is_private(&meta) || meta.len() > MAX_IMAGE as u64 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let mut data = vec![];
+    file.take(MAX_IMAGE as u64 + 1).read_to_end(&mut data)?;
+    Ok(data)
+}

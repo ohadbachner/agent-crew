@@ -37,3 +37,29 @@ test("a room shows the command, and offers a decision only after opening it", ()
   assert.match(show(false), /Checkout · 123456/);
   assert.doesNotMatch(show(false), /git push/);
 });
+
+test("full review includes the deadline, lines, timeout and one-time choice", () => {
+  const request={id:"r",provider:"claude",session:"a",cwd:"/project",command:"npm test\n\tprintf 'café <a>'",kind:"shell",timeoutMs:120000,remainingMs:30501};
+  const summary = renderToStaticMarkup(createElement(reviews.ReviewLine,{request,room:true}));
+  assert.match(summary,/31s/);
+  assert.doesNotMatch(summary,/Approve once/);
+  const detail=renderToStaticMarkup(createElement(reviews.Review,{request}));
+  for(const s of ["Command timeout · 120 seconds","npm test\n","⇥","café &lt;a&gt;","Approve once","Reject","Use original tool"]) assert.ok(detail.includes(s),s);
+});
+
+test("file review identifies replacement scope and empty or destructive writes",()=>{
+  const request={id:"r",provider:"claude",session:"a",cwd:"/project",command:"",path:"/project/demo.md",original:"Remove <all>",kind:"edit",replaceAll:true,remainingMs:13000};
+  const detail = r=>renderToStaticMarkup(createElement(reviews.Review,{request:r}));
+  const line = renderToStaticMarkup(createElement(reviews.ReviewLine,{request,room:true}));
+  assert.match(line,/Review changes/);
+  assert.match(line,/demo.md/);
+  assert.doesNotMatch(line,/Approve once|Remove/);
+  const edit=detail(request);
+  for(const s of ["Replace every match?","Original","Replacement","Remove &lt;all&gt;","Empty text"]) assert.ok(edit.includes(s),s);
+  assert.match(detail({...request,kind:"write"}),/replacing any existing contents/);
+  const patch=detail({...request,provider:"codex",kind:"patch",command:"*** Delete File: example"});
+  assert.match(patch,/Apply these file changes once/);
+  assert.doesNotMatch(patch,/shell command/);
+  assert.equal(JSON.parse(reviews.hookConfig("fixture",true)).hooks.PermissionRequest[0].matcher,"Bash|Edit|Write|apply_patch");
+  assert.equal(JSON.parse(reviews.hookConfig("fixture")).hooks.PermissionRequest[0].matcher,"Bash");
+});

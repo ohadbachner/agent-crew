@@ -125,7 +125,7 @@ fn tool() -> Value {
             "manager":{"type":"string","enum":["claude","codex"],"description":"Only for invite. Defaults to the inviting client. The other chat is worker."},
             "code":{"type":"string","description":"One-time invitation for join or decline, or the Start work receipt for a targeted check."},
             "reply_to":{"type":"integer","description":"User message ID in awaitingYourReply or the pending peer request ID. Required for reply, view, cancel and a Start work check."},
-            "file":{"type":"string","description":"For update only. Add one project-relative file or directory. Empty clears the plan."},
+            "file":{"type":"string","description":"For update, add a planned project path. Empty clears the plan. To send a requested picture to the local window, set reply_to to your picked-up work ID and file to .agent-crew/pictures/<room>/<provider>/<work ID>/<name>.png or .jpg. Export a private file (0600, at most 1500000 bytes) in that folder first. Use a simple alphanumeric filename, no links or private content."},
             "files":{"type":"array","maxItems":24,"items":{"type":"string"},"description":"For update only. Replace the plan with this list. Use [] to clear."}
         }}
     })

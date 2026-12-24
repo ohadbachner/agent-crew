@@ -6,7 +6,7 @@ import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
 import { connectionLabel, localChat, workReport } from "./roomWork";
 import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
-import { Reviews, type Request } from "./Reviews";
+import { ReviewSetup, Reviews, type Request } from "./Reviews";
 import type { Agent } from "./types";
 import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
@@ -345,6 +345,7 @@ export function visibleEntries(room: Room, history: boolean, query: string) {
 export function Mission({ room, agents, send, command }: {room: Room; agents: Agent[]; send: Send; command?: string}) {
   const draft = messages.useDraft(room.id, "both");
   const shot = useAttachment(room.id, draft.target);
+  const [approvals, showApprovals] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [starting, setStarting] = useState<{target:Provider | "both"; text:string; sent?:()=>void}>();
@@ -421,6 +422,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
       </div>
       <div className="rm-actions">
         {!waiting && <Button size="sm" disabled={disabled || !!missing.length} onClick={()=>openStart()}>Start work</Button>}
+        {!waiting && <Button size="sm" variant="secondary" aria-expanded={approvals} onClick={()=>showApprovals(!approvals)}>Approvals</Button>}
         {!waiting && <Button size="sm" disabled={busy || missing.length > 0} variant="secondary" onClick={() => post({ action: room.paused ? "resume" : "pause" })}>{room.paused ? "Resume" : "Pause"}</Button>}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(!confirm)}>{confirm ? "Cancel" : "Disconnect"}</Button>
       </div>
@@ -437,7 +439,11 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         }}>{requested ? "Waiting for check-in…" : "Reconnect"}</Button>
         <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this room. Wait for me to resume sharing."/>
       </div> : room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
-      <Now room={room} agents={agents}/>
+      <div className="rm-current">
+        <Now room={room} agents={agents}/>
+        <Reviews room agents={agents} only={request => inRoom(room, request)}/>
+      </div>
+      {approvals && <ReviewSetup onClose={()=>showApprovals(false)}/>}
       {starting && <StartWork room={room} initial={starting} busy={busy} error={error}
         close={()=>{ setStarting(undefined); setError(""); }}
         start={async (target,text)=>{
@@ -458,7 +464,6 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           row.scrollIntoView({block:"center"});
         });
       } : undefined} />
-      <Reviews room agents={agents} only={request => inRoom(room, request)}/>
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
         <span>Both plans include this path. A handoff tells both agents who owns it.</span>
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={m.provider} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
@@ -500,7 +505,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
             <ReplyContext entry={e} room={room} />
             <p>{e.text}</p>
-            {e.image && <Screenshot room={room.id} entry={e.id} image={e.image} disabled={busy} remove={() => post({ action: "remove_image", reply_to: e.id })}/>}
+            {e.image && <Screenshot room={room.id} entry={e.id} image={e.image} agent={e.from !== "you"} disabled={busy} remove={() => post({ action: "remove_image", reply_to: e.id })}/>}
             <ChatStatus entry={e} room={room} />
             {e.from === "you" && e.kind === "message" && e.to === "both" &&
               <button type="button" className="personal-link rm-from-message" disabled={disabled}
