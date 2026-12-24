@@ -535,11 +535,26 @@ export function Rooms({ agents, close, requestedRoom, onRoomChange }: RoomsProps
   const missing = !creating && !!id && !!data && !selected;
   const showList = data && (data.rooms.length > 1 || (!selected && !!data.rooms.length));
   useEffect(() => {
+    if (missing && lastRoom === id) lastRoom = "";
     if (!selected) return;
     lastRoom = selected.id;
     if (!id) select(selected.id);
-    seenThrough.set(selected.id, selected.entries.at(-1)?.id ?? 0);
-  }, [selected, id]);
+  }, [selected, id, missing]);
+  const currentId = selected?.id;
+  const latestId = selected?.entries.at(-1)?.id ?? 0;
+  useEffect(() => {
+    if (!currentId || offline) return;
+    const seen = () => {
+      if (!document.hidden && document.hasFocus()) seenThrough.set(currentId, latestId);
+    };
+    seen();
+    window.addEventListener("focus", seen);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      window.removeEventListener("focus", seen);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [currentId, latestId, offline]);
   useEffect(() => {
     onRoomChange?.(selected?.id ?? null);
   }, [selected?.id, onRoomChange]);

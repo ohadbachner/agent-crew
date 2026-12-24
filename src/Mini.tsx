@@ -118,7 +118,7 @@ export default function Mini() {
   const openAgent = (id?: string) => void call("open_main", { agent: id ?? null }).catch(() => {});
   const hide = () => void call("toggle_mini").catch(() => {});
   const expandLabel = page !== "rooms" ? "Open Agent Crew" :
-    roomId ? "Open this room in the dashboard" : "Open Rooms in the dashboard";
+    roomId ? "Open this room in the dashboard" : "Open the new room form in the dashboard";
 
   function expand() {
     if (page !== "rooms") return openAgent();
