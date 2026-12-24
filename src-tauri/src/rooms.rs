@@ -3,6 +3,8 @@
 mod codex_call;
 mod images;
 mod mcp;
+mod merge_github;
+pub mod merges;
 mod pipeline;
 mod state;
 mod store;
@@ -151,10 +153,12 @@ impl Hub {
             }
         }
         let current = request.tool == mcp::revision();
+        let action = merges::compatible_request(request.action, current);
+        let requesting_merge = action.action == "request_merge";
         let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
             // A reconnected chat is saved even when its action is refused.
-            let outcome = rooms.process(chat, request.call, request.action);
+            let outcome = rooms.process(chat, request.call, action);
             rooms.mark_tool(chat, current);
             rooms.save();
             let (result, notices) = outcome?;
@@ -165,6 +169,9 @@ impl Hub {
                 .map(|r| r.id.clone());
             (result, notices, tidy)
         };
+        if requesting_merge {
+            self.start_merge_lookup(chat);
+        }
         self.dispatch(notices);
         if let Some(room) = tidy {
             self.enqueue(room, Job::Tidy(chat.clone()));

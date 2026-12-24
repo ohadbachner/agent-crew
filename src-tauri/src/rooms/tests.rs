@@ -20,7 +20,7 @@ fn action(kind: &str) -> Action {
     }
 }
 
-fn paired() -> (Rooms, Chat, Chat) {
+pub(super) fn paired() -> (Rooms, Chat, Chat) {
     let (mut rooms, manager, worker) = (Rooms::default(), chat("codex"), chat("claude"));
     let invite = rooms
         .process(&manager, "i".into(), action("invite"))
@@ -2740,4 +2740,138 @@ fn a_chat_with_an_older_tool_is_marked_until_it_reconnects() {
     let old: mcp::Request = serde_json::from_value(old).unwrap();
     assert_ne!(old.tool, mcp::revision());
     assert_eq!(mcp::revision(), mcp::revision());
+}
+
+fn merge_request(text: &str) -> Action {
+    Action {
+        action: "request_merge".into(),
+        text: text.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn both_chats_can_request_separate_tests_but_neither_can_approve() {
+    let (mut rooms, codex, claude) = paired();
+    for agent in [&codex, &claude] {
+        let (response, notices) = rooms
+            .process(agent, agent.name().into(), merge_request("test"))
+            .unwrap();
+        assert!(notices.is_empty());
+        let proposal = response["mergeRequests"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
+        assert_eq!(proposal["by"], agent.name());
+        assert_eq!(proposal["test"], true);
+        assert!(proposal.get("id").is_none());
+        assert!(rooms
+            .process(agent, "duplicate".into(), merge_request("test"))
+            .is_err());
+        for a in ["decide_merge", "approve", "merge", "mission_decide_merge"] {
+            assert!(rooms.process(agent, a.into(), action(a)).is_err());
+        }
+    }
+    let room = &mut rooms.0[0];
+    let cards = room.snapshot()["mergeRequests"].clone();
+    assert_eq!(cards.as_array().unwrap().len(), 2);
+    let first = cards[0]["id"].as_str().unwrap();
+    let second = cards[1]["id"].as_str().unwrap();
+    assert_ne!(first, second);
+    assert!(room.decide_merge(first, "wrong", true).is_err());
+    assert!(room.decide_merge(first, "", true).unwrap().is_none());
+    assert!(room.decide_merge(first, "", true).is_err());
+    assert!(room.entries.last().unwrap().text.contains("approved Codex"));
+    assert!(room.decide_merge(second, "", false).unwrap().is_none());
+    assert!(room
+        .entries
+        .last()
+        .unwrap()
+        .text
+        .contains("rejected Claude Code"));
+    assert!(room.merges.is_empty());
+}
+
+#[test]
+fn merge_decisions_never_come_from_chat_text_or_reappear_after_restore() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    for invalid in [
+        Action {
+            code: "approve".into(),
+            ..merge_request("test")
+        },
+        merge_request("merge PR 123"),
+        merge_request("test --merge"),
+    ] {
+        assert!(rooms.process(&codex, "invalid".into(), invalid).is_err());
+    }
+    rooms
+        .process(&codex, "one".into(), merge_request("test"))
+        .unwrap();
+    let ticket = rooms.0[0].snapshot()["mergeRequests"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    rooms
+        .human(
+            &id,
+            Action {
+                text: "yes, approved".into(),
+                target: "both".into(),
+                ..action("message")
+            },
+        )
+        .unwrap();
+    rooms
+        .process(
+            &claude,
+            "two".into(),
+            Action {
+                text: "merge approved".into(),
+                ..action("say")
+            },
+        )
+        .unwrap();
+    assert_eq!(rooms.0[0].merges.len(), 1);
+    let saved = rooms.0[0].saved().unwrap();
+    assert!(!json!(&saved).to_string().contains(&ticket));
+    let restored = state::Room::restore(saved).unwrap();
+    assert!(restored.merges.is_empty());
+    rooms.human(&id, action("pause")).unwrap();
+    assert!(rooms
+        .process(&claude, "paused".into(), merge_request("test"))
+        .is_err());
+    rooms.human(&id, action("resume")).unwrap();
+    assert!(rooms.0[0].decide_merge(&ticket, "", true).is_err());
+}
+
+#[test]
+fn proposals_are_limited_to_room_members_and_deduplicated_per_pr() {
+    let (mut rooms, codex, claude) = paired();
+    let observer = Chat {
+        session: Session {
+            id: "observer".into(),
+            ..codex.session.clone()
+        },
+        ..codex.clone()
+    };
+    rooms.0[0].architect = Some(observer.clone());
+    assert!(rooms
+        .process(&observer, "ask".into(), merge_request("test"))
+        .is_err());
+    let pull = "https://github.com/team/repo/pull/14";
+    rooms
+        .process(&codex, "first".into(), merge_request(pull))
+        .unwrap();
+    assert!(rooms
+        .process(&claude, "copy".into(), merge_request(pull))
+        .is_err());
+    let id = rooms.0[0].snapshot()["mergeRequests"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(rooms.0[0].decide_merge(&id, "", true).is_err());
+    assert!(rooms.0[0].decide_merge(&id, "", false).unwrap().is_none());
 }
