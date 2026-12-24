@@ -224,7 +224,9 @@ for (const { manager, codeMode = false, firstJoin } of [
             assert.equal(state.recent[0].from,provider);
             assert.equal(state.recent[0].reply_to, state.pipeline.task);
             assert.equal(state.pipeline.task, (await pickup.promise)[provider].reply_to);
-            assert.ok(state.pipeline.people.some(p => p.name === provider && p.note === "Discount preview"));
+            const preview = state.recent[0].text;
+            assert.match(preview, /^Discount preview/);
+            assert.equal(state.pipeline.people.find(p => p.name === provider)?.note, preview);
             assert.ok(!JSON.stringify(body).includes("iVBORw0KGgo"));
             assert.ok(!saved().includes("iVBORw0KGgo"));
             if (provider === "codex") {
@@ -240,7 +242,8 @@ for (const { manager, codeMode = false, firstJoin } of [
             if (provider === "claude") await built.promise;
             return {
               action:"update", step:provider === "codex" ? "build" : "review",
-              status:"passed", version:"abc1234", text:provider === "codex" ? "Built the app" : "Reviewed the build",
+              status:"passed", version:"abc1234",
+              text:preview + (provider === "codex" ? " · Built the app" : " · Reviewed the build"),
             };
           }
           if (claimed) {
