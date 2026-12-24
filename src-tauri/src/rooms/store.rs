@@ -80,6 +80,7 @@ struct File {
 /// Without a path nothing is read or written.
 #[derive(Default)]
 pub struct Store {
+    pub(super) briefs: brief::Briefs,
     path: Option<PathBuf>,
     written: Option<String>,
     warning: Option<&'static str>,
@@ -303,6 +304,7 @@ impl Rooms {
             // Finish a removal that was interrupted by a crash.
             let dir = rooms.1.path.as_deref().map(images_dir).unwrap();
             let _ = images::discard_unused(&dir, &rooms.0);
+            rooms.1.briefs.sync(dir.parent().unwrap(), &rooms.0);
         }
         Ok(rooms)
     }
@@ -342,6 +344,9 @@ impl Rooms {
             && self.1.warning.is_none()
             && (next.is_none() || path.symlink_metadata().is_ok_and(|m| m.is_file()))
         {
+            if self.1.briefs.due() {
+                self.1.briefs.sync(path.parent().unwrap(), &self.0);
+            }
             return;
         }
         let dir = images_dir(path);
@@ -363,6 +368,9 @@ impl Rooms {
         if result.is_ok() {
             self.1.written = next;
             self.1.warning = None;
+            // Derive the document only after the authoritative save succeeds.
+            // A blocked Markdown file must never prevent a room from reopening.
+            self.1.briefs.sync(path.parent().unwrap(), &self.0);
         } else {
             self.1.warning = Some(SAVE_FAILED);
         }
@@ -419,6 +427,223 @@ mod tests {
         };
         rooms.process(&chat("claude"), "j".into(), join).unwrap();
         rooms.0.pop().unwrap()
+    }
+
+    fn mission_path(dir: &Folder, id: &str) -> PathBuf {
+        dir.0.join("missions").join(id).join("MISSION.md")
+    }
+
+    #[test]
+    fn shared_mission_updates_from_both_chats_and_never_reads_private_replies() {
+        let dir = Folder::new();
+        let mut rooms = Rooms::open(dir.file());
+        let room = paired();
+        let first = room.members[0].chat.clone();
+        let second = room.members[1].chat.clone();
+        let id = room.id.clone();
+        let path = mission_path(&dir, &id);
+        rooms.0.push(room);
+        rooms.save();
+        let initial = fs::read_to_string(&path).unwrap();
+        assert!(initial.contains("Test store"));
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+        let edit = Action {
+            action: "roadmap".into(),
+            text: "Check totals\nTry checkout".into(),
+            ..Default::default()
+        };
+        assert!(rooms
+            .process(&second, "inject".into(), edit.clone())
+            .is_err());
+        let (_, notices) = rooms.human(&id, edit.clone()).unwrap();
+        assert!(notices.is_empty());
+        assert!(rooms.human(&id, edit).is_err());
+        for (sender, progress, next) in [
+            (&first, "Cart totals fixed", "Try the preview"),
+            (&second, "Review complete", "Verify empty carts"),
+        ] {
+            let (reply, _) = rooms
+                .process(
+                    sender,
+                    progress.into(),
+                    Action {
+                        action: "update".into(),
+                        text: progress.into(),
+                        next: Some(next.into()),
+                        tests: Some("Cart tests passed".into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                reply["missionBrief"]["roadmap"],
+                json!(["Check totals", "Try checkout"])
+            );
+            assert!(reply["userTask"].is_null());
+            rooms.save();
+            assert!(fs::read_to_string(&path).unwrap().contains(progress));
+        }
+        let before = path.metadata().unwrap().ino();
+        rooms
+            .human(
+                &id,
+                Action {
+                    action: "message".into(),
+                    target: "codex".into(),
+                    text: "Private question".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let question = rooms.0[0].entries.last().unwrap().id;
+        rooms
+            .process(
+                &first,
+                "direct".into(),
+                Action {
+                    action: "reply".into(),
+                    reply_to: Some(question),
+                    text: "Private answer for cart 912".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        rooms.save();
+        assert_eq!(path.metadata().unwrap().ino(), before);
+        let reply = rooms
+            .process(
+                &second,
+                "after-dm".into(),
+                Action {
+                    action: "check".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .0;
+        assert!(!reply.to_string().contains("Private answer for cart 912"));
+        assert!(!fs::read_to_string(&path).unwrap().contains("Private"));
+        for _ in 0..100 {
+            rooms.0[0].add("crew", "reconnected", "Noise", "both", false);
+        }
+        rooms.save();
+        let md = fs::read_to_string(&path).unwrap();
+        for shared in [
+            "Codex",
+            "Claude Code",
+            "Check totals",
+            "Try checkout",
+            "Cart totals fixed",
+            "Review complete",
+            "Try the preview",
+            "Verify empty carts",
+            "Cart tests passed",
+        ] {
+            assert!(md.contains(shared), "{shared}");
+        }
+        for hidden in [
+            "Private",
+            "Noise",
+            "/tmp",
+            "codex-session",
+            "claude-session",
+        ] {
+            assert!(!md.contains(hidden), "{hidden}");
+        }
+        let (checked, _) = rooms
+            .process(
+                &second,
+                "brief".into(),
+                Action {
+                    action: "check".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(checked["missionBrief"]["next"].as_array().unwrap().len(), 2);
+        assert!(!checked.to_string().contains("Private answer for cart 912"));
+        drop(rooms);
+        fs::remove_file(&path).unwrap();
+        let mut restored = Rooms::open(dir.file());
+        assert!(restored.0[0].paused);
+        assert_eq!(fs::read_to_string(&path).unwrap(), md);
+        assert!(restored
+            .human(
+                &id,
+                Action {
+                    action: "roadmap".into(),
+                    reply_to: restored.0[0].roadmap().map(|e| e.id),
+                    text: "Changed while paused".into(),
+                    ..Default::default()
+                }
+            )
+            .is_err());
+        restored
+            .human(
+                &id,
+                Action {
+                    action: "disconnect".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        restored.save();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn mission_documents_are_isolated_and_untouched_if_edited_or_linked() {
+        let dir = Folder::new();
+        let mut rooms = Rooms::open(dir.file());
+        let a = paired();
+        let mut b = paired();
+        b.goal = "Another mission".into();
+        let first = mission_path(&dir, &a.id);
+        let second = mission_path(&dir, &b.id);
+        rooms.0.extend([a, b]);
+        rooms.save();
+        assert!(fs::read_to_string(&second)
+            .unwrap()
+            .contains("Another mission"));
+        assert!(!fs::read_to_string(&first)
+            .unwrap()
+            .contains("Another mission"));
+        let mut custom = fs::read_to_string(&first).unwrap();
+        custom.push_str("My manual notes");
+        fs::write(&first, &custom).unwrap();
+        fs::remove_file(&second).unwrap();
+        symlink(&first, &second).unwrap();
+        rooms.0[0].members[1].progress = "Changed".into();
+        rooms.save();
+        assert!(rooms.storage_warning().is_none());
+        assert!(rooms.1.briefs.view(&rooms.0[0], true)["path"].is_null());
+        assert!(rooms.1.briefs.view(&rooms.0[1], true)["path"].is_null());
+        assert_eq!(fs::read_to_string(&first).unwrap(), custom);
+        assert!(second.is_symlink());
+        assert!(fs::read_to_string(dir.file()).unwrap().contains("Changed"));
+        rooms.0.clear();
+        rooms.save();
+        assert_eq!(fs::read_to_string(&first).unwrap(), custom);
+        assert!(second.is_symlink());
+    }
+
+    #[test]
+    fn failed_room_save_preserves_the_last_successful_mission_document() {
+        let dir = Folder::new();
+        let mut rooms = Rooms::open(dir.file());
+        let r = paired();
+        let path = mission_path(&dir, &r.id);
+        rooms.0.push(r);
+        rooms.save();
+        let original = fs::read(&path).unwrap();
+        fs::write(dir.file(), "external").unwrap();
+        rooms.0[0].members[0].next = "Unsaved".into();
+        rooms.save();
+        assert_eq!(rooms.storage_warning(), Some(SAVE_FAILED));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        drop(rooms);
+        assert_eq!(Rooms::open(dir.file()).storage_warning(), Some(LOAD_FAILED));
+        assert_eq!(fs::read(&path).unwrap(), original);
     }
 
     #[test]

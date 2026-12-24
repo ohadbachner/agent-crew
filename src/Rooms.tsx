@@ -13,6 +13,7 @@ import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { RoomPipeline } from "./RoomPipeline";
+import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
 
 import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target } from "./roomTeam";
@@ -26,6 +27,7 @@ export type Room = {
   requests?: number[];
   mergeRequests?: MergeRequest[];
   pipeline?: Pipeline | null;
+  brief?: Brief;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
   pendingStarts?: {entry:number; provider:Provider; name?:Seat; secondsLeft:number}[];
@@ -33,7 +35,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
+type Action = MergeDecision | PlanEdit | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -46,7 +48,7 @@ type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "rec
   { action: "handoff"; file: string; target: Seat };
 type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
-const kinds: Record<string, string> = { merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
   sending: "Sending notice…", room: "In room only", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
@@ -364,6 +366,7 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
   const rows = activityByChat(room, agents);
   return <>
     <RoomPipeline key={"pipeline-" + (room.pipeline?.task ?? "empty")} room={room} openEntry={showRequest}/>
+    {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
     <Activity rows={rows} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>

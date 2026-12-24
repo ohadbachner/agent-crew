@@ -763,6 +763,7 @@ impl Rooms {
             }
             "resume" if room.members.iter().any(|m| !m.connected) => return Err(WAITING),
             "resume" => room.paused = false,
+            "roadmap" if !room.paused => room.set_roadmap(&a)?,
             // Also while paused, or after a chat has disconnected.
             "remove_image" => room.remove_image(a.reply_to)?,
             "start_work" => return room.start_work(&a),
@@ -1262,7 +1263,7 @@ impl Room {
             "members":assignments,"waitingForReply":pending.map(|e| e.id),"conflict":conflicts.first(),"conflicts":conflicts,
             "recent":recent, "awaitingYourReply":inbox, "mergeRequests": self.merge_views(false),
             "pending":pending, "openRequests":self.open_requests().collect::<Vec<_>>(),
-            "guidance":guidance})
+            "missionBrief":self.brief_context(),"guidance":guidance})
     }
 
     pub(super) fn conflicts(&self) -> Vec<String> {
@@ -1337,6 +1338,7 @@ impl Room {
             .into(),
         });
         while self.entries.len() > 80 {
+            let plan = self.roadmap().map(|e| e.id);
             let index = self
                 .entries
                 .iter()
@@ -1344,6 +1346,7 @@ impl Room {
                     // The shared task stays visible even after a long series
                     // of updates. Release it when the team moves on.
                     !self.requests.contains(&e.id)
+                        && plan != Some(e.id)
                         && !self.starts.iter().any(|s| s.entry == e.id)
                         && !self
                             .team

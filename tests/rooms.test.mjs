@@ -352,3 +352,23 @@ test("the room has its own approvals control but no decision on the basis of loc
   room.entries.push({id:8,kind:"update",from:"codex",to:"both",text:"Sample",at:1,delivery:"room",image:{kind:"image/png",opened_by:[]}});
   assert.match(show(room),/Picture for you · Only visible on this Mac/);
 });
+
+test("a paired room has a single live document and gracefully reports a blocked copy", () => {
+  const brief = { sections: [], markdown: "# Mission", path: "/mock/missions/a/MISSION.md", roadmap: [], revision:null };
+  const room = { ...fixture(), brief };
+  const html = show(room);
+  assert.match(html,/Mission\.md/);
+  assert.match(html,/Auto-updated/);
+  assert.equal(html.match(/aria-label="Mission document"/g).length, 1);
+  assert.ok(html.indexOf("Task pipeline") < html.indexOf("Mission document"));
+  assert.match(show({...room, brief:{...brief,path:null}}), /File unavailable/);
+  assert.doesNotMatch(show({...room, members:room.members.slice(0,1),invitation:{code:"A",expiresInSeconds:42}}),/Mission document/);
+});
+
+test("milestones fit in a single room update and use one line each", async () => {
+  const {roadmapError}=await server.ssrLoadModule("/src/MissionBrief.tsx");
+  assert.equal(roadmapError("Plan\nCheck totals\nDeliver"), "");
+  for(const invalid of ["   ","Plan → Merge","x".repeat(241),"🧪".repeat(61),"Test\n".repeat(13),("a".repeat(225)+"\n").repeat(5)]) {
+    assert.ok(roadmapError(invalid),invalid);
+  }
+});

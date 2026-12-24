@@ -1,5 +1,6 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod brief;
 mod codex_call;
 mod images;
 mod mcp;
@@ -511,9 +512,18 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     let snapshot = rooms
         .0
         .iter()
-        .map(state::Room::snapshot)
+        .map(|room| {
+            let mut row = room.snapshot();
+            if room.members.len() >= 2 {
+                row["brief"] = rooms.1.briefs.view(room, rooms.storage_warning().is_none());
+            }
+            row
+        })
         .collect::<Vec<_>>();
-    Ok(json!({"command":exe,"rooms":snapshot,"storageWarning":rooms.storage_warning()}))
+    let warning = rooms.storage_warning().or_else(|| rooms.1.briefs.cleanup_failed.then_some(
+        "Agent Crew couldn’t sync the local mission documents. Check the missions folder in room storage."
+    ));
+    Ok(json!({"command":exe,"rooms":snapshot,"storageWarning":warning}))
 }
 
 // A helper name can be reused. Compare the window's exact audience under
