@@ -57,6 +57,8 @@ impl SavedMember {
 #[serde(deny_unknown_fields)]
 pub(super) struct SavedRoom {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<super::plan::Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<super::team::Team>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<super::pipeline::Pipeline>,

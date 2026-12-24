@@ -2570,6 +2570,8 @@ fn old_rooms_load_without_a_pipeline_and_damaged_ones_are_refused() {
         ("/pipeline/evidence/0/step", json!("ship")),
         ("/pipeline/evidence/0/by", json!("you")),
         ("/pipeline/evidence/0/note", json!("token=secret")),
+        ("/pipeline/title", json!("token=secret")),
+        ("/pipeline/people/0/name", json!("you")),
     ] {
         let mut bad = good.clone();
         *bad.pointer_mut(path).unwrap() = value;
@@ -2621,6 +2623,246 @@ fn a_more_exact_hash_of_the_same_build_keeps_its_results() {
         .unwrap();
     assert_eq!(rooms.0[0].snapshot()["pipeline"]["version"], other);
     assert_eq!(states(&rooms)[3], "stale");
+}
+
+fn named(title: &str) -> Action {
+    Action {
+        title: Some(title.into()),
+        ..text("update", "", "Starting")
+    }
+}
+
+fn joining(task: u64) -> Action {
+    Action {
+        reply_to: Some(task),
+        ..text("update", "", "Joining")
+    }
+}
+
+#[test]
+fn chats_can_name_work_the_user_gave_them_elsewhere() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let mut n = 0;
+    let mut send = |rooms: &mut Rooms, who: &Chat, a: Action| {
+        n += 1;
+        rooms.process(who, format!("n{n}"), a).map(|r| r.0)
+    };
+    let line = |rooms: &Rooms| rooms.0[0].snapshot()["pipeline"].clone();
+    // Only a chat names work, and only with one clean line.
+    let mut window = named("Review changes");
+    window.action = "message".into();
+    window.target = "both".into();
+    assert!(rooms.human(&id, window).is_err());
+    let long = "x".repeat(121);
+    for bad in ["", " ", "two\nlines", "token=secret", long.as_str()] {
+        assert!(send(&mut rooms, &claude, named(bad)).is_err(), "{bad}");
+    }
+    assert!(line(&rooms).is_null());
+
+    let entries = rooms.0[0].entries.len();
+    let mut open = named("Review changes");
+    open.step = Some("build".into());
+    open.status = Some("started".into());
+    send(&mut rooms, &claude, open).unwrap();
+    assert_eq!(rooms.0[0].entries.len(), entries + 1);
+    let p = line(&rooms);
+    let task = rooms.0[0].entries.last().unwrap().id;
+    assert_eq!(p["task"], task);
+    assert_eq!(p["title"], "Review changes");
+    assert_eq!(
+        (&p["source"], &p["by"]),
+        (&json!("named"), &json!("claude"))
+    );
+    assert_eq!(p["state"], "active");
+    assert_eq!(states(&rooms)[1], "active");
+    // Naming work starts no team task, assigns nothing and approves nothing.
+    assert!(rooms.0[0].team.is_none());
+    assert!(rooms.0[0].starts.is_empty() && rooms.0[0].merges.is_empty());
+
+    // The other chat neither replaces it nor reports before joining.
+    assert!(send(&mut rooms, &codex, named("Something else")).is_err());
+    assert!(send(&mut rooms, &codex, report("plan", "passed", "")).is_err());
+    send(&mut rooms, &codex, text("update", "", "Unrelated")).unwrap();
+    assert_eq!(line(&rooms)["people"].as_array().unwrap().len(), 1);
+    let mut join = joining(task);
+    join.step = Some("plan".into());
+    join.status = Some("passed".into());
+    send(&mut rooms, &codex, join).unwrap();
+    assert_eq!(states(&rooms)[..2], ["passed", "active"]);
+
+    // Normal updates show who is working, but never move a step.
+    let before = states(&rooms);
+    send(&mut rooms, &codex, text("update", "", "Drawing the screen")).unwrap();
+    assert_eq!(states(&rooms), before);
+    let person = line(&rooms)["people"][1].clone();
+    assert_eq!(person["name"], "codex");
+    assert_eq!(person["note"], "Drawing the screen");
+    assert!(person["at"].is_i64());
+
+    send(&mut rooms, &claude, text("finish", "", "Done")).unwrap();
+    assert_eq!(line(&rooms)["state"], "active");
+    assert!(send(&mut rooms, &claude, text("finish", "", "Again")).is_err());
+    assert!(send(&mut rooms, &claude, named("Next")).is_err());
+    send(&mut rooms, &codex, text("finish", "", "Done")).unwrap();
+    assert_eq!(line(&rooms)["state"], "finished");
+    assert!(line(&rooms)["endedAt"].is_i64());
+
+    // New work keeps one finished item, also after a restart.
+    send(&mut rooms, &claude, named("Second")).unwrap();
+    assert_eq!(line(&rooms)["previous"]["title"], "Review changes");
+    assert_eq!(states(&rooms), ["waiting"; 7]);
+    assert!(send(&mut rooms, &codex, joining(task)).is_ok());
+    assert_eq!(line(&rooms)["people"].as_array().unwrap().len(), 1);
+    send(&mut rooms, &claude, text("finish", "", "Done")).unwrap();
+    let ended = line(&rooms)["task"].as_u64().unwrap();
+    assert!(send(&mut rooms, &codex, joining(ended)).is_err());
+    send(&mut rooms, &codex, named("Third")).unwrap();
+    let p = line(&rooms);
+    assert_eq!(p["previous"]["title"], "Second");
+    assert!(p["previous"]["previous"].is_null());
+    let saved = serde_json::to_value(rooms.0[0].saved().unwrap()).unwrap();
+    let again = state::Room::restore(serde_json::from_value(saved).unwrap()).unwrap();
+    assert_eq!(again.snapshot()["pipeline"], p);
+}
+
+#[test]
+fn a_builder_can_report_a_fix_while_the_reviewer_is_still_on_the_task() {
+    for started in [false, true] {
+        let (mut rooms, codex, claude) = paired();
+        let task = if started {
+            begin(&mut rooms, "both")
+        } else {
+            let v = rooms
+                .process(&codex, "name".into(), named("Fix"))
+                .unwrap()
+                .0;
+            let task = v["pipeline"]["task"].as_u64().unwrap();
+            rooms
+                .process(&claude, "join".into(), joining(task))
+                .unwrap();
+            task
+        };
+        let send = |rooms: &mut Rooms, id: &str, a: Action| {
+            rooms.process(&codex, id.into(), a).map(|r| r.0)
+        };
+        let done = || text("finish", "", "Built");
+        let build = |v| report("build", "passed", v);
+        send(&mut rooms, "initial", build("aaaaaaa")).unwrap();
+        send(&mut rooms, "first", done()).unwrap();
+        rooms
+            .process(
+                &claude,
+                "review".into(),
+                report("review", "failed", "aaaaaaa"),
+            )
+            .unwrap();
+
+        let prior = rooms.0[0].snapshot()["pipeline"].clone();
+        send(&mut rooms, "note", text("update", "", "General news")).unwrap();
+        assert!(send(&mut rooms, "invalid", build("oops")).is_err());
+        assert_eq!(rooms.0[0].snapshot()["pipeline"], prior);
+        let fixed = send(&mut rooms, "fix", build("bbbbbbb")).unwrap();
+        assert_eq!(fixed["pipeline"]["task"], task);
+        assert_eq!(fixed["pipeline"]["version"], "bbbbbbb");
+        assert_eq!(states(&rooms)[3], "stale");
+        assert!(rooms.0[0].pipeline.as_ref().unwrap().on_it("codex"));
+        assert_eq!(rooms.0[0].snapshot()["members"][0]["done"], false);
+        assert!(!rooms.0[0].working("codex"));
+        send(&mut rooms, "second", done()).unwrap();
+
+        if started {
+            let id = rooms.0[0].id.clone();
+            rooms.human(&id, window("stop_work")).unwrap();
+            assert!(send(&mut rooms, "stopped", joining(task)).is_err());
+            rooms.human(&id, window("continue_work")).unwrap();
+        }
+        send(&mut rooms, "rejoin", joining(task)).unwrap();
+        assert!(rooms.0[0].pipeline.as_ref().unwrap().on_it("codex"));
+        assert!(!rooms.0[0].working("codex"));
+        send(&mut rooms, "final", done()).unwrap();
+        rooms.process(&claude, "complete".into(), done()).unwrap();
+        assert_eq!(rooms.0[0].snapshot()["pipeline"]["state"], "finished");
+        assert!(send(&mut rooms, "late", joining(task)).is_err());
+        assert!(send(&mut rooms, "old", build("ccccccc")).is_err());
+    }
+}
+
+#[test]
+fn the_user_can_replace_or_close_named_work() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms
+        .process(&claude, "a".into(), named("Left open"))
+        .unwrap();
+    let line = |rooms: &Rooms| rooms.0[0].snapshot()["pipeline"].clone();
+    let task = begin(&mut rooms, "both");
+    let p = line(&rooms);
+    assert_eq!(
+        (&p["task"], &p["source"]),
+        (&json!(task), &json!("started"))
+    );
+    assert_eq!(p["people"].as_array().unwrap().len(), 2);
+    assert!(p["title"].is_string());
+    assert_eq!(p["previous"]["title"], "Left open");
+    assert_eq!(p["previous"]["state"], "unfinished");
+
+    let close = |task| Action {
+        reply_to: Some(task),
+        ..window("close_work")
+    };
+    // Running work has its own Stop.
+    assert!(rooms.human(&id, close(task)).is_err());
+    for (n, chat) in [&codex, &claude].into_iter().enumerate() {
+        rooms
+            .process(chat, format!("f{n}"), text("finish", "", "Done"))
+            .unwrap();
+    }
+    assert_eq!(line(&rooms)["state"], "finished");
+    rooms.process(&codex, "b".into(), named("Stuck")).unwrap();
+    let stuck = line(&rooms)["task"].as_u64().unwrap();
+    assert!(rooms.human(&id, close(task)).is_err());
+    assert!(rooms.process(&codex, "c".into(), close(stuck)).is_err());
+    rooms.0[0].paused = true;
+    rooms.human(&id, close(stuck)).unwrap();
+    assert_eq!(line(&rooms)["state"], "unfinished");
+    assert!(rooms.human(&id, close(stuck)).is_err());
+}
+
+#[test]
+fn a_named_item_ends_when_its_last_chat_is_removed() {
+    let (mut rooms, _, _) = paired();
+    let id = rooms.0[0].id.clone();
+    let (first, name) = helper(&mut rooms, "first");
+    rooms
+        .process(&first, "a".into(), named("Helper work"))
+        .unwrap();
+    rooms.human(&id, text("remove_helper", &name, "")).unwrap();
+    let p = rooms.0[0].snapshot()["pipeline"].clone();
+    assert_eq!(p["state"], "unfinished");
+    assert!(p["by"].is_null() && p["people"].as_array().unwrap().is_empty());
+    // A new chat in that seat starts clean, and the room still loads.
+    let (_, reused) = helper(&mut rooms, "second");
+    assert_eq!(name, reused);
+    assert!(state::Room::restore(rooms.0[0].saved().unwrap()).is_some());
+}
+
+#[test]
+fn a_room_saved_by_the_last_version_shows_its_finished_task() {
+    let (mut rooms, codex, claude) = paired();
+    let task = begin(&mut rooms, "both");
+    for (n, chat) in [&codex, &claude].into_iter().enumerate() {
+        rooms
+            .process(chat, format!("f{n}"), text("finish", "", "Done"))
+            .unwrap();
+    }
+    let mut saved = json!(rooms.0[0].saved().unwrap());
+    saved["pipeline"] = json!({"task":task, "version":null, "builder":null, "evidence":[]});
+    let room = state::Room::restore(serde_json::from_value(saved).unwrap()).unwrap();
+    let p = &room.snapshot()["pipeline"];
+    assert_eq!(p["state"], "finished");
+    assert!(p["title"].is_string() && p["endedAt"].is_null() && p["startedAt"].is_null());
+    assert_eq!(p["people"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -2740,6 +2982,184 @@ fn a_chat_with_an_older_tool_is_marked_until_it_reconnects() {
     let old: mcp::Request = serde_json::from_value(old).unwrap();
     assert_ne!(old.tool, mcp::revision());
     assert_eq!(mcp::revision(), mcp::revision());
+}
+
+fn example_plan() -> Value {
+    json!({"revision":0,"outcome":"Test the room with both clients","stages":[
+        {"step":"plan","lead":"team"}, {"step":"build","lead":"codex"},
+        {"step":"review","lead":"claude"}]})
+}
+
+#[test]
+fn room_creator_can_choose_stages_without_starting_a_task() {
+    let mut rooms = Rooms::default();
+    let create = |rooms: &mut Rooms, p| {
+        rooms.create_with_plan(
+            "Demo".into(),
+            "claude".into(),
+            Some(serde_json::from_value(p).unwrap()),
+        )
+    };
+    for (path, value) in [
+        ("/outcome", json!("token=secret")),
+        ("/revision", json!(3)),
+        ("/stages", json!([])),
+        ("/stages/0/step", json!("deploy")),
+        ("/stages/1/step", json!("plan")),
+        ("/stages/1/lead", json!("you")),
+        ("/stages/2/lead", json!("codex")),
+        ("/stages", json!([{"step":"review","lead":"team"}])),
+    ] {
+        let mut bad = example_plan();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(create(&mut rooms, bad).is_err(), "{path}");
+        assert!(rooms.0.is_empty());
+    }
+    create(&mut rooms, example_plan()).unwrap();
+    let room = &rooms.0[0];
+    assert_eq!(room.snapshot()["plan"]["revision"], 1);
+    assert!(
+        room.pipeline.is_none()
+            && room.team.is_none()
+            && room.starts.is_empty()
+            && room.entries.is_empty()
+    );
+}
+
+#[test]
+fn human_plan_survives_a_restart_and_is_context_only() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let set = Action {
+        plan: Some(serde_json::from_value(example_plan()).unwrap()),
+        ..window("set_plan")
+    };
+    for chat in [&codex, &claude] {
+        assert!(rooms.process(chat, "forged".into(), set.clone()).is_err());
+    }
+    assert!(rooms.human(&id, set.clone()).unwrap().1.is_empty());
+    assert!(rooms.human(&id, set.clone()).is_err());
+    assert!(!rooms.0[0].delegate);
+    assert!(rooms.0[0].starts.is_empty() && rooms.0[0].merges.is_empty());
+    let p = rooms.0[0].snapshot()["plan"].clone();
+    for chat in [&codex, &claude] {
+        let a = rooms
+            .process(chat, "read".into(), window("check"))
+            .unwrap()
+            .0;
+        assert_eq!(a["plan"], p);
+        assert!(a["userTask"].is_null());
+    }
+    let (_, notices) = rooms.human(&id, start_action("both")).unwrap();
+    for n in notices {
+        let a = rooms
+            .process(&n.target, "accept".into(), pickup(&n))
+            .unwrap()
+            .0;
+        assert_eq!(a["plan"], p);
+        assert_eq!(a["userTask"]["id"], n.entry);
+    }
+    let saved = serde_json::to_value(rooms.0[0].saved().unwrap()).unwrap();
+    let restore = |v| state::Room::restore(serde_json::from_value(v).unwrap());
+    let restored = restore(saved.clone()).unwrap();
+    assert_eq!(restored.snapshot()["plan"], p);
+    let mut changed = saved.clone();
+    changed["plan"]["stages"][0]["lead"] = json!("stranger");
+    assert!(restore(changed).is_none());
+    let mut legacy = saved;
+    legacy.as_object_mut().unwrap().remove("plan");
+    assert!(restore(legacy).unwrap().snapshot()["plan"].is_null());
+}
+
+#[test]
+fn cached_helpers_can_track_without_new_permissions_or_forging_a_receipt() {
+    let (mut rooms, codex, claude) = paired();
+    let legacy = |marker: &str, task: Option<u64>| {
+        pipeline::compatible_update(
+            Action {
+                file: Some(format!("pipeline://{marker}")),
+                reply_to: task,
+                ..text("update", "", "Show changes")
+            },
+            false,
+        )
+        .unwrap()
+    };
+    rooms
+        .process(&codex, "name".into(), legacy("name", None))
+        .unwrap();
+    let id = rooms.0[0].snapshot()["pipeline"]["task"].as_u64().unwrap();
+    assert!(rooms
+        .process(
+            &codex,
+            "wrong".into(),
+            legacy("build/passed/bbb1111", Some(id + 1))
+        )
+        .is_err());
+    rooms
+        .process(
+            &codex,
+            "build".into(),
+            legacy("build/passed/bbb1111", Some(id)),
+        )
+        .unwrap();
+    assert!(rooms
+        .process(
+            &codex,
+            "self-review".into(),
+            legacy("review/passed/bbb1111", Some(id))
+        )
+        .is_err());
+    rooms
+        .process(
+            &claude,
+            "join".into(),
+            legacy("review/passed/bbb1111", Some(id)),
+        )
+        .unwrap();
+    rooms
+        .process(
+            &codex,
+            "claimed".into(),
+            legacy("merge/passed/bbb1111", Some(id)),
+        )
+        .unwrap();
+    assert_eq!(
+        rooms.0[0].snapshot()["pipeline"]["steps"][5]["verified"],
+        false
+    );
+    assert!(rooms
+        .process(&codex, "wrong-work".into(), legacy("finish", Some(id + 1)))
+        .is_err());
+    for c in [&codex, &claude] {
+        rooms
+            .process(c, c.name().into(), legacy("finish", Some(id)))
+            .unwrap();
+    }
+    let done = rooms.0[0].snapshot()["pipeline"].clone();
+    assert_eq!(done["state"], "finished");
+    rooms
+        .process(&claude, "general".into(), action("update"))
+        .unwrap();
+    assert!(rooms
+        .process(
+            &codex,
+            "late".into(),
+            legacy("test/passed/bbb1111", Some(id))
+        )
+        .is_err());
+    assert_eq!(rooms.0[0].snapshot()["pipeline"], done);
+    assert!(
+        rooms.0[0].team.is_none() && rooms.0[0].merges.is_empty() && rooms.0[0].starts.is_empty()
+    );
+    for value in ["approve", "finish", "start_work", "merge/verified/abc1234"] {
+        let a = Action {
+            file: Some(format!("pipeline://{value}")),
+            ..action("update")
+        };
+        assert!(pipeline::compatible_update(a.clone(), false).is_err());
+        assert!(pipeline::compatible_update(a, true).is_err());
+    }
 }
 
 fn merge_request(text: &str) -> Action {

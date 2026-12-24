@@ -1,3 +1,5 @@
+import {defaultPlan, planError, type Plan} from "./pipelineView";
+import {PlanFields} from "./RoomPlan";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, isMock, pollCrew, type RoomRequest } from "./api";
 import { harnessLogo } from "./logos";
@@ -26,6 +28,7 @@ export type Room = {
   paused: boolean; pending: number | null;
   requests?: number[];
   mergeRequests?: MergeRequest[];
+  plan?: Plan | null;
   pipeline?: Pipeline | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
@@ -39,6 +42,8 @@ type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "rec
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
   { action:"start_work"; target:Target; text:string } |
+  { action:"set_plan"; plan:Plan } |
+  { action:"close_work"; reply_to:number } |
   { action:"cancel_start"; target:Seat; reply_to:number } |
   { action: "task"; text: string; target: Seat } |
   { action: "manager"; target: Seat } |
@@ -79,21 +84,22 @@ function SetupHelp({ command }: { command: string }) {
   </details>;
 }
 
-type Create = (goal: string, manager: Provider) => Promise<void>;
+type Create = (goal: string, manager: Provider, plan:Plan) => Promise<void>;
 const providers = ["codex", "claude"] as const;
 
 export function Start({ command, create, cancel, storageWarning }: { command: string; create: Create; cancel?: () => void; storageWarning?: string | null }) {
   const [manager, choose] = useState<Provider>("codex");
   const [goal, change] = useState("");
+  const [plan,design]=useState(defaultPlan);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const invalid = redact(goal) !== goal || new TextEncoder().encode(goal.trim()).length > 160;
   return <form className="rm-start" onSubmit={async e => {
     e.preventDefault();
-    if (busy || invalid || !goal.trim()) return;
+    if (busy || invalid || planError(plan) || !goal.trim()) return;
     setBusy(true);
     setError("");
-    try { await create(goal.trim(), manager); }
+    try { await create(goal.trim(), manager, plan); }
     catch (e) { setError(typeof e === "string" ? e : "Check your room list before trying again."); }
     finally { setBusy(false); }
   }}>
@@ -106,15 +112,16 @@ export function Start({ command, create, cancel, storageWarning }: { command: st
     </label>
     {invalid && <p role="alert">Use a shorter goal without credentials.</p>}
     <fieldset className="rm-manager">
-      <legend>Who manages the room?</legend>
+      <legend>Which agent coordinates the chats?</legend>
       <div>{providers.map(p =>
         <button type="button" key={p} disabled={busy} aria-pressed={manager === p} onClick={() => choose(p)}>
           {harnessLogo(p,19)}{names[p]}{manager === p && <span aria-hidden="true">✓</span>}
         </button>)}</div>
-      <small>You assign work until you delegate it.</small>
+      <small>You own the plan and decide who gets work.</small>
     </fieldset>
+    <PlanFields plan={plan} change={design} disabled={busy}/>
     <div className="rm-actions">
-      <Button type="submit" disabled={busy || invalid || !goal.trim()}>Create room</Button>
+      <Button type="submit" disabled={busy || invalid || !!planError(plan) || !goal.trim()}>Create room</Button>
       {cancel && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>}
     </div>
     {error && <div className="rm-alert" role="alert">{error}</div>}
@@ -181,7 +188,8 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
   const action = draft.text ? "Continue draft" : m.task ? "Change task" : "Assign task";
   const [expanded, expand] = useState(false);
   const invalid = new TextEncoder().encode(draft.text.trim()).length > 1000 || redact(draft.text) !== draft.text;
-  const headline = shared ? "" : m.task || (incoming ? (incoming.kind === "review" ? "Review for " : "Question from ") + names[incoming.from] : "");
+  const tracked=room.pipeline?.source==="named" && room.pipeline.state==="active" && room.pipeline.people?.find(p=>p.name===key);
+  const headline = shared ? "" : (tracked ? room.pipeline?.title : m.task) || (incoming ? (incoming.kind === "review" ? "Review for " : "Question from ") + names[incoming.from] : "");
   const excerpt = report?.entry ?? incoming;
   const date = excerpt && new Date(excerpt.at);
   const label = report?.label ?? (incoming?.kind === "review" ? "Review request" : "Open question");
@@ -189,7 +197,7 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
     <header>{harnessLogo(m.provider, 23)}
       <strong>{name}</strong>
       <small>{room.manager === key ? "Manager" : "Worker"}</small>
-      {m.done && !pickup && <span className="rm-state" data-tone="ok">Reported done</span>}
+      {(tracked ? tracked.done : m.done) && !pickup && <span className="rm-state" data-tone="ok">Reported done</span>}
       {pickup && <Button variant="secondary" size="sm" disabled={disabled} aria-label={"Cancel start for "+name}
         onClick={()=>post({action:"cancel_start", target:key, reply_to:pickup.entry})}>Cancel start</Button>}
     </header>
@@ -361,10 +369,10 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
   const [roles, setRoles] = useState(false);
   const connected = !room.paused && room.members.every(m => m.connected !== false);
   const requests = openRequests(room);
-  const shared = sharedAssignment(room);
+  const shared = room.pipeline?.state && (room.pipeline.state!=="active" || room.pipeline.source==="named") ? undefined : sharedAssignment(room);
   const rows = activityByChat(room, agents);
   return <>
-    <RoomPipeline key={"pipeline-" + (room.pipeline?.task ?? "empty")} room={room} openEntry={showRequest}/>
+    <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>
     <Activity rows={rows} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>
@@ -720,7 +728,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
           <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
             {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
-            {kinds[e.kind] && <small>{kinds[e.kind]}</small>}
+            {e.kind==="plan" ? <small>Room plan</small> : kinds[e.kind] && <small>{kinds[e.kind]}</small>}
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
             <ReplyContext entry={e} room={room} />
             <p>{e.text}</p>
@@ -777,6 +785,7 @@ export function roomStatus(room: Room) {
   if (room.pendingStarts?.length) return { label: "Awaiting pickup", tone: "info" };
   const request = openRequests(room)[0];
   if (request) return { label: (request.kind === "review" ? "Review by " : "Waiting for ") + names[request.to], tone: "info" };
+  if (room.pipeline?.state==="active") return {label:"Tracking work",tone:"info"};
   if (room.members.every(m => !m.task)) return { label: "Ready for tasks", tone: "ok" };
   return { label: "Paired", tone: "ok" };
 }
@@ -888,8 +897,8 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     select(next);
     top.current?.scrollIntoView({block:"start"});
   }, []);
-  const create: Create = async (goal, manager) => {
-    const room = await call<string>("mission_create", { goal, manager });
+  const create: Create = async (goal, manager, plan) => {
+    const room = await call<string>("mission_create", { goal, manager, plan });
     await refresh(() => true);
     open(room);
   };

@@ -88,7 +88,8 @@ for (const { manager, codeMode = false, firstJoin } of [
     const concern = Promise.withResolvers(), reply = Promise.withResolvers(), done = Promise.withResolvers();
     const restarted = Promise.withResolvers();
     const pickup = Promise.withResolvers(), collected = Promise.withResolvers();
-    const gates = [invite, joined, assigned, concern, reply, done, restarted, pickup, collected];
+    const built = Promise.withResolvers();
+    const gates = [invite, joined, assigned, concern, reply, done, restarted, pickup, collected, built];
     async function requestStart() {
       const issued = once(signals, "line");
       host.stdin.write("start-fixture\n");
@@ -199,12 +200,17 @@ for (const { manager, codeMode = false, firstJoin } of [
             assert.equal(card.id, undefined);
             assert.ok(!saved().includes("mergeRequests"));
           }
-          const claimed = !!setup && step === (first ? 8 : 7);
+          const pictureSent = !!setup && step === (first ? 8 : 7);
+          const claimed = !!setup && step === (first ? 9 : 8);
           if (setup && step === (first ? 7 : 6)) {
             assert.equal(state.room, roomId);
             assert.equal(state.userTask?.for, provider);
             assert.equal(state.userTask?.text, "Test the discount total");
             assert.equal(state.userTask?.id, (await pickup.promise)[provider].reply_to);
+            assert.deepEqual(state.plan, {
+              revision: 1, outcome: "Verify the discount total",
+              stages: [{ step:"build", lead:"codex" }, { step:"review", lead:"claude" }],
+            });
             assert.ok(!state.recent && !state.pending);
             const task = state.userTask.id;
             const out = join(home,"Library/Application Support/com.sizo.agentcrew/rooms/exports",roomId,provider,String(task));
@@ -213,9 +219,14 @@ for (const { manager, codeMode = false, firstJoin } of [
             writeFileSync(join(out, "result.png"),png,{mode:0o600});
             return { action:"update", file:"picture:result.png", reply_to:task, text:"Discount preview" };
           }
-          if (claimed) {
+          if (pictureSent) {
             assert.equal(state.recent[0].image?.kind,"image/png");
             assert.equal(state.recent[0].from,provider);
+            assert.equal(state.recent[0].reply_to, state.pipeline.task);
+            assert.equal(state.pipeline.task, (await pickup.promise)[provider].reply_to);
+            const preview = state.recent[0].text;
+            assert.match(preview, /^Discount preview/);
+            assert.equal(state.pipeline.people.find(p => p.name === provider)?.note, preview);
             assert.ok(!JSON.stringify(body).includes("iVBORw0KGgo"));
             assert.ok(!saved().includes("iVBORw0KGgo"));
             if (provider === "codex") {
@@ -227,6 +238,28 @@ for (const { manager, codeMode = false, firstJoin } of [
               }
               assert.ok(left.filter(id => id.startsWith("agent-crew.check.")).length <= expected, "Notices piled up: " + left);
               if (first) assert.deepEqual(left, []);
+            }
+            if (provider === "claude") await built.promise;
+            return {
+              action:"update", step:provider === "codex" ? "build" : "review",
+              status:"passed", version:"abc1234",
+              text:preview + (provider === "codex" ? " · Built the app" : " · Reviewed the build"),
+            };
+          }
+          if (claimed) {
+            const stages = state.pipeline.steps;
+            const build = stages.find(s => s.step === "build");
+            assert.equal(build.state, "passed");
+            assert.equal(build.by, "codex");
+            assert.equal(build.version, "abc1234");
+            if (provider === "codex") built.resolve();
+            else {
+              const review = stages.find(s => s.step === "review");
+              assert.equal(review.by, "claude");
+              assert.equal(review.version, build.version);
+              assert.equal(review.state, "passed");
+              assert.equal(state.pipeline.people.length, 2);
+              assert.equal(stages.find(s => s.step === "merge").state, "waiting");
             }
           }
           if (first) {

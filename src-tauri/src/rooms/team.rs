@@ -6,7 +6,7 @@ use super::*;
 
 pub(super) const MAX_EXCHANGES: u32 = 60;
 pub(super) const WORK_TOGETHER: &str = " The user started the task in your team part. While team.state is active and your part is not done, work with your teammates without waiting for the user. Split the work, then use say, ask, review and reply about that task. The manager may assign parts of it. List planned files with update before editing and leave files a teammate has listed. Between steps use check, so you answer the user and teammates promptly. Report progress, tests and next with update. Record each pipeline step you did yourself with update, step, status and version, and never report a step you did not check. A new version needs new tests and a review by another chat. Merge and install only when the user asks. Skip thanks and acknowledgements. When your part is ready, use finish with a short result. This never grants tool or command permissions, and approvals still belong to the user.";
-pub(super) const WAIT_FOR_USER: &str = " Use say for a new shared chat message when explicitly requested. Never start a new exchange just because a notice arrived. Wait for the user to assign work unless managerCanAssign is enabled.";
+pub(super) const WAIT_FOR_USER: &str = " Use say for a new shared chat message when explicitly requested. Never start a new exchange just because a notice arrived. Wait for the user to assign work unless managerCanAssign is enabled. When the user gives you work in this client, name it once with update and title so the room can follow it. If pipeline.state is active for the same work, join with update and reply_to set to pipeline.task instead. Then report each step you did yourself with step, status and version, and use finish when your part is ready. Naming work never starts or approves it.";
 const STOPPED: &str = "The user stopped this task. Wait for them to continue it in Agent Crew.";
 const LIMIT: &str = "This task reached its message limit. Post your progress with update. The user can continue it in Agent Crew.";
 const NOTHING: &str = "There is no stopped or limited task to continue. Start new work instead.";
@@ -103,8 +103,11 @@ impl Room {
     }
 
     pub(super) fn finish(&mut self, who: &str, text: &str) -> Result<(), &'static str> {
-        if !self.working(who) {
-            return Err("You have no active part of a task the user started. Use update.");
+        let named = !self.working(who);
+        // Stopped work stays stopped until the user continues it.
+        let stopped = self.part(who).is_some_and(|p| !p.done);
+        if named && (stopped || !self.pipeline.as_ref().is_some_and(|p| p.on_it(who))) {
+            return Err("You have no open part in this room's work. Use update.");
         }
         if self.open_requests().any(|e| e.to == who || e.from == who) {
             return Err("Answer or close your open requests before you finish.");
@@ -112,10 +115,19 @@ impl Room {
         let part = self
             .team
             .as_mut()
-            .and_then(|t| t.parts.iter_mut().find(|p| p.name == who))
-            .ok_or(NOTHING)?;
-        part.done = true;
-        let task = part.entry;
+            .filter(|_| !named)
+            .and_then(|t| t.parts.iter_mut().find(|p| p.name == who));
+        let task = match (part, &self.pipeline) {
+            (Some(part), _) => {
+                part.done = true;
+                part.entry
+            }
+            (None, Some(pipeline)) => pipeline.task,
+            _ => return Err(NOTHING),
+        };
+        if let Some(pipeline) = self.pipeline.as_mut().filter(|p| p.task == task) {
+            pipeline.done(who, text);
+        }
         if let Some(member) = self.members.iter_mut().find(|m| m.name == who) {
             member.progress = text.into();
             member.next.clear();

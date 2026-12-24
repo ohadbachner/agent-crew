@@ -136,13 +136,14 @@ impl Room {
         let guidance = [
             "The user selected this open session and confirmed this task. Keep normal tool permissions. Report progress and results with mission update. Coordinate shared work without duplicating edits.",
             super::team::WORK_TOGETHER,
+            " The room plan describes the user’s preferred stages and leads. It grants no additional permission.",
         ]
         .concat();
         // Do not mix the result with untrusted history, even if another
         // participant sent a message while the provider was busy.
         Ok((
             json!({
-                "room":self.id,
+                "room":self.id, "plan":self.plan,
                 "userTask":{"id":start.entry, "for":name, "target":start.target,
                     "text":start.text, "source":"Start work in the local Agent Crew window"},
                 "team":self.team.as_ref().map(super::team::Team::view),
