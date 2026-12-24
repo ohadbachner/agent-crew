@@ -17,6 +17,7 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
             "claude_desktop_config.json",
         ),
         "cursor" => (&[".cursor"], "mcp.json"),
+        "grok" => (&[".grok"], "config.toml"),
         "gemini" => (&[".gemini"], "settings.json"),
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
@@ -40,6 +41,33 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
         helper["tools"] = json!(["mission_link"]);
     }
     let sample = json!({"mcpServers":{"agent_crew":helper}});
+    let snippet = (target == "grok").then(|| {
+        format!(
+            "[mcp_servers.agent_crew]\ncommand = {}\nargs = {}",
+            helper["command"], helper["args"]
+        )
+    });
+    let contents = match &snippet {
+        Some(s) => s.clone(),
+        None => serde_json::to_string_pretty(&sample)?,
+    };
+    let configured = |file: fs::File| {
+        let mut input = String::new();
+        if file
+            .take(1024 * 1024 + 1)
+            .read_to_string(&mut input)
+            .is_err()
+            || input.len() > 1024 * 1024
+        {
+            return false;
+        }
+        if target == "grok" {
+            toml::from_str::<Value>(&input).is_ok_and(|v| v["mcp_servers"]["agent_crew"] == helper)
+        } else {
+            serde_json::from_str::<Value>(&input)
+                .is_ok_and(|v| v["mcpServers"]["agent_crew"] == helper)
+        }
+    };
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -71,16 +99,13 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
                     {
                         return Err(io::ErrorKind::AlreadyExists.into());
                     }
-                    writeln!(out, "{sample:#}")?;
+                    writeln!(out, "{contents}")?;
                     out.sync_all()?;
                     "ready"
                 } else {
                     "empty"
                 }
-            } else if meta.len() <= 1024 * 1024
-                && serde_json::from_reader::<_, Value>(file.take(1024 * 1024))
-                    .is_ok_and(|v| v["mcpServers"]["agent_crew"] == helper)
-            {
+            } else if meta.len() <= 1024 * 1024 && configured(file) {
                 "ready"
             } else {
                 "manual"
@@ -88,7 +113,7 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             if install {
-                store::write(&path, &serde_json::to_vec_pretty(&sample)?, false)?;
+                store::write(&path, contents.as_bytes(), false)?;
                 "ready"
             } else {
                 "empty"
@@ -96,7 +121,7 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
         }
         Err(e) => return Err(e),
     };
-    Ok(json!({"state":state,"path":path,"sample":sample}))
+    Ok(json!({"state":state,"path":path,"sample":sample,"snippet":snippet}))
 }
 
 #[tauri::command]
@@ -137,6 +162,7 @@ fn setup_creates_only_the_chosen_server_and_respects_user_files() {
         ),
         ("cursor", ".cursor/mcp.json"),
         ("gemini", ".gemini/settings.json"),
+        ("grok", ".grok/config.toml"),
     ] {
         let before = setup(app, false).unwrap();
         assert_eq!(before["state"], "empty");
@@ -149,8 +175,13 @@ fn setup_creates_only_the_chosen_server_and_respects_user_files() {
         }
         assert_eq!(setup(app, true).unwrap()["state"], "ready");
         let contents = fs::read(path).unwrap();
-        let config = serde_json::from_slice::<Value>(&contents).unwrap();
-        let server = &config["mcpServers"]["agent_crew"];
+        let server = if app == "grok" {
+            let contents = std::str::from_utf8(&contents).unwrap();
+            assert_eq!(before["snippet"], contents);
+            toml::from_str::<Value>(contents).unwrap()["mcp_servers"]["agent_crew"].clone()
+        } else {
+            serde_json::from_slice::<Value>(&contents).unwrap()["mcpServers"]["agent_crew"].clone()
+        };
         assert_eq!(server["command"], json!(exe));
         assert_eq!(server["args"], json!(["--mission-link", app]));
         if app == "copilot" {

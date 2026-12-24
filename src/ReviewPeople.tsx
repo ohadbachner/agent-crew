@@ -59,7 +59,7 @@ export function ReviewPeople({requester,connected,people,items,file,partial,all,
 }) {
   const authors=gitCredits(items);
   return <div className="rv-list rv-people" tabIndex={0}>
-    {connected?.length ? <p>Connected in this room <strong>{connected.join(", ")}</strong></p> : null}
+    {connected?.length ? <p>Connected in this crew <strong>{connected.join(", ")}</strong></p> : null}
     {requester && <p>Merge requested by <strong>{requester}</strong></p>}
     {!people ? <p role="status">GitHub credits unavailable. {link()}</p> : <>
       <p>Pull request opened by <bdi>{people.opened??"Unknown"}</bdi></p>

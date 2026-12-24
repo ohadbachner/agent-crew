@@ -21,8 +21,8 @@ impl Store {
 const VERSION: u32 = 1;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 const TEMP_MARK: &str = "user.com.sizo.agentcrew.room-save-v1";
-const LOAD_FAILED: &str = "Agent Crew couldn’t read saved rooms. New rooms are temporary. The original file won’t expire while unreadable. To start fresh, quit Agent Crew and move rooms.json out of ~/Library/Application Support/com.sizo.agentcrew/rooms/ in Finder.";
-const SAVE_FAILED: &str = "Agent Crew couldn’t save room changes. Keep the app open and check rooms.json and available disk space. Agent Crew will retry.";
+const LOAD_FAILED: &str = "Agent Crew couldn’t read saved crews. New crews are temporary. The original file won’t expire while unreadable. To start fresh, quit Agent Crew and move rooms.json out of ~/Library/Application Support/com.sizo.agentcrew/rooms/ in Finder.";
+const SAVE_FAILED: &str = "Agent Crew couldn’t save crew changes. Keep the app open and check rooms.json and available disk space. Agent Crew will retry.";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +56,8 @@ impl SavedMember {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SavedRoom {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subcrews: Vec<super::subcrews::Group>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracking: Option<super::tracking::Tracker>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -48,7 +48,7 @@ function observedAction(name: string) {
     case "web__run": case "WebSearch": case "WebFetch":
       return "Checking a source";
     case "mcp__agent_crew__mission":
-      return "Checking the room";
+      return "Checking the crew";
   }
 }
 

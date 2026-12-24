@@ -122,7 +122,7 @@ export function Reviews({ agents = [], only, room = false, roomName }: {
   const pace = room ? null : <ApprovalNotice />;
   if (!pending.length && !notice) return pace;
   return (
-    <section ref={panel} className="reviews" data-room={room} aria-label={room ? "Approvals in this room" : "Live requests"}>
+    <section ref={panel} className="reviews" data-room={room} aria-label={room ? "Approvals in this crew" : "Live requests"}>
       {pace}
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
       {active ? <Review key={active.id} request={active} automatic={automatic === active.id} title={title(active)} name={roomName?.(active)} queueSize={room ? pending.length : undefined} onBack={() => setSelected("")}

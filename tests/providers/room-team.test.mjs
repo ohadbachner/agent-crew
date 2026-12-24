@@ -169,7 +169,7 @@ approval_mode = "approve"
     };
   }
   const links=[];
-  for(const name of ["antigravity","devin"]) {
+  for(const name of ["antigravity","devin","grok"]) {
     const send=companion(name);
     const call=args=>send("tools/call",{name:"mission_link",arguments:args});
     const {code}=await tell(name);
@@ -190,6 +190,7 @@ approval_mode = "approve"
     assert.ok(file.includes(mission));
     assert.match(mission,/antigravity checked checkout/);
     assert.match(mission,/devin checked checkout/);
+    assert.match(mission,/grok checked checkout/);
   }
   await tell("pause-fixture");
   for(const call of links) assert.equal((await call({action:"check"})).isError,true);

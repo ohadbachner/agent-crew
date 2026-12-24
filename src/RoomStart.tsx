@@ -24,7 +24,7 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
         {harnessLogo(m.provider,16)}<b>{names[seat(m)]}</b>
         <span title={line.label.length > 24 || line.label.includes(" · ") ? line.label : undefined}>{line.label.split(" · ", 1)[0]}</span>
         {line.time && <small>{line.time}</small>}
-        {native && <small className="rp-jump">If there’s no room prompt, open {names[seat(m)]} · chat ending in <code>{m.id.slice(-6)}</code></small>}
+        {native && <small className="rp-jump">If there’s no crew prompt, open {names[seat(m)]} · chat ending in <code>{m.id.slice(-6)}</code></small>}
       </div>;
     })}
     {room.links && inviteOptions(ready,room.links).map(target=>{
@@ -71,7 +71,7 @@ export function StartWork({room, initial, busy, error, close, start}: {
       <textarea disabled={busy} value={text} onChange={e=>change(e.target.value)} rows={3}
         placeholder="For example, Codex builds the settings page and Claude reviews the changes."/>
     </label>
-    <small>Shared with the room. Only {selected.map(m=>titles[seat(m)]+" · "+m.id.slice(-6)).join(", ")} will receive the start request. Normal tool permissions apply.</small>
+    <small>Shared with the crew. Only {selected.map(m=>titles[seat(m)]+" · "+m.id.slice(-6)).join(", ")} will receive the start request. Normal tool permissions apply.</small>
     {invalid && <p role="alert">Use one line of up to 1,000 bytes without credentials.</p>}
     {blocked ? <p role="alert">Reconnect all chats and resume sharing first.</p> :
       waiting ? <p role="alert">A selected chat has a pending start. Wait for pickup or cancel it first.</p> :

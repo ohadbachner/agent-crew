@@ -8,7 +8,7 @@ use std::time::Instant;
 
 // Long enough to read the changes before deciding.
 const TTL: Duration = Duration::from_secs(1800);
-const STALE: &str = "That merge request is no longer available. Check the room.";
+const STALE: &str = "That merge request is no longer available. Check the crew.";
 
 // Some clients cache the MCP action enum for the lifetime of the chat.
 // Accept an explicit marker that cannot be a valid planned file, only after
@@ -106,7 +106,7 @@ impl Room {
             || self.members.iter().any(|m| !m.connected)
             || self.team.as_ref().is_some_and(|t| t.stopped)
         {
-            return Err("Reconnect and resume the room before requesting a merge.");
+            return Err("Reconnect and resume the crew before requesting a merge.");
         }
         if a != &(Action {
             action: "request_merge".into(),
@@ -133,7 +133,7 @@ impl Room {
             .any(|m| m.by == who || (pull.is_some() && m.pull == pull))
         {
             return Err(
-                "A merge request is already pending for this chat or pull request. Check the room.",
+                "A merge request is already pending for this chat or pull request. Check the crew.",
             );
         }
         let work = self.work_of(who);

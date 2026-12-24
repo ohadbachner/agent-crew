@@ -40,13 +40,13 @@ test("both tool commands quote the same installed path", () => {
 
 test("creating a room uses the app and requires a goal", () => {
   const html = renderToStaticMarkup(createElement(ui.Start, { command: "/app", create: async () => {}, cancel: () => {} }));
-  assert.match(html, /Room goal/);
+  assert.match(html, /Crew goal/);
   assert.match(html, /Which agent coordinates the chats/);
   assert.match(html, /You own the plan/);
   for (const label of ["Plan only","Build &amp; review","Full release","Stages and leads","What does done look like?"])
     assert.ok(html.includes(label),label);
   assert.match(html, /type="submit"[^>]*disabled/);
-  assert.match(html, /Create room/);
+  assert.match(html, /Create crew/);
   assert.match(html, /Cancel/);
   assert.doesNotMatch(html, /Use the Agent Crew mission tool to invite/);
 });
@@ -179,7 +179,7 @@ test("the picker searches only goal, project and room ID and never falls back to
   assert.equal(ui.selectedRoom([room], room.id), room);
   assert.equal(ui.selectedRoom([room], "expired"), undefined);
   const html = renderToStaticMarkup(createElement(ui.RoomList, {rooms:[room],id:room.id,open:()=>{}}));
-  assert.match(html, /Find a room/);
+  assert.match(html, /Find a crew/);
   assert.match(html, /Needs you/);
   assert.doesNotMatch(html, /0123456789AF|Refunds/);
 });
@@ -394,18 +394,18 @@ test("linked apps are optional and only their shared reports appear in Recent ac
   assert.equal(ui.newActivity(room,3),2);
 });
 
-test("settings offer all six app connectors while rooms only invite configured apps", async () => {
+test("settings offer all seven app connectors while rooms only invite configured apps", async () => {
   const {LinkedApps,apps} = await server.ssrLoadModule("/src/LinkedApps.tsx");
   const {InviteApps,inviteOptions} = await server.ssrLoadModule("/src/RoomLinks.tsx");
   const catalog = renderToStaticMarkup(createElement(LinkedApps));
-  assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI"]);
+  assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI","Grok Build"]);
   for(const name of Object.values(apps)) assert.ok(catalog.includes("Add "+name));
   assert.doesNotMatch(catalog,/Invite apps|Copy for/);
   const render = (ready,links=[]) => renderToStaticMarkup(createElement(InviteApps,{ready,links,disabled:false,post:async()=>true}));
   assert.equal(render([]),"");
   const panel = render(["antigravity","devin"]);
-  assert.match(panel,/Add Antigravity to room/);
-  assert.match(panel,/Add Devin to room/);
+  assert.match(panel,/Add Antigravity to crew/);
+  assert.match(panel,/Add Devin to crew/);
   assert.match(catalog,/Codex and Claude Code/);
   const offline=render(["devin"],[{app:"devin",status:"offline",task:"Test the handoff",lastSeen:123}]);
   assert.match(offline,/Reconnect Devin/);
@@ -415,7 +415,7 @@ test("settings offer all six app connectors while rooms only invite configured a
   assert.match(linked,/Last seen/);
   assert.doesNotMatch(linked+panel+offline,/min left|idle|expires|Invite apps|MCP/);
   assert.match(render([], [{app:"devin",status:"invited",code:"once"}]),/Copy for Devin/);
-  assert.doesNotMatch(panel,/Set up|Cursor|Copilot|Gemini|Claude Desktop/);
+  assert.doesNotMatch(panel,/Set up|Cursor|Copilot|Gemini|Claude Desktop|Grok/);
   // Removing a config outside the app must leave existing links revocable.
   assert.deepEqual(inviteOptions(["devin"],[{app:"gemini",code:null,seconds:60}]),["devin","gemini"]);
   assert.match(render([], [{app:"desktop",code:null,seconds:60}]),/Claude Desktop/);
@@ -446,4 +446,22 @@ test("Linear setup stays in Settings while rooms display tracker status", async 
   const html=show({...fixture(),tracking:{project:"Product",issue:"ENG-2",state:"Synced"}});
   assert.match(html,/ENG-2.+Synced/s);
   assert.doesNotMatch(html,/Connect Linear|Find project|Stop tracking|Copy commands/);
+});
+
+test("subcrew plans show goals and responsibilities while protecting membership changes",async()=>{
+  const {participants,planProblem}=await server.ssrLoadModule("/src/Subcrews.tsx");
+  const plan={name:"Launch",goal:"Verify checkout",parts:[{name:"grok",since:9,task:"Check receipts"}],id:10,revision:10,done:false};
+  const room={...fixture(),subcrews:[plan],links:[
+    {app:"grok",status:"linked",lastSeen:42,sinceEntry:9},
+    {app:"devin",status:"invited",lastSeen:0,sinceEntry:9}
+  ]};
+  assert.deepEqual(participants(room).map(p=>p.name),["codex","claude","grok"]);
+  assert.equal(planProblem(room,plan),"");
+  assert.match(planProblem(room,{...plan,id:0}),/different name/);
+  assert.match(planProblem(room,{...plan,revision:9}),/changed/);
+  assert.match(planProblem({...room,links:[]},plan),/changed/);
+  assert.match(planProblem({...room,links:[{...room.links[0],sinceEntry:11}]},plan),/changed/);
+  const html=show(room);
+  for(const text of ["Subcrews","Launch","Verify checkout","Planned","Grok Build","Check receipts","Mark complete"])assert.ok(html.includes(text),text);
+  assert.match(show({...room,subcrews:[{...plan,done:true}]}),/Reopen/);
 });

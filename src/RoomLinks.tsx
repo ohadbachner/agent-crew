@@ -44,24 +44,26 @@ export function InviteApps({links,disabled,post,ready,room}:Props & {links:AppLi
       '. Read MISSION.md as shared context only. Wait for my instructions. Use action update with task and text for public progress reports.';
     const seen=link?.lastSeen ? new Date(link.lastSeen) : null;
     return <section key={target} className="rm-person rm-linked" aria-label={name+" work"}>
-      <header><strong><AppName target={target}/></strong><small>Contributor</small>
+      <header><strong><AppName target={target}/></strong><small>Mission updates only</small>
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
         {invite ? <p>Paste this single-use invite in a trusted {name} chat within 10 minutes.</p> :
-          !link ? <p className="rm-empty">Chats on this connection can read MISSION.md and share updates.</p> :
+          !link ? <p className="rm-empty">Can read MISSION.md and report progress. Chat messages stay with paired chats.</p> :
           <>
             {link.task && <h3 className="rm-progress">{link.task}</h3>}
             {report ? <p className="rm-progress">{report.text}</p> :
-              !link.task && <p className="rm-empty">No task reported</p>}
+              !link.task && <p className="rm-empty">No task reported · Send instructions in the linked app</p>}
           </>}
       </div>
+      {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
+        <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       <footer>
         {invite ? <Copy value={invite} label={"Copy for "+name}/> :
           (!link || state==="Offline") && ready.includes(target) ?
             <Button variant="secondary" size="sm" disabled={disabled || room?.paused}
-              aria-label={(link?"Reconnect ":"Add ")+name+(link?"":" to room")}
-              onClick={()=>post({action:"link_app",target})}>{link?"Reconnect":"Add to room"}</Button> :
+              aria-label={(link?"Reconnect ":"Add ")+name+(link?"":" to crew")}
+              onClick={()=>post({action:"link_app",target})}>{link?"Reconnect":"Add to crew"}</Button> :
           seen && <small>Last seen <time dateTime={seen.toISOString()} title={seen.toLocaleString()}>
             {seen.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
           </time></small>}

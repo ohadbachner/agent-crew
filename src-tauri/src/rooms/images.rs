@@ -116,7 +116,7 @@ impl Room {
         entry
             .and_then(|id| self.image(id))
             .map(Image::remove)
-            .ok_or("That image is no longer in the room.")
+            .ok_or("That image is no longer in the crew.")
     }
 }
 
@@ -275,7 +275,7 @@ impl Room {
         }
         if self.image_count() >= MAX_IMAGES {
             return Err(
-                "The room is full. Ask the user to remove a picture before sharing another.",
+                "The crew is full. Ask the user to remove a picture before sharing another.",
             );
         }
         let task = task.to_string();
@@ -314,7 +314,7 @@ impl Room {
         }
         // Leave at least half the image slots for pictures from the user.
         if count >= 2 {
-            return Err("You already have two pictures in this room.");
+            return Err("You already have two pictures in this crew.");
         }
         if total >= MAX_IMAGES / 2 {
             return Err("The chats already share four pictures. Ask the user to remove one.");

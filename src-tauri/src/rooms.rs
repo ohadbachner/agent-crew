@@ -15,6 +15,7 @@ mod pipeline;
 mod plan;
 mod state;
 mod store;
+mod subcrews;
 mod team;
 #[cfg(test)]
 mod tests;
@@ -467,6 +468,7 @@ pub fn fixture_host() -> io::Result<()> {
                 let (action, target, text) = match line.trim() {
                     "start-fixture" => ("start_work", "both", "Test the discount total"),
                     "helper-fixture" => ("invite_helper", "", ""),
+                    "grok" => ("link_app", "grok", ""),
                     "devin" => ("link_app", "devin", ""),
                     "antigravity" => ("link_app", "antigravity", ""),
                     "pause-fixture" => ("pause", "", ""),
