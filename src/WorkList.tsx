@@ -144,7 +144,7 @@ export function WorkList({view,rows,onSelect,onRoom,reset}: Omit<Props,"agents"|
   </section>;
 }
 
-export function Workspace({agents,filter,...props}: Props) {
+export function Workspace({agents,filter,scannedAt,...props}: Props & {scannedAt:number}) {
   const [data,set] = useState<{rooms:Room[];offline:boolean}>();
   useEffect(()=>pollCrew(async current=>{
     try {
@@ -155,8 +155,10 @@ export function Workspace({agents,filter,...props}: Props) {
     }
   }),[]);
   if (!data) return <p role="status">Loading work…</p>;
+  const fresh = Date.now() - scannedAt < 15_000;
   return <>
-    {data.offline && <p role="alert">Rooms unavailable. Showing local sessions only.</p>}
-    <WorkList {...props} rows={workRows(data.rooms,agents,filter)}/>
+    {data.offline && <p role="alert">Rooms unavailable.</p>}
+    {!fresh && <p role="status">Waiting for current local activity.</p>}
+    <WorkList {...props} rows={workRows(data.rooms,fresh ? agents : [],filter)}/>
   </>;
 }

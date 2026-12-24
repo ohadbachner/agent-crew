@@ -43,6 +43,9 @@ function matches(state: State, filter: Filter, open: boolean) {
 
 type Member = Room["members"][number];
 function roomState(r: Room, m: Member, agent: Agent | undefined, now: number): [State, string] {
+  if (m.done && (m.connected === false || r.paused) && !r.pendingStarts?.some(p=>seat(p)===seat(m))) {
+    return ["done", "Reported done"];
+  }
   if (m.connected === false) return ["waiting", "Reconnect"];
   if (r.paused) return ["idle", "Sharing paused"];
   if (r.members.length < 2) return ["waiting", "Invite a chat"];

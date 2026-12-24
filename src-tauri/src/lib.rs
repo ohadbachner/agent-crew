@@ -42,7 +42,7 @@ async fn get_crew(state: tauri::State<'_, Shared>, hours: Option<u32>) -> Result
         let running = procs::running_claude_sessions();
         let mut store = shared.lock().unwrap();
         let mut agents: Vec<Agent> = claude::scan(&mut store.files, since, now, &running);
-        agents.extend(codex::scan(&mut store.files, since, now, hours / 24 + 1));
+        agents.extend(codex::scan(&mut store.files, since, now));
         agents.extend(cursor::scan(since, now));
         agents.extend(local::scan(now));
         agents.iter_mut().for_each(model::finish);
@@ -135,7 +135,7 @@ pub fn dump(hours: i64) {
     let running = procs::running_claude_sessions();
     let mut files = HashMap::new();
     let mut agents = claude::scan(&mut files, since, now, &running);
-    agents.extend(codex::scan(&mut files, since, now, hours / 24 + 1));
+    agents.extend(codex::scan(&mut files, since, now));
     agents.extend(cursor::scan(since, now));
     agents.extend(local::scan(now));
     agents.iter_mut().for_each(model::finish);

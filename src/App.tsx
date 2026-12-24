@@ -262,9 +262,10 @@ export default function App() {
           page === "settings" ? <Settings onClose={() => setPage(home)} onUpdates={() => setPage("updates")} /> :
             page === "updates" ? <WhatsNew onClose={() => setPage(home)} /> : <DailyReport onClose={() => setPage(home)} />}
         </main> : <main key={view} className="crew" data-view={view}>
-          {!projects && <LoadingGrid />}
-          {projects && overview && !diagram &&
-            <Workspace view={overview} filter={filter} agents={all} onSelect={setSelected} onRoom={showRoom} reset={()=>setFilter("all")}/>}
+          {!projects && !error && <LoadingGrid />}
+          {(projects || error) && overview && !diagram &&
+            <Workspace view={overview} filter={filter} agents={all} scannedAt={error ? 0 : scannedAt}
+              onSelect={setSelected} onRoom={showRoom} reset={()=>setFilter("all")}/>}
           {projects && (!overview || diagram) && view !== "overlaps" && visible.length === 0 && (
             <EmptyState
               tall

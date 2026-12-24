@@ -127,14 +127,41 @@ test("only outdated task participants are named when reports are missing",()=>{
   const r=room();
   r.members[1].outdated=true;
   assert.match(pipeline.pipelineView(r).summary,/Test in progress/);
+  assert.equal(pipeline.pipelineView(r).reconnect,"Claude Code needs to reconnect to report steps");
+  r.team.parts[1].done=true;
+  assert.equal(pipeline.pipelineView(r).reconnect,"");
+  r.team.parts[1].done=false;
   r.pipeline.steps=[];
   assert.equal(pipeline.pipelineView(r).summary,"Claude Code needs to reconnect to report steps");
+  assert.equal(pipeline.pipelineView(r).reconnect,"");
   r.members[0].outdated=true;
   assert.equal(pipeline.pipelineView(r).summary,"Codex and Claude Code need to reconnect to report steps");
   r.team.parts.pop();
   assert.equal(pipeline.pipelineView(r).summary,"Codex needs to reconnect to report steps");
   r.members[0].outdated=false;
   assert.match(pipeline.pipelineView(r).summary,/Codex picked up the task/);
+});
+test("a restart does not send completed work back into Needs you",()=>{
+  const r=room();
+  r.paused=true;
+  for (const m of r.members) { m.done=true; m.connected=false; }
+  assert.deepEqual(ws.workRows([r],[],"needs",now),[]);
+  assert.deepEqual(ws.workRows([r],[],"open",now).map(w=>w.state),["done","done"]);
+  r.members[1].done=false;
+  assert.deepEqual(ws.workRows([r],[],"needs",now).map(w=>w.source),["claude"]);
+});
+test("a helper stays separate and a genuinely ambiguous room session still hides tool activity",()=>{
+  const owner=agent("id0","codex");
+  const helper=agent("child","codex");
+  helper.events[0].name="apply_patch";
+  const rows=ws.workRows([room()],[owner,helper],"open",now);
+  assert.equal(rows.find(w=>w.room&&w.source==="codex").status,"Using the terminal");
+  assert.equal(rows.find(w=>!w.room).status,"Editing files");
+  helper.id=owner.id;
+  const ambiguous=ws.workRows([room()],[owner,helper],"open",now);
+  const row=ambiguous.find(w=>w.source==="codex");
+  assert.equal(row.agent,undefined);
+  assert.equal(row.status,"Assigned");
 });
 test("task controls live in the shared composer, outside the room title",()=>{
   const html=renderToStaticMarkup(createElement(rooms.Mission,{room:room(),agents:[]}));

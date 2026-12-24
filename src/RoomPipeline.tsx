@@ -21,7 +21,7 @@ function Mark({state}: {state: Step["state"]}) {
 
 export function RoomPipeline({room, openEntry}: {room: Room; openEntry: (id:number) => void}) {
   const [selected, select] = useState<Step["step"]>();
-  const {steps, summary, focus} = pipelineView(room);
+  const {steps, summary, focus, reconnect} = pipelineView(room);
   const shown = steps.find(s => s.step === selected);
   const report = room.pipeline;
   const image = report && room.entries.slice().reverse().find(e => e.kind === "update" && e.to === "both"
@@ -32,6 +32,7 @@ export function RoomPipeline({room, openEntry}: {room: Room; openEntry: (id:numb
       <span role="status" data-state={focus.state}>{summary}</span>
       {report && <small>Task #{report.task}{report.version && <> · <code title={report.version}>{report.version.slice(0,8)}</code></>}</small>}
     </header>
+    {reconnect && <p role="status" data-state="stale">{reconnect}</p>}
     <ol>
       {steps.map(s => <li key={s.step} data-state={s.state}>
         <button type="button" onClick={()=>select(s.step === selected ? undefined : s.step)}

@@ -1,66 +1,85 @@
 //! Reads Codex session logs: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
 
 use crate::claude::refresh;
-use crate::status::Request;
 use crate::model::{clip, parse_ts, project_of, summarize_input, Agent, ParseState};
+use crate::status::Request;
 use crate::tail;
-use chrono::{Datelike, Duration, Local};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64, days: i64) -> Vec<Agent> {
-    let Some(home) = dirs::home_dir() else { return vec![] };
-    let root = home.join(".codex/sessions");
+pub fn scan(store: &mut HashMap<PathBuf, ParseState>, since_ms: i64, now: i64) -> Vec<Agent> {
+    let Some(home) = dirs::home_dir() else {
+        return vec![];
+    };
+    scan_home(&home, store, since_ms, now)
+}
+
+fn scan_home(
+    home: &Path,
+    store: &mut HashMap<PathBuf, ParseState>,
+    since_ms: i64,
+    now: i64,
+) -> Vec<Agent> {
     let mut out = Vec::new();
-    let today = Local::now().date_naive();
-    let names = crate::session_files::codex_names(&home);
-    for d in 0..=days {
-        let day = today - Duration::days(d);
-        let dir = root.join(format!("{:04}/{:02}/{:02}", day.year(), day.month(), day.day()));
-        let Ok(files) = std::fs::read_dir(&dir) else { continue };
-        for f in files.flatten() {
-            let path = f.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let Some(mtime) = tail::mtime_ms(&path) else { continue };
-            if mtime < since_ms {
-                continue;
-            }
-            // Large rollouts are tailed on first read. Keep the identity and
-            // parentage from the first line even when it falls outside that tail.
-            if !store.contains_key(&path) && path.metadata().is_ok_and(|m| m.len() > tail::MAX_INITIAL_BYTES) {
-                if let Some(header) = session_header(&path) {
-                    apply(store.entry(path.clone()).or_default(), &header);
-                }
-            }
-            let st = refresh(store, &path, mtime, apply);
-            let mut a = st.agent.clone();
-            a.issue_ids = st.issue_ids();
-            a.source = "codex".into();
-            if a.kind.is_empty() {
-                a.kind = "session".into();
-            }
-            if a.id.is_empty() {
-                a.id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-            }
-            if let Some(name) = names.get(&a.id) {
-                a.title = name.clone();
-            } else if a.title.is_empty() {
-                a.title = a.last_prompt.as_deref().map(|p| clip(p, 60)).unwrap_or_else(|| "Codex session".into());
-            }
-            if let Some(cwd) = &a.cwd {
-                a.project = project_of(cwd);
-                if a.branch.is_none() {
-                    a.branch = git_branch(cwd);
-                }
-            }
-            st.activity.report(&mut a, now, mtime, false);
-            out.push(a);
+    let names = crate::session_files::codex_names(home);
+    // Codex keeps a resumed chat in the folder where it started. Filter by
+    // the last write, even if that folder is outside the selected window.
+    crate::session_files::visit(home, "codex", |path, file_id| {
+        let Some(mtime) = tail::mtime_ms(path) else {
+            return;
+        };
+        if mtime < since_ms {
+            return;
         }
-    }
+        // Large rollouts are tailed on first read. Keep the identity and
+        // parentage from the first line even when it falls outside that tail.
+        if !store.contains_key(path)
+            && path
+                .metadata()
+                .is_ok_and(|m| m.len() > tail::MAX_INITIAL_BYTES)
+        {
+            if let Some(header) = session_header(path) {
+                apply(store.entry(path.to_owned()).or_default(), &header);
+            }
+        }
+        let st = refresh(store, path, mtime, apply);
+        // Never attribute a mismatched or copied header to another chat.
+        if !st.agent.id.is_empty() && st.agent.id != file_id {
+            return;
+        }
+        let mut a = st.agent.clone();
+        a.issue_ids = st.issue_ids();
+        a.source = "codex".into();
+        if a.kind.is_empty() {
+            a.kind = "session".into();
+        }
+        if a.id.is_empty() {
+            a.id = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string();
+        }
+        if let Some(name) = names.get(&a.id) {
+            a.title = name.clone();
+        } else if a.title.is_empty() {
+            a.title = a
+                .last_prompt
+                .as_deref()
+                .map(|p| clip(p, 60))
+                .unwrap_or_else(|| "Codex session".into());
+        }
+        if let Some(cwd) = &a.cwd {
+            a.project = project_of(cwd);
+            if a.branch.is_none() {
+                a.branch = git_branch(cwd);
+            }
+        }
+        st.activity.report(&mut a, now, mtime, false);
+        out.push(a);
+    });
     out
 }
 
@@ -86,6 +105,12 @@ fn git_branch(cwd: &str) -> Option<String> {
 }
 
 fn apply(st: &mut ParseState, v: &Value) {
+    // A fork can replay its parent's session_meta after its own header.
+    // Only the first identified session owns this log. Replacing its ID
+    // would make the room see several matches for the parent and hide it.
+    if v["type"] == "session_meta" && !st.agent.id.is_empty() {
+        return;
+    }
     let ts = parse_ts(v.get("timestamp"));
     if let Some(ts) = ts {
         st.agent.updated_at = st.agent.updated_at.max(ts);
@@ -350,6 +375,80 @@ mod tests {
 
     fn event(kind: &str) -> Value {
         json!({"type":"event_msg","payload":{"type":kind}})
+    }
+
+    #[test]
+    fn recent_writes_in_old_folders_count_but_mismatched_headers_do_not() {
+        let home = std::env::temp_dir().join(format!("crew-scan-{:032x}", rand::random::<u128>()));
+        let dir = home.join(".codex/sessions/2000/01/01");
+        std::fs::create_dir_all(&dir).unwrap();
+        let owner = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        let helper = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        let other = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+        let path = |id: &str| dir.join(format!("rollout-2000-01-01T00-00-00-{id}.jsonl"));
+        let header = |id: &str| json!({"type":"session_meta","payload":{"id":id,"cwd":"/project"}});
+        let main = format!("{}\n", header(owner));
+        std::fs::write(path(owner), &main).unwrap();
+        std::fs::write(path(helper), format!("{}\n{main}", header(helper))).unwrap();
+        std::fs::write(path(other), &main).unwrap();
+        let mut store = HashMap::new();
+        let now = chrono::Utc::now().timestamp_millis();
+        let mut ids: Vec<_> = scan_home(&home, &mut store, now - 60_000, now)
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, [owner, helper]);
+        assert!(scan_home(&home, &mut store, now + 1_000, now + 2_000).is_empty());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn forked_logs_do_not_take_the_room_session_identity() {
+        let parent = json!({"type":"session_meta","payload":{
+            "id":"parent","cwd":"/project","git":{"branch":"main"}
+        }});
+        let fork = json!({"type":"session_meta","payload":{
+            "id":"child","cwd":"/project","git":{"branch":"feature"},
+            "source":{"subagent":{"thread_spawn":{"parent_thread_id":"parent"}}}
+        }});
+        let step = |name: &str| {
+            json!({"type":"response_item","payload":{
+                "type":"function_call","name":name,"arguments":"{}"
+            }})
+        };
+        let owner = report(&[parent.clone(), step("apply_patch")]);
+        let helper = report(&[fork, parent, step("exec_command")]);
+        assert_eq!(helper.kind, "subagent");
+        assert_eq!(helper.branch.as_deref(), Some("feature"));
+        assert_eq!(helper.id, "child");
+        let agents = [owner, helper];
+        let matches: Vec<_> = agents
+            .iter()
+            .filter(|a| a.id == "parent" && a.cwd.as_deref() == Some("/project"))
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].events.last().unwrap().name, "apply_patch");
+    }
+
+    #[test]
+    fn incremental_replay_keeps_the_original_header_but_tracks_real_folder_changes() {
+        let mut st = ParseState::default();
+        apply(
+            &mut st,
+            &json!({"type":"session_meta","payload":{"id":"mine","cwd":"/a"}}),
+        );
+        apply(
+            &mut st,
+            &json!({"type":"session_meta","payload":{"id":"old","cwd":"/b"}}),
+        );
+        assert_eq!(st.agent.id, "mine");
+        assert_eq!(st.agent.cwd.as_deref(), Some("/a"));
+        apply(
+            &mut st,
+            &json!({"type":"turn_context","payload":{"cwd":"/c"}}),
+        );
+        assert_eq!(st.agent.cwd.as_deref(), Some("/c"));
     }
 
     #[test]
