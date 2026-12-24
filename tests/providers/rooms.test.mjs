@@ -90,6 +90,17 @@ for (const { manager, codeMode = false, firstJoin } of [
     const pickup = Promise.withResolvers(), collected = Promise.withResolvers();
     const built = Promise.withResolvers();
     const gates = [invite, joined, assigned, concern, reply, done, restarted, pickup, collected, built];
+    // Reading a join or reply before the background delivery runs correctly
+    // suppresses its redundant notice. Wait for the persisted receipt first
+    // so this test actually exercises the provider inbox or queue every time.
+    async function waitForDelivery(kind) {
+      for (let i = 0; i < 100; i++) {
+        const entry = JSON.parse(saved()).rooms[0].entries.findLast(e => e.kind === kind);
+        if (entry && entry.delivery !== "sending") return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw Error("No delivery receipt for " + kind);
+    }
     async function requestStart() {
       const issued = once(signals, "line");
       host.stdin.write("start-fixture\n");
@@ -281,6 +292,7 @@ for (const { manager, codeMode = false, firstJoin } of [
                 invite.resolve(code = state.code);
               }
               await joined.promise;
+              await waitForDelivery("joined");
               return { action: "check" };
             }
             if (step === 3) {
@@ -292,6 +304,7 @@ for (const { manager, codeMode = false, firstJoin } of [
               assert.equal(state.yourRole, role);
               assigned.resolve(state.waitingForReply);
               await concern.promise;
+              await waitForDelivery("reply");
               return { action: "check" };
             }
             if (step === 5) {
