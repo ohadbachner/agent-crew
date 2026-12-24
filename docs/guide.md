@@ -158,6 +158,18 @@ When you use **Start work**, you can ask the selected agent for a picture of the
 
 For a task it picked up, the agent can export a PNG or JPEG under `~/Library/Application Support/com.sizo.agentcrew/rooms/exports/<room>/<name>/<task>/`. Use a new regular file with mode `0600`, a simple filename and at most 1,500,000 bytes. Send a mission `update` with a caption in `text`, the work ID in `reply_to` and `picture:preview.png` in `file`. Clean up your own temporary export after success. Never include private prompts or commands. `<name>` is the chat’s name in the room, such as `claude` or `claude-2`. Each chat can keep two pictures in the room, and all chats together can keep four. This leaves at least four slots for your own attachments.
 
+### Approve a pull request in the room
+
+Ask Codex or Claude Code to request a merge for a GitHub pull request. The chat sends the mission action `request_merge` with the full URL, such as `https://github.com/OWNER/REPO/pull/42`, in `text`. Both chats can ask independently. To try the buttons safely, ask each chat to send `request_merge` with `test` in `text`. Test cards never contact GitHub.
+
+Look below **Now** for the request. Check the account, repository, pull request, source and target branches, and commit. Choose **Reject** to dismiss it or **Approve & merge** to have Agent Crew recheck the pull request and submit one merge commit for that exact head. A merge can trigger deployments. The result appears in the shared room chat. If GitHub hasn’t confirmed the result, check the pull request before retrying.
+
+If GitHub marks a branch as blocked, the card normally offers only **Reject**. For a branch restricted to specific users, Agent Crew can verify a direct exception for the signed-in account. In that case the button says **Use exception & merge**. It checks the update rule, account, checks and reviews again before submitting. If you see any other unresolved status, check GitHub and ask for a fresh request when ready.
+
+Requests expire after ten minutes. Pausing or restarting clears pending approvals. Once you approve, **Pause** and **Stop work** cannot cancel a merge already in progress. An app update waits for an active merge. The requesting chat gets a notice to check the result. Typing “approved” has no effect. This feature works independently of command approval hooks and doesn’t intercept merges run outside Agent Crew.
+
+For real requests, sign in to GitHub CLI on your Mac with `gh auth login`. Agent Crew looks for `gh` in `/opt/homebrew/bin` and `/usr/local/bin`. The project’s Git origin must match the GitHub.com repository and the pull request must be open and ready for review.
+
 ### Approve a command from the room
 
 Choose **Approvals** at the top of a room to check which hooks are configured on your Mac. A matching entry does not establish that the running chat has trusted or loaded it. See [approval setup](#optional-approvals-on-macos) to connect a client.

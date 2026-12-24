@@ -11,6 +11,7 @@ import { ReviewSetup, Reviews, type Request } from "./Reviews";
 import type { Agent } from "./types";
 import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
+import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { RoomPipeline } from "./RoomPipeline";
 import type { Pipeline } from "./pipelineView";
 
@@ -23,6 +24,7 @@ export type Room = {
   architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
   paused: boolean; pending: number | null;
   requests?: number[];
+  mergeRequests?: MergeRequest[];
   pipeline?: Pipeline | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
@@ -31,7 +33,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = { action: "pause" | "resume" | "disconnect" | "reconnect" } |
+type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -44,7 +46,7 @@ type Action = { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "handoff"; file: string; target: Seat };
 type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
-const kinds: Record<string, string> = { assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
   sending: "Sending notice…", room: "In room only", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
@@ -658,6 +660,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
         <Now room={room} agents={agents}/>
         <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>
+        {!room.paused && <RoomMerges requests={room.mergeRequests} disabled={disabled} post={post}/>}
       </div>
       {approvals && <ReviewSetup onClose={()=>showApprovals(false)}/>}
       {starting && <StartWork room={room} initial={starting} busy={busy} error={error}
@@ -767,6 +770,7 @@ export function roomStatus(room: Room) {
   if (room.members.length === 1) return { label: "Invite " + names[room.members[0].provider === "codex" ? "claude" : "codex"], tone: "warn" };
   if (room.members.some(m => m.connected === false)) return { label: "Reconnect", tone: "warn" };
   if (room.paused) return { label: "Paused", tone: "muted" };
+  if (room.mergeRequests?.some(r=>r.status==="ready")) return { label: "Merge approval", tone: "warn" };
   if (room.conflicts.length) return { label: "File conflict", tone: "warn" };
   if (room.pendingStarts?.length) return { label: "Awaiting pickup", tone: "info" };
   const request = openRequests(room)[0];
@@ -960,7 +964,10 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
         {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
           const current = {id: selected.id, audience: recipientSessions(selected)};
-          if (action.action === "message" && action.image) {
+          if (action.action === "decide_merge") {
+            const { request, sha, approve } = action;
+            await call("mission_decide_merge", { ...current, request, sha, approve });
+          } else if (action.action === "message" && action.image) {
             await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
           } else await call("mission_action", { ...current, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
           await refresh(()=>true);

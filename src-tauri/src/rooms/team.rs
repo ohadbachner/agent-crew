@@ -136,6 +136,7 @@ impl Room {
             .ok_or("No task is running.")?;
         team.stopped = true;
         self.starts.clear();
+        self.cancel_merges();
         Ok((
             Value::Null,
             self.tell_team("stop", "Stop working on this task."),

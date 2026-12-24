@@ -145,7 +145,7 @@ for (const { manager, codeMode = false, firstJoin } of [
       const first = (firstJoin ?? manager) === provider;
       const role = manager === provider ? "manager" : "worker";
       const other = provider === "claude" ? "codex" : "claude";
-      let checkedWaiting = false;
+      let checkedWaiting = false, requestedMerge = false;
       let step = 0, retries = 0;
       const { url } = await model(t, provider, async body => {
         step++;
@@ -184,6 +184,20 @@ for (const { manager, codeMode = false, firstJoin } of [
               return { action: "check" };
             }
             assert.equal(state.recent[0].delivery, provider === "claude" ? "claude · inbox" : "codex · queued");
+          }
+          // Both real CLIs must be able to request a harmless merge test,
+          // including Codex code mode. No decision token goes back to either.
+          if (!setup && step === 3) {
+            if (!requestedMerge) {
+              requestedMerge = true;
+              step--;
+              return {action:"request_merge", text:"test"};
+            }
+            const card = state.mergeRequests.find(m => m.by === provider);
+            assert.equal(card.status, "ready");
+            assert.equal(card.test, true);
+            assert.equal(card.id, undefined);
+            assert.ok(!saved().includes("mergeRequests"));
           }
           const claimed = !!setup && step === (first ? 8 : 7);
           if (setup && step === (first ? 7 : 6)) {
