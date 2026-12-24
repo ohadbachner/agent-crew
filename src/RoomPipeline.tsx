@@ -131,7 +131,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
           const source=room.entries.slice().reverse().find(e=>e.id>=report.task && e.kind==="update" && e.to==="both" && e.from===p.name && e.text===p.note);
           return <div key={p.name}>
             <div>{harnessLogo(providerOf(p.name),15)}<b>{names[p.name]}</b>
-              <small>{p.done?"Done":"Joined"}{p.at && <> · {time(p.at)}</>}</small>
+              <small>{p.done?"Done":p.note?"Updated":"Joined"}{p.at && <> · {time(p.at)}</>}</small>
             </div>
             {p.note && (source?<button className="rp-note" title="View in chat" onClick={()=>openEntry(source.id)}>{p.note}</button>:<p>{p.note}</p>)}
           </div>;

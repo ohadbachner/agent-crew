@@ -42,6 +42,8 @@ type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "rec
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
   { action:"start_work"; target:Target; text:string } |
+  { action:"set_plan"; plan:Plan } |
+  { action:"close_work"; reply_to:number } |
   { action:"cancel_start"; target:Seat; reply_to:number } |
   { action: "task"; text: string; target: Seat } |
   { action: "manager"; target: Seat } |
