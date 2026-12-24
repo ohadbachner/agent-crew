@@ -87,7 +87,7 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 | See a lead agent and its subagents | **Crew** shows handoffs. **Fleet** compares sessions. **Timeline** shows recent work. |
 | Check for conflicting edits | **Same code** lists shared files and branches, including work across Git worktrees. |
 | Pair Claude Code and Codex | Open **Rooms → New room**, set the goal and manager, then paste each invitation into its chat in the same project. Switch rooms to see who joined and what needs attention. [Set up a mission room](docs/guide.md#mission-rooms) |
-| Start work from the room | Choose **Start work**, select one or both open chats and confirm the task. Check **Now** for activity and the room for progress. [Start work guide](docs/guide.md#start-work-from-the-room) |
+| Start work from the room | In shared chat, type **Start work on the dashboard** and press Return. Use **Now** to follow progress. [Start work guide](docs/guide.md#start-work-from-the-room) |
 | Message Claude Code or Codex | Click the message icon beside a mission or use **Find session**. **Resume & send** restarts a closed session and can use model quota. [Messaging guide](docs/guide.md#message-a-session-from-the-side-panel) |
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |
 | Review today or yesterday | **Daily report** groups saved Claude Code and Codex activity by project. |

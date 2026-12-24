@@ -2,11 +2,10 @@ import { useSyncExternalStore } from "react";
 
 // A window keeps unsent text in memory. Changing room or recipient never
 // redirects text, and a late acknowledgement clears only the submitted draft.
-type Draft = { text: string };
-type Buffers<T extends string> = { target: T; values: Partial<Record<T, Draft>> };
-
-export function createDrafts<T extends string>() {
-  const rooms = new Map<string, Buffers<T>>();
+export function createDrafts<T extends string, Intent = never>() {
+  type Draft = { text: string; intent?: Intent };
+  type Buffers = { target: T; values: Partial<Record<T, Draft>> };
+  const rooms = new Map<string, Buffers>();
   const listeners = new Set<() => void>();
   function changed() { listeners.forEach(f => f()); }
   function subscribe(listener: () => void) {
@@ -14,10 +13,10 @@ export function createDrafts<T extends string>() {
     return () => { listeners.delete(listener); };
   }
   function read(id: string) { return rooms.get(id); }
-  function edit(id: string, target: T, text?: string) {
-    const values = { ...read(id)?.values } as Buffers<T>["values"];
+  function edit(id: string, target: T, text?: string, intent?: Intent) {
+    const values = { ...read(id)?.values } as Buffers["values"];
     if (text !== undefined) {
-      if (text) values[target] = { text };
+      if (text) values[target] = { text, intent };
       else delete values[target];
     }
     rooms.set(id, { target, values });
@@ -51,9 +50,9 @@ export function createDrafts<T extends string>() {
     const target = mode === "fixed" ? initial : state?.target ?? initial;
     const draft = state?.values[target];
     return {
-      target, text: draft?.text ?? "",
+      target, text: draft?.text ?? "", intent: draft?.intent,
       choose: (next: T) => edit(id, next),
-      change: (text: string) => edit(id, target, text),
+      change: (text: string, intent?: Intent) => edit(id, target, text, intent),
       clear: () => { if (draft) sent(id, target, draft); },
       hasText: (next: T) => !!state?.values[next],
     };

@@ -142,6 +142,7 @@
 }
 .rm-thread > * { flex: none; }
 .rm-thread .rm-log { flex: 1 0 95px; min-height: 0; max-height: none; overscroll-behavior: contain; }
+.rm-thread:has(.rm-intent) .rm-log { flex: 1 1 55px; min-height: 32px; }
 .rm-thread .rm-audience { text-align: center; font-size: 11px; }
 .rm-thread .personal-link { font-size: 12px; }
 .rm-thread header > small { flex-basis: 100%; order: 1; color: var(--warn); }
@@ -159,6 +160,22 @@
 .rm-compose select { justify-self: start; max-width: 100%; padding: 6px; background: var(--chip); border: 0; font-size: 12px; }
 .rm-compose button { border-radius: 50%; width: 32px; height: 32px; flex: none; cursor: pointer; background: var(--ink); color: var(--panel); border: 0; font-size: 20px; }
 .rm-compose button:disabled { opacity: .4; cursor: default; }
+.rm-compose[data-start=true] { border-color: var(--ok); }
+.rm-compose[data-start=true] input:not([hidden]) { grid-row: 2; }
+.rm-intent {
+  grid-row: 1; grid-column: 1/-1; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px;
+  font-size: 12px; padding: 6px 8px; border-radius: 8px; color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 8%, var(--panel));
+}
+.rm-compose .rm-chat-only {
+  margin-left: auto; width: auto; height: auto; background: none; color: var(--body);
+  font-size: 12px; padding: 3px; border-radius: 4px; text-decoration: underline; text-underline-offset: 2px;
+}
+.rm-intent span { flex-basis: 100%; color: var(--warn); }
+.rm-intent .rm-source { color: var(--body); max-height: 6em; overflow: auto; }
+.rm-compose[data-start=true] button[type=submit] {
+  background: var(--ok); width: auto; padding: 0 13px; border-radius: 16px; font-size: 13px; font-weight: 600;
+}
 .viewbar { flex-wrap: wrap; }
 .mini-pages { flex-wrap: wrap; }
 @container (max-width: 510px) {
@@ -223,7 +240,7 @@
 /* The mission and the conversation have independent reading positions. */
 .rm-heading { color: var(--ok); font-size: 12px; font-weight: 630; margin-bottom: 3px; }
 .rm-active .rm-title { align-items: center; }
-.rm-title [aria-controls="room-chat"] { min-width: 90px; }
+.rm-title [aria-controls="room-chat"] { min-width: 104px; }
 .rm-title h2 { font-size: 23px; }
 .rm-title h2 + small { display: block; margin-top: 4px; }
 .rm-columns { display: grid; align-items: start; gap: 18px; }

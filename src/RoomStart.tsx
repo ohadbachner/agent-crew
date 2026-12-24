@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./affect/button";
 import { harnessLogo } from "./logos";
-import { redact } from "./privacy";
+import { invalidTask } from "./roomChatWork";
 import { nowLine } from "./roomWork";
 import type { Agent } from "./types";
 import type { Room } from "./Rooms";
@@ -33,8 +33,7 @@ export function StartWork({room, initial, busy, error, close, start}: {
   const [target, choose] = useState(initial.target);
   const [text, change] = useState(initial.text);
   const clean = text.trim();
-  const invalid = new TextEncoder().encode(clean).length > 1000 || redact(clean) !== clean
-    || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(clean);
+  const invalid = invalidTask(clean);
   const titles = {...names, both: room.members.length > 2 ? "All chats" : "Both chats"};
   const selected = room.members.filter(m => target === "both" || seat(m) === target);
   const waiting = room.pendingStarts?.some(s => target === "both" || seat(s) === target);

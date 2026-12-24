@@ -4,6 +4,7 @@ import { harnessLogo } from "./logos";
 import { Button } from "./affect/button";
 import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
+import { chatIntent, startProblem, type ChatIntent } from "./roomChatWork";
 import { connectionLabel, localChat, recentSteps, sharedAssignment, workReport } from "./roomWork";
 import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
 import { ReviewSetup, Reviews, type Request } from "./Reviews";
@@ -263,7 +264,7 @@ function Architect({room, post, disabled}: {room: Room; post: Post; disabled: bo
 }
 
 const tasks = createDrafts<string>();
-const messages = createDrafts<string>();
+const messages = createDrafts<string, ChatIntent>();
 
 function SharedTask({entry}: {entry: Entry}) {
   const [expanded, expand] = useState(false);
@@ -486,6 +487,16 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   const chatOpen = closedAt === undefined;
   const unread = chatOpen ? 0 : newActivity(room, closedAt);
   const group = room.members.length > 2;
+  const plan = selected === "both" && draft.intent !== "chat" ? draft.intent : undefined;
+  const problem = plan && startProblem(room, plan, !!shot.image || shot.loading);
+  const who = plan?.target === "both" ? (group ? "all " + room.members.length + " chats" : "both chats")
+    : plan && names[plan.target];
+  const input = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  const chatOnly = () => {
+    draft.change(draft.text, "chat");
+    input.current?.focus();
+  };
   const post = async (action: Action) => {
     setError(""); setBusy(true);
     try {
@@ -555,6 +566,21 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
     following.current = true;
     setSearch(null);
     showHistory(false);
+  }
+  const canSend = !!selected && !disabled && !shot.loading && !problem && (!!draft.text.trim() || !!shot.image);
+  async function submitChat() {
+    if (!canSend || sending.current) return;
+    sending.current = true;
+    try {
+      if (plan) {
+        if (!await post({ action:"start_work", target:plan.target, text:plan.text })) return;
+        draft.clear();
+      } else if (!await post({ action:"message", target, text:draft.text, image:shot.image?.data })) return;
+      closeSearch();
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) input.current?.focus({preventScroll:true});
+      });
+    } finally { sending.current = false; }
   }
   function openChat(id?: number) {
     hideChat(undefined);
@@ -655,7 +681,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
             const log = e.currentTarget;
             following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
           }}>
-        {!room.entries.length && !search?.trim() && <p className="rm-note">Send a message here or choose Start work to give the team a task.</p>}
+        {!room.entries.length && !search?.trim() && <p className="rm-note">Ask a question or type “Start work on…” followed by a task.</p>}
         {!recent.length && search?.trim() && <p className="rm-note">No messages match your search.</p>}
         {recent.map(e=><div key={e.id} className="rm-entry" data-entry={e.id} data-pending={requestIds(room).includes(e.id)}
           tabIndex={requestIds(room).includes(e.id) ? -1 : undefined}
@@ -681,17 +707,30 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         </div>)}
         </div>
         <AttachmentPreview draft={shot} to={names[target]} disabled={busy}/>
-        <form className="rm-compose" data-private={target !== "both"} onSubmit={e=>{e.preventDefault();if (selected && !disabled && !shot.loading && (draft.text.trim() || shot.image)) { closeSearch(); void post({ action:"message", target, text:draft.text, image:shot.image?.data }); }}}>
+        <form className="rm-compose" data-private={target !== "both"} data-start={!!plan} onSubmit={e=>{e.preventDefault(); void submitChat();}}>
+          {plan && <div className="rm-intent">
+            <strong>{problem ? "Start work" : "Start " + who}</strong>
+            <button type="button" className="rm-chat-only" disabled={busy} onClick={chatOnly} title="Keep this as a message (Esc)">Chat only</button>
+            {problem ? <span role="alert">{problem}</span> :
+              plan.source && <span className="rm-source">#{plan.source.id} · {plan.source.text}</span>}
+          </div>}
           <select aria-label="Recipient" disabled={disabled} value={target} onChange={e=>draft.choose(draftKey(room, e.target.value as Target))}>
             {recipients.map(p => <option key={p} value={p}>{p === "both" && !group ? "Both" : names[p]}{target !== p && (draft.hasText(draftKey(room,p)) || shot.has(draftKey(room,p))) && " · Draft"}</option>)}
           </select>
           <AttachButton draft={shot} disabled={disabled}/>
-          <input aria-label="Mission message" onPaste={shot.paste} disabled={disabled} placeholder={room.paused ? "Paused" : target === "both" ? group ? "Message everyone…" : "Ask both agents…" : "Private message to " + names[target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
-          <button type="submit" disabled={!selected || disabled || shot.loading || (!draft.text.trim() && !shot.image)} aria-label="Send message">↑</button>
+          <input ref={input} aria-label="Mission message" aria-describedby="rm-audience" onPaste={shot.paste} disabled={disabled}
+            placeholder={room.paused ? "Paused" : target === "both" ? "Message or type “start work”…" : "Private message to " + names[target] + "…"} value={draft.text}
+            onKeyDown={e=>{ if (plan && e.key === "Escape" && !e.nativeEvent.isComposing) chatOnly(); }}
+            onChange={e=>{
+              const text = e.target.value;
+              draft.change(text, draft.intent === "chat" ? "chat" : chatIntent(room, selected, text));
+            }}/>
+          <button type="submit" disabled={!canSend} aria-label={plan ? "Start " + who : "Send message"}>{plan ? "Start" : "↑"}</button>
         </form>
-        {canUseDraft && <button type="button" className="personal-link" disabled={disabled}
+        {canUseDraft && !plan && <button type="button" className="personal-link" disabled={disabled}
           onClick={()=>openStart()}>Use this draft to start work…</button>}
-        <small className="rm-audience" aria-live="polite">{target === "both"
+        <small id="rm-audience" className="rm-audience" aria-live="polite">{plan && !problem
+          ? "Return starts " + who + " · Shared task" : target === "both"
           ? "Shared with the team and Architect" : "Private to " + names[target]}</small>
       </aside>
       </div>

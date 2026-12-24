@@ -72,7 +72,13 @@ You can also start from either chat. Say “Use the Agent Crew mission tool to i
 
 ### Start work from the room
 
-Choose **Start work**, select one chat or the whole team and describe the task. For example, “Codex, add the search field. Claude, write the search tests.” Check the project and recipients, then press **Start both chats**, **Start all chats** or the named chat’s button. You can also choose **Use this draft to start work** while typing a message to both chats, or **Start work from this message** under one of your own shared messages. Review or edit the text before you send it. Tasks are shared with the room even when you select just one chat.
+In **Room chat**, choose **Both** or **Everyone**. Type **Start work on the dashboard** and press Return. The send arrow changes to **Start** and the composer shows who will work. Return sends one task directly, without opening a dialog.
+
+- After discussing your idea, type **So start to work** or **Start work**. Check the preview of your last shared request. If there’s no suitable request, describe the task in the same line.
+- Use `/work Run the checkout tests` for the team or `/work @claude Review the checkout tests` for one chat. You can also use `@codex` or a helper’s name such as `@claude-2`. The whole room sees the task, even when one chat receives it.
+- To send the words as a message, press Escape or choose **Chat only** before pressing Return. Questions like “Should we start work?” and private messages stay in chat. Send screenshots separately.
+
+You can still choose **Start work** to pick the recipients in a dialog, **Use this draft to start work** while typing a shared message, or **Start work from this message** under your own shared message.
 
 **Queued** or **In inbox** means the request reached the client. **Picked up** means that chat collected your task. Look for its progress and results in the room. The chat can still need your permission to use a tool. Starting a task never changes permissions.
 
