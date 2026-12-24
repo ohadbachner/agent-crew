@@ -2780,10 +2780,16 @@ fn both_chats_can_request_separate_tests_but_neither_can_approve() {
     let second = cards[1]["id"].as_str().unwrap();
     assert_ne!(first, second);
     assert!(room.decide_merge(first, "wrong", true).is_err());
-    assert!(room.decide_merge(first, "", true).unwrap().is_none());
+    let (job, notices) = room.decide_merge(first, "", true).unwrap();
+    assert!(job.is_none());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].target, codex);
     assert!(room.decide_merge(first, "", true).is_err());
     assert!(room.entries.last().unwrap().text.contains("approved Codex"));
-    assert!(room.decide_merge(second, "", false).unwrap().is_none());
+    let (job, notices) = room.decide_merge(second, "", false).unwrap();
+    assert!(job.is_none());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].target, claude);
     assert!(room
         .entries
         .last()
@@ -2873,5 +2879,5 @@ fn proposals_are_limited_to_room_members_and_deduplicated_per_pr() {
         .unwrap()
         .to_string();
     assert!(rooms.0[0].decide_merge(&id, "", true).is_err());
-    assert!(rooms.0[0].decide_merge(&id, "", false).unwrap().is_none());
+    assert!(rooms.0[0].decide_merge(&id, "", false).unwrap().0.is_none());
 }

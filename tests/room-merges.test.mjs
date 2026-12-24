@@ -16,7 +16,7 @@ after(async () => {await server?.close();delete globalThis.location;});
 
 const sample = {id:"one",by:"codex",test:true,status:"ready",secondsLeft:289,pull:null,details:null};
 const pull = {id:"two",by:"claude",test:false,status:"ready",secondsLeft:222,
-  pull:{repo:"team/store",number:7},details:{title:"Add <script> tags",base:"main",branch:"store:fix",sha:"f".repeat(40),account:"octo"}};
+  pull:{repo:"team/store",number:7},details:{title:"Add <script> tags",base:"main",branch:"store:fix",sha:"f".repeat(40),account:"octo",github_state:"clean",user_exception:null}};
 function show(...requests) {
   return renderToStaticMarkup(createElement(RoomMerges,{requests,disabled:false,post:()=>assert.fail("Unexpected write")}));
 }
@@ -33,6 +33,20 @@ test("a real review shows the target, account and exact revision with protected 
   for (const label of ["team/store","main","store:fix",pull.details.sha,"@octo","Approve &amp; merge","trigger a deployment"]) assert.ok(html.includes(label),label);
   assert.doesNotMatch(html,/<script>|Approve test/);
   assert.equal(html.match(/disabled=""/g).length,2);
+});
+test("a restricted branch identifies the account and requires an explicit exception decision",()=>{
+  const html = show({...pull,details:{...pull.details,github_state:"blocked",user_exception:12}});
+  assert.match(html,/blocked. @octo has an exception/);
+  assert.match(html,/Use exception &amp; merge/);
+  assert.doesNotMatch(html,/Approve &amp; merge/);
+});
+test("blocked or unresolved PRs only offer rejection",()=>{
+  for (const github_state of ["blocked","unknown","behind","unstable",undefined]) {
+    const html = show({...pull,details:{...pull.details,github_state}});
+    assert.match(html,/Check the pull request on GitHub/);
+    assert.match(html,/>Reject</);
+    assert.doesNotMatch(html,/&amp; merge/);
+  }
 });
 test("no approval button is offered during checking or execution",()=>{
   for (const status of ["checking","merging"]) assert.doesNotMatch(show({...pull,status}),/Approve &amp; merge|Approve test/);

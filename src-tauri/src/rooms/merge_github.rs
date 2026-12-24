@@ -31,6 +31,15 @@ pub(super) struct Details {
     pub account: String,
     pub repo_id: u64,
     pub pr_id: u64,
+    pub github_state: String,
+    pub user_exception: Option<u64>,
+}
+
+impl Details {
+    pub(super) fn allowed(&self) -> bool {
+        self.github_state == "clean"
+            || (self.github_state == "blocked" && self.user_exception.is_some())
+    }
 }
 
 fn repo_name(s: &str) -> Result<String> {
@@ -183,7 +192,15 @@ fn details(pull: &Pull, data: &Value, login: String) -> Result<Details> {
     if data["mergeable"] == false {
         return Err("Resolve the merge conflict before asking again.");
     }
+    let status = match data["mergeable_state"].as_str() {
+        Some(
+            s @ ("clean" | "blocked" | "behind" | "dirty" | "unstable" | "draft" | "has_hooks"),
+        ) if data["mergeable"] == true => s,
+        _ => "unknown",
+    };
     Ok(Details {
+        github_state: status.into(),
+        user_exception: None,
         repo_id: data["repo_id"].as_u64().ok_or(LOOKUP)?,
         pr_id: data["id"].as_u64().ok_or(LOOKUP)?,
         title: safe_name(&data["title"], 600)?,
@@ -192,6 +209,94 @@ fn details(pull: &Pull, data: &Value, login: String) -> Result<Details> {
         sha: sha(&data["sha"]).ok_or(LOOKUP)?,
         account: safe_name(&Value::String(login), 80)?,
     })
+}
+
+// GitHub reports BLOCKED even when updates are restricted to one named
+// maintainer. Recognize only a direct, already configured user exception to
+// an update restriction. Never infer one from admin or write access.
+fn update_rule(rules: &Value) -> Option<u64> {
+    let rules = rules.as_array()?;
+    if rules.is_empty() || rules.len() >= 30 {
+        return None;
+    }
+    let id = rules[0]["ruleset_id"].as_u64()?;
+    (rules.iter().all(|r| {
+        r["ruleset_id"] == id
+            && r["ruleset_source_type"] == "Repository"
+            && matches!(r["type"].as_str(), Some("creation" | "deletion" | "update"))
+    }) && rules.iter().any(|r| r["type"] == "update"))
+    .then_some(id)
+}
+
+fn matches_exception(d: &Details, id: u64, rule: &Value, graph: &Value) -> bool {
+    let pr = &graph["data"]["repository"]["pullRequest"];
+    let viewer = &graph["data"]["viewer"];
+    let commit = &pr["commits"]["nodes"][0]["commit"];
+    !graph["errors"].is_array()
+        && viewer["login"] == d.account
+        && viewer["databaseId"].is_u64()
+        && rule["id"] == id
+        && rule["enforcement"] == "active"
+        && rule["bypass_actors"].as_array().is_some_and(|actors| {
+            actors.iter().any(|a| {
+                a["actor_type"] == "User"
+                    && a["actor_id"] == viewer["databaseId"]
+                    && a["bypass_mode"] == "always"
+            })
+        })
+        && pr["mergeStateStatus"] == "BLOCKED"
+        && pr["baseRefName"] == d.base
+        && pr["headRefOid"] == d.sha
+        && pr["baseRef"].get("branchProtectionRule") == Some(&Value::Null)
+        && (pr.get("reviewDecision") == Some(&Value::Null) || pr["reviewDecision"] == "APPROVED")
+        && commit["oid"] == d.sha
+        && (commit.get("statusCheckRollup") == Some(&Value::Null)
+            || commit["statusCheckRollup"]["state"] == "SUCCESS")
+}
+
+fn user_exception(pull: &Pull, d: &Details) -> Option<u64> {
+    if !d
+        .base
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return None;
+    }
+    let rules = gh(&[&format!("repos/{}/rules/branches/{}", pull.repo, d.base)])?;
+    let id = update_rule(&serde_json::from_str(&rules).ok()?)?;
+    let rule = gh(&[
+        &format!("repos/{}/rulesets/{id}", pull.repo),
+        "--jq",
+        "{id,enforcement,bypass_actors}",
+    ])?;
+    let (owner, name) = pull.repo.split_once('/')?;
+    const QUERY:&str = "query=query($owner:String!, $name:String!, $number:Int!) {
+        viewer { login databaseId }
+        repository(owner:$owner,name:$name) {
+            pullRequest(number:$number) {
+                baseRefName baseRef { branchProtectionRule {id} } headRefOid mergeStateStatus reviewDecision
+                commits(last:1) { nodes { commit { oid statusCheckRollup {state} } } }
+            }
+        }
+    }";
+    let graph = gh(&[
+        "graphql",
+        "-f",
+        QUERY,
+        "-f",
+        &format!("owner={owner}"),
+        "-f",
+        &format!("name={name}"),
+        "-F",
+        &format!("number={}", pull.number),
+    ])?;
+    matches_exception(
+        d,
+        id,
+        &serde_json::from_str(&rule).ok()?,
+        &serde_json::from_str(&graph).ok()?,
+    )
+    .then_some(id)
 }
 
 pub(super) fn inspect(cwd: &str, pull: &Pull) -> Result<Details> {
@@ -213,13 +318,17 @@ pub(super) fn inspect(cwd: &str, pull: &Pull) -> Result<Details> {
     .ok_or(ORIGIN)?;
     pull.verify_remote(&remote)?;
     let login = gh(&["user", "--jq", ".login"]).ok_or(LOOKUP)?;
-    let projection="{id,number,state,merged,draft,mergeable,title,repo:.base.repo.full_name,repo_id:.base.repo.id,base:.base.ref,branch:.head.label,sha:.head.sha}";
+    let projection="{id,number,state,merged,draft,mergeable,mergeable_state,title,repo:.base.repo.full_name,repo_id:.base.repo.id,base:.base.ref,branch:.head.label,sha:.head.sha}";
     let raw = gh(&[&pull.api(), "--jq", projection]).ok_or(LOOKUP)?;
-    details(
+    let mut d = details(
         pull,
         &serde_json::from_str(&raw).map_err(|_| LOOKUP)?,
         login,
-    )
+    )?;
+    if d.github_state == "blocked" {
+        d.user_exception = user_exception(pull, &d);
+    }
+    Ok(d)
 }
 
 fn submit(
@@ -228,7 +337,7 @@ fn submit(
     current: Details,
     send: impl FnOnce(&[&str]) -> Option<String>,
 ) -> Result<String> {
-    if expected != &current {
+    if expected != &current || !current.allowed() {
         return Err(CHANGED);
     }
     // GitHub enforces the exact head SHA even if a push races the PUT.
@@ -261,7 +370,7 @@ mod tests {
         (
             Pull::parse("https://github.com/Owner/Repo/pull/18").unwrap(),
             json!({"id":190,"repo_id":2,"number":18,"repo":"Owner/Repo","title":"Ship rooms",
-                "state":"open","draft":false,"merged":false,"mergeable":true,"base":"main","branch":"owner:rooms",
+                "state":"open","draft":false,"merged":false,"mergeable":true,"mergeable_state":"clean","base":"main","branch":"owner:rooms",
                 "sha":"a".repeat(40)}),
         )
     }
@@ -322,6 +431,7 @@ mod tests {
         let (p, data) = example();
         let expected = details(&p, &data, "octo".into()).unwrap();
         for (key, value) in [
+            ("mergeable_state", json!("blocked")),
             ("base", json!("production")),
             ("sha", json!("b".repeat(40))),
             ("repo_id", json!(123)),
@@ -342,6 +452,76 @@ mod tests {
             Err(CHANGED)
         );
     }
+    #[test]
+    fn only_an_explicit_exception_for_the_exact_update_rule_is_recognized() {
+        let (pull, mut data) = example();
+        data["mergeable_state"] = json!("blocked");
+        let mut d = details(&pull, &data, "octo".into()).unwrap();
+        assert!(!d.allowed());
+        assert_eq!(
+            submit(&pull, &d, d.clone(), |_| panic!("submitted blocked merge")),
+            Err(CHANGED)
+        );
+        let mut rules =
+            json!([{"ruleset_id":42,"ruleset_source_type":"Repository","type":"update"}]);
+        assert_eq!(update_rule(&rules), Some(42));
+        rules[0]["type"] = json!("required_status_checks");
+        assert_eq!(update_rule(&rules), None);
+        let rule = json!({"id":42,"enforcement":"active","bypass_actors":[{"actor_type":"User","actor_id":17,"bypass_mode":"always"}]});
+        let graph = json!({"data":{"viewer":{"login":"octo","databaseId":17},"repository":{"pullRequest":{
+            "mergeStateStatus":"BLOCKED","reviewDecision":null,"headRefOid":d.sha,
+            "baseRefName":d.base,"baseRef":{"branchProtectionRule":null},
+            "commits":{"nodes":[{"commit":{"oid":d.sha,"statusCheckRollup":null}}]}
+        }}}});
+        assert!(matches_exception(&d, 42, &rule, &graph));
+        assert!(!matches_exception(&d, 43, &rule, &graph));
+        for (path, v) in [
+            ("/data/viewer/databaseId", json!(18)),
+            (
+                "/data/repository/pullRequest/baseRef/branchProtectionRule",
+                json!({"id":2}),
+            ),
+            ("/data/repository/pullRequest/headRefOid", json!("z")),
+            (
+                "/data/repository/pullRequest/reviewDecision",
+                json!("REVIEW_REQUIRED"),
+            ),
+            (
+                "/data/repository/pullRequest/commits/nodes/0/commit/statusCheckRollup",
+                json!({"state":"FAILURE"}),
+            ),
+            (
+                "/data/repository/pullRequest/commits/nodes/0/commit/statusCheckRollup",
+                json!({"state":"PENDING"}),
+            ),
+        ] {
+            let mut changed = graph.clone();
+            *changed.pointer_mut(path).unwrap() = v;
+            assert!(!matches_exception(&d, 42, &rule, &changed), "{path}");
+        }
+        let before = d.clone();
+        d.user_exception = Some(42);
+        assert!(d.allowed());
+        assert_eq!(
+            submit(&pull, &d, before, |_| panic!(
+                "submitted without the exception"
+            )),
+            Err(CHANGED)
+        );
+    }
+
+    #[test]
+    fn unresolved_or_unhealthy_github_status_fails_closed() {
+        let (pull, mut data) = example();
+        for status in ["unknown", "behind", "unstable", "draft", "new_status"] {
+            data["mergeable_state"] = json!(status);
+            assert!(!details(&pull, &data, "octo".into()).unwrap().allowed());
+        }
+        data["mergeable_state"] = json!("clean");
+        data["mergeable"] = Value::Null;
+        assert!(!details(&pull, &data, "octo".into()).unwrap().allowed());
+    }
+
     #[test]
     fn sends_only_a_sha_pinned_put_and_requires_a_confirmed_merge() {
         let (p, data) = example();

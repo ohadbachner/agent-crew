@@ -355,6 +355,9 @@ impl Rooms {
         if let Some(warning) = self.storage_warning() {
             return Some(warning);
         }
+        if self.0.iter().any(Room::merging) {
+            return Some("Wait for the merge result in Rooms before restarting.");
+        }
         if self
             .0
             .iter()

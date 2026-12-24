@@ -11,7 +11,10 @@ export type MergeRequest = {
   status: "checking" | "ready" | "merging";
   test: boolean;
   pull: { repo: string; number: number } | null;
-  details: { base: string; branch: string; sha: string; title: string; account: string } | null;
+  details: {
+    base: string; branch: string; sha: string; title: string; account: string;
+    github_state: string; user_exception: number | null;
+  } | null;
 };
 
 export type MergeDecision = { action: "decide_merge"; request: string; sha: string; approve: boolean };
@@ -20,6 +23,8 @@ type Actions = { disabled: boolean; post: (choice: MergeDecision) => Promise<boo
 function MergeCard({ item, post, disabled }: Actions & { item: MergeRequest }) {
   const { by, pull, details, status, secondsLeft } = item;
   const test = item.test && !pull && !details;
+  const exception = details?.github_state === "blocked" && !!details.user_exception;
+  const canMerge = test || details?.github_state === "clean" || exception;
   const available = status === "ready" && (test || (!item.test && !!pull && !!details));
   const [armed, arm] = useState(false);
   const [linkError, showError] = useState(false);
@@ -31,7 +36,7 @@ function MergeCard({ item, post, disabled }: Actions & { item: MergeRequest }) {
   }, [available]);
   const locked = disabled || !armed || !available || secondsLeft <= 0;
   const decide = (approve: boolean) => {
-    if (!locked) void post({ action: "decide_merge", request: item.id, sha: details?.sha ?? "", approve });
+    if (!locked && (!approve || canMerge)) void post({ action: "decide_merge", request: item.id, sha: details?.sha ?? "", approve });
   };
   const url = pull && "https://github.com/" + pull.repo + "/pull/" + pull.number;
   return <article className="rm-merge" aria-label={names[by] + (test ? " merge test" : " merge request")}>
@@ -53,11 +58,17 @@ function MergeCard({ item, post, disabled }: Actions & { item: MergeRequest }) {
       <strong dir="auto">{details.title}</strong>
       <p>Merge <code>{details.branch}</code> into <bdi>{details.base}</bdi> as @{details.account}</p>
       <code className="rm-merge-sha">{details.sha}</code>
-      <p>Creates a merge commit. This may trigger a deployment.</p>
+      {exception ? <p className="rm-merge-warning">
+        GitHub reports this branch as blocked. @{details.account} has an exception to the update rule.
+      </p> : canMerge ? <p>GitHub reports this pull request is ready.</p> :
+        <p className="rm-merge-warning">GitHub status · {details.github_state || "unknown"}. Check the pull request on GitHub, then ask again.</p>}
+      {canMerge && <p>Creates a merge commit. This may trigger a deployment.</p>}
     </>}
     {status === "ready" && <footer>
       <button type="button" disabled={locked} onClick={() => decide(false)}>{test ? "Reject test" : "Reject"}</button>
-      <button type="button" disabled={locked} onClick={() => decide(true)}>{test ? "Approve test" : "Approve & merge"}</button>
+      {canMerge && <button type="button" disabled={locked} onClick={() => decide(true)}>
+        {test ? "Approve test" : exception ? "Use exception & merge" : "Approve & merge"}
+      </button>}
     </footer>}
   </article>;
 }

@@ -58,6 +58,15 @@ impl Proposal {
 }
 
 impl Room {
+    pub(super) fn merging(&self) -> bool {
+        self.merges.iter().any(|m| m.stage == Stage::Merging)
+    }
+
+    fn merge_result(&mut self, p: &Proposal, text: &str) -> Vec<Notice> {
+        let notify = !self.paused && self.members.iter().any(|m| m.connected && m.chat == p.chat);
+        self.add("crew", "merge", text, &p.by, notify)
+    }
+
     pub(super) fn merge_views(&self, window: bool) -> Vec<Value> {
         self.merges.iter().map(|m| m.view(window)).collect()
     }
@@ -149,7 +158,7 @@ impl Room {
         id: &str,
         sha: &str,
         approve: bool,
-    ) -> Result<Option<Proposal>, &'static str> {
+    ) -> Result<(Option<Proposal>, Vec<Notice>), &'static str> {
         self.expire_merges();
         let i = self.merges.iter().position(|m| m.id == id).ok_or(STALE)?;
         let item = &self.merges[i];
@@ -165,11 +174,12 @@ impl Room {
         let who = label(&item.by);
         let subject = item.subject();
         if !approve {
-            self.merges.remove(i);
-            self.record(&format!(
-                "You rejected {who}’s request for {subject}. No merge was sent."
-            ));
-            return Ok(None);
+            let request = self.merges.remove(i);
+            let notices = self.merge_result(
+                &request,
+                &format!("You rejected {who}’s request for {subject}. No merge was sent."),
+            );
+            return Ok((None, notices));
         }
         if item.stage != Stage::Ready {
             return Err(STALE);
@@ -178,64 +188,86 @@ impl Room {
             if !sha.is_empty() {
                 return Err(STALE);
             }
-            self.merges.remove(i);
-            self.record(&format!(
-                "You approved {who}’s merge test. GitHub was not contacted."
-            ));
-            return Ok(None);
+            let request = self.merges.remove(i);
+            let notices = self.merge_result(
+                &request,
+                &format!("You approved {who}’s merge test. GitHub was not contacted."),
+            );
+            return Ok((None, notices));
         }
-        if !item.details.as_ref().is_some_and(|d| d.sha == sha) {
+        let details = item
+            .details
+            .as_ref()
+            .filter(|d| d.sha == sha && d.allowed())
+            .ok_or(STALE)?;
+        let scope = if details.user_exception.is_some() {
+            " using the account’s branch exception"
+        } else {
+            ""
+        };
+        if sha.len() != 40 || !sha.is_ascii() {
             return Err(STALE);
         }
         self.merges[i].stage = Stage::Merging;
         let job = self.merges[i].clone();
         self.record(&format!(
-            "You approved {who}’s request for {subject} at {}. Checking the pull request again.",
+            "You approved {who}’s request for {subject} at {}{scope}. Checking the pull request again.",
             &sha[..8]
         ));
-        Ok(Some(job))
+        Ok((Some(job), vec![]))
     }
 
-    pub(super) fn inspected(&mut self, id: &str, result: Result<Details, &'static str>) {
+    pub(super) fn inspected(
+        &mut self,
+        id: &str,
+        result: Result<Details, &'static str>,
+    ) -> Vec<Notice> {
         let Some(i) = self
             .merges
             .iter()
             .position(|m| m.id == id && m.stage == Stage::Checking)
         else {
-            return;
+            return vec![];
         };
         match result {
             Ok(d) => {
                 self.merges[i].details = Some(d);
                 self.merges[i].stage = Stage::Ready;
+                vec![]
             }
             Err(e) => {
                 let m = self.merges.remove(i);
-                self.record(&format!(
-                    "{}’s merge request for {} could not open. {e}",
-                    label(&m.by),
-                    m.subject()
-                ));
+                self.merge_result(
+                    &m,
+                    &format!(
+                        "{}’s merge request for {} could not open. {e}",
+                        label(&m.by),
+                        m.subject()
+                    ),
+                )
             }
         }
     }
-    fn completed(&mut self, id: &str, result: Result<String, &'static str>) {
+    fn completed(&mut self, id: &str, result: Result<String, &'static str>) -> Vec<Notice> {
         let Some(i) = self
             .merges
             .iter()
             .position(|m| m.id == id && m.stage == Stage::Merging)
         else {
-            return;
+            return vec![];
         };
         let m = self.merges.remove(i);
         let subject = m.subject();
         match result {
-            Ok(commit) => self.record(&format!(
-                "Merged {subject} into {} at {}.",
-                m.details.unwrap().base,
-                &commit[..8]
-            )),
-            Err(e) => self.record(&format!("{subject} · {e}")),
+            Ok(commit) => self.merge_result(
+                &m,
+                &format!(
+                    "Merged {subject} into {} at {}.",
+                    m.details.as_ref().unwrap().base,
+                    &commit[..8]
+                ),
+            ),
+            Err(e) => self.merge_result(&m, &format!("{subject} · {e}")),
         }
     }
 }
@@ -262,7 +294,7 @@ impl Hub {
         std::thread::spawn(move || {
             let Some(pull) = &item.pull else { return };
             let cwd = &item.chat.session.cwd;
-            let update: Box<dyn FnOnce(&mut Room)> =
+            let update: Box<dyn FnOnce(&mut Room) -> Vec<Notice>> =
                 if let (Stage::Merging, Some(details)) = (&item.stage, &item.details) {
                     let result = github::merge(cwd, pull, details);
                     Box::new(move |r| r.completed(&item.id, result))
@@ -270,13 +302,17 @@ impl Hub {
                     let result = github::inspect(cwd, pull);
                     Box::new(move |r| r.inspected(&item.id, result))
                 };
-            if let Ok(mut rooms) = hub.0.lock() {
+            let notices = {
+                let Ok(mut rooms) = hub.0.lock() else { return };
                 rooms.expire();
-                if let Some(room) = rooms.0.iter_mut().find(|r| r.id == room_id) {
-                    update(room);
-                    rooms.save();
-                }
+                let Some(room) = rooms.0.iter_mut().find(|r| r.id == room_id) else {
+                    return;
+                };
+                let notices = update(room);
+                rooms.save();
+                notices
             };
+            hub.dispatch(notices);
         });
     }
 }
@@ -294,7 +330,7 @@ pub fn mission_decide_merge(
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
     }
-    let job = {
+    let (job, notices) = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
         rooms.expire();
         verify_audience(&rooms, &id, &audience)?;
@@ -303,6 +339,7 @@ pub fn mission_decide_merge(
         rooms.save();
         result?
     };
+    hub.dispatch(notices);
     if let Some(job) = job {
         hub.merge_job(id, job);
     }
@@ -352,6 +389,8 @@ mod tests {
         let id = room.merges[0].id.clone();
         room.merges[0].stage = Stage::Checking;
         let details = Details {
+            github_state: "clean".into(),
+            user_exception: None,
             title: "Fix checkout".into(),
             branch: "team:fix".into(),
             base: "main".into(),
@@ -370,12 +409,15 @@ mod tests {
         assert!(room.decide_merge(&id, &sha, true).is_err());
         room.inspected(&id, Ok(details));
         assert!(room.decide_merge(&id, &"b".repeat(40), true).is_err());
-        assert!(room.decide_merge(&id, &sha, true).unwrap().is_some());
+        assert!(room.decide_merge(&id, &sha, true).unwrap().0.is_some());
         assert!(room.decide_merge(&id, &sha, true).is_err());
         assert!(room.decide_merge(&id, "", false).is_err());
         room.merges[0].created = Instant::now() - TTL;
         room.expire_merges();
-        room.completed(&id, Ok("c".repeat(40)));
+        let notices = room.completed(&id, Ok("c".repeat(40)));
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].name, "codex");
+        assert!(!notices[0].text.contains("cccccccc"));
         assert!(room.merges.is_empty());
         assert!(room
             .entries
@@ -383,6 +425,22 @@ mod tests {
             .unwrap()
             .text
             .contains("into main at cccccccc"));
+    }
+
+    #[test]
+    fn restart_waits_for_the_github_response_and_blocked_cards_cannot_submit() {
+        let (mut room, id, mut d) = checking();
+        let sha = d.sha.clone();
+        d.github_state = "blocked".into();
+        room.inspected(&id, Ok(d));
+        assert!(room.decide_merge(&id, &sha, true).is_err());
+        room.merges[0].details.as_mut().unwrap().user_exception = Some(14);
+        room.decide_merge(&id, &sha, true).unwrap();
+        let mut rooms = Rooms::default();
+        rooms.0.push(room);
+        assert!(rooms.restart_block().unwrap().contains("merge result"));
+        rooms.0[0].completed(&id, Err(github::CHANGED));
+        assert_eq!(rooms.restart_block(), None);
     }
 
     #[test]
@@ -394,7 +452,7 @@ mod tests {
                 assert!(room.decide_merge(&id, &details.sha, true).is_err());
                 assert!(room.entries.last().unwrap().text.contains("expired"));
             } else {
-                assert!(room.decide_merge(&id, "", false).unwrap().is_none());
+                assert!(room.decide_merge(&id, "", false).unwrap().0.is_none());
             }
             room.inspected(&id, Ok(details));
             assert!(room.merges.is_empty());
