@@ -164,7 +164,7 @@ fn stored(rooms: &[Room]) -> impl Iterator<Item = (String, &Image)> {
     rooms.iter().flat_map(|r| {
         r.entries
             .iter()
-            .filter(|e| r.members.len() >= 2 && !e.is_private())
+            .filter(|e| r.ready() && !e.is_private())
             .filter_map(|e| {
                 let image = e.image.as_ref().filter(|i| i.available())?;
                 Some((file_name(&r.id, e.id)?, image))

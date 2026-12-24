@@ -56,6 +56,8 @@ impl SavedMember {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SavedRoom {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subcrews: Vec<super::subcrews::Group>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -334,7 +336,9 @@ impl Rooms {
         let Some(path) = self.1.path.as_deref() else {
             return;
         };
-        for room in &mut self.0 { super::tracking::capture(room); }
+        for room in &mut self.0 {
+            super::tracking::capture(room);
+        }
         let rooms: Vec<_> = self.0.iter().filter_map(Room::saved).collect();
         let next = if rooms.is_empty() {
             None

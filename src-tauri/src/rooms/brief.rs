@@ -130,7 +130,11 @@ impl Room {
     fn sections(&self) -> Vec<Section> {
         let mut intro = Section::new("");
         intro.add("Goal", &self.goal);
-        intro.add("Manager", &label(&self.manager));
+        if self.chat_only {
+            intro.add("Mode", "Chat only");
+        } else {
+            intro.add("Manager", &label(&self.manager));
+        }
         if let Some(team) = &self.team {
             intro.add("Team", team.state());
         }
@@ -176,7 +180,10 @@ impl Room {
         let mut sections = vec![intro, roadmap];
         for group in &self.subcrews {
             let mut section = Section::new("Subcrew");
-            section.add(if group.done { "Completed" } else { "Planned" }, &group.name);
+            section.add(
+                if group.done { "Completed" } else { "Planned" },
+                &group.name,
+            );
             section.add("Goal", &group.goal);
             for part in &group.parts {
                 section.add(&part.display(), &part.task);
@@ -344,7 +351,7 @@ fn prune(root: &Path, rooms: &[Room]) -> io::Result<()> {
                 fs::remove_file(path)?;
             }
         }
-        if !rooms.iter().any(|r| r.id == id && r.members.len() >= 2) {
+        if !rooms.iter().any(|r| r.id == id && r.ready()) {
             let path = dir.join(FILE);
             if let Ok(Some(_)) = previous(&path, &id) {
                 fs::remove_file(path)?;
@@ -375,7 +382,7 @@ impl Briefs {
         self.paths.clear();
         self.cleanup_failed = false;
         let root = dir.join("missions");
-        let mut paired = rooms.iter().filter(|r| r.members.len() >= 2).peekable();
+        let mut paired = rooms.iter().filter(|r| r.ready()).peekable();
         if paired.peek().is_none() && !root.exists() {
             return;
         }

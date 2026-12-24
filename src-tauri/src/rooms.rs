@@ -5,8 +5,8 @@ mod codex_call;
 mod images;
 pub mod link_setup;
 mod links;
-pub mod tracking;
 mod mcp;
+pub mod tracking;
 pub use links::stdio as link_stdio;
 mod merge_github;
 pub mod merge_review;
@@ -211,7 +211,7 @@ impl Hub {
             let room = rooms
                 .0
                 .iter()
-                .find(|r| r.id == id && r.paused && r.members.len() >= 2)
+                .find(|r| r.id == id && r.paused && r.ready())
                 .ok_or(OFFLINE)?;
             Ok::<_, &'static str>(
                 room.members
@@ -529,12 +529,23 @@ pub fn mission_create(
     goal: String,
     manager: String,
     plan: Option<plan::Plan>,
+    providers: Option<Vec<String>>,
+    apps: Option<Vec<String>>,
 ) -> Result<String, &'static str> {
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
     }
+    let providers = providers.unwrap_or_else(|| vec!["codex".into(), "claude".into()]);
+    let apps = apps.unwrap_or_default();
+    for app in &apps {
+        if link_setup::mission_link_setup(window.clone(), app.clone(), false)?["state"] != "ready" {
+            return Err("Finish setting up the selected apps in Settings first.");
+        }
+    }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
-    rooms.create_with_plan(goal, manager, plan)
+    let id = rooms.create_roster(goal, manager, plan, &providers, apps)?;
+    rooms.save();
+    Ok(id)
 }
 
 #[tauri::command]
@@ -552,7 +563,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
         .iter()
         .map(|room| {
             let mut row = room.snapshot();
-            if room.members.len() >= 2 {
+            if room.ready() {
                 row["tracking"] = tracking::view(room);
                 row["chatAudience"] = json!(room.chat_audience());
                 if linking {

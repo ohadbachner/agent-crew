@@ -1,5 +1,6 @@
 import type { Room } from "./Rooms";
 import type { Agent } from "./types";
+import { apps } from "./appNames";
 import { names, seat } from "./roomTeam";
 import { activityByChat, assignment, localChat, nowLine, workStatus } from "./roomWork";
 import { pipelineView, stageName, stateName } from "./pipelineView";
@@ -48,6 +49,7 @@ function roomState(r: Room, m: Member, agent: Agent | undefined, now: number): [
   }
   if (m.connected === false) return ["waiting", "Reconnect"];
   if (r.paused) return ["idle", "Sharing paused"];
+  if (r.chat_only) return ["idle","Chat only"];
   if (r.members.length < 2) return ["waiting", "Invite a chat"];
   if (r.conflicts.length) return ["waiting", "File conflict"];
   if (agent?.status === "waiting") return ["waiting", workStatus(m,agent,now).label];
@@ -69,9 +71,18 @@ export function workRows(rooms: Room[], agents: Agent[], filter: Filter, now = D
   for (const room of rooms) {
     const base = { room:room.id, context:room.goal };
     const project = room.members[0]?.cwd ?? "";
-    if (!room.members.length && matches("waiting",filter,true)) {
+    if (!room.members.length && !room.links?.length && matches("waiting",filter,true)) {
       result.push({...base,key:room.id,taskKey:room.id,folder:room.id,project:"No project folder",
-        title:room.goal,state:"waiting",status:"Invite both chats",at:0});
+        title:room.goal,state:"waiting",status:room.chat_only ? room.setup ? "Invite " + names[room.manager] : "Connect chat" : "Invite both chats",at:0});
+    }
+    for (const link of room.links ?? []) {
+      const state = room.paused || link.status==="linked" ? "idle" : "waiting";
+      if (!matches(state,filter,true)) continue;
+      const status = room.paused ? "Sharing paused" : link.status==="invited" ? "Invitation ready" :
+        link.status==="offline" ? "Reconnect" : link.chatSince ? "Chat on" : "Mission updates only";
+      result.push({...base,key:JSON.stringify([room.id,link.app]),taskKey:JSON.stringify([room.id,link.task || room.goal]),
+        folder:project || room.id,project:project ? projectName(project) : "No project folder",name:apps[link.app],
+        title:link.task || room.goal,state,status,at:link.lastSeen});
     }
     const activity = activityByChat(room,all,now);
     const { focus, report } = pipelineView(room);

@@ -37,7 +37,7 @@ function lastRequest(room: Room) {
 }
 
 export function chatIntent(room: Room, recipient: Recipient | undefined, draft: string): StartDraft | undefined {
-  if (recipient !== "both") return;
+  if (room.chat_only || recipient !== "both") return;
   const line = draft.trim();
   const slash = /^\/work(?: +(.+))?$/i.exec(line);
   // "With Claude" is unambiguous only in a paired room. Never include

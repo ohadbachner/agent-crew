@@ -509,3 +509,50 @@ test("linked apps join the chat only after the user turns it on", async () => {
   assert.deepEqual(recipientSessions({...on,chatAudience:[["devin","2"]]}).at(-1),["devin","2"]);
   assert.ok(!draftKeys(room).has(draftKey(room,"devin")));
 });
+
+test("New crew shows all nine apps and separates configuration from invitations", () => {
+  const html = renderToStaticMarkup(createElement(ui.Start,{create:async()=>{}}));
+  for(const name of ["Codex","Claude Code","Devin","Antigravity","Cursor","Grok Build","Claude Desktop","Gemini CLI","GitHub Copilot"])
+    assert.ok(html.includes(name), name);
+  assert.match(html,/2 selected/);
+  assert.match(html,/Settings → Linked apps/);
+  assert.doesNotMatch(html,/Join Agent Crew|mission_link|mcpServers/);
+});
+
+test("a chat-only crew has a real audience and subcrews without work or approval controls", async () => {
+  const {chatIntent}=await server.ssrLoadModule("/src/roomChatWork.ts");
+  const {workRows}=await server.ssrLoadModule("/src/workspace.ts");
+  const room = {...fixture(),chat_only:true,manager:"you",members:[],conflicts:[],pending:null,entries:[],
+    links:["devin","antigravity"].map(app=>({app,status:"linked",chatSince:1,sinceEntry:1,lastSeen:2}))};
+  const display = () => renderToStaticMarkup(createElement(ui.Mission,{room,agents:[],send:async()=>{}}));
+  assert.equal(ui.roomStatus(room).label,"Chat only");
+  assert.equal(chatIntent(room,"both","Start work on this"),undefined);
+  const html=display();
+  assert.match(html,/Visible to Devin, Antigravity/);
+  assert.match(html,/New subcrew/);
+  assert.match(html,/Resize work and chat/);
+  assert.doesNotMatch(html,/Invite both|Connect your two chats|Roles|Start work|Approvals|Attach screenshot|paired chats|Choose a task/);
+  const rows=workRows([room],[],"all");
+  assert.deepEqual(rows.map(row=>row.name).sort(),["Antigravity","Devin"]);
+  room.links.forEach(l=>l.chatSince=null);
+  assert.match(display(),/Turn on chat for a connected app/);
+  room.manager="claude";
+  room.setup={claude:"solo-code",expiresInSeconds:600};
+  assert.match(display(),/Copy for Claude Code/);
+  assert.doesNotMatch(display(),/Copy for Codex/);
+  delete room.setup;
+  room.members=[fixture().members[1]];
+  assert.match(display(),/Visible to Claude Code/);
+  assert.doesNotMatch(display(),/Choose a task|Approvals|Make .* manager/);
+});
+
+test("the internal crew split reserves usable space for both panes", async () => {
+  const {chatWidth}=await server.ssrLoadModule("/src/CrewSplit.tsx");
+  for(const w of [726,820,1000,1440,2100]) {
+    assert.equal(chatWidth(w,0).value,288);
+    assert.ok(w-chatWidth(w,1).value-20 >= 380);
+    assert.ok(chatWidth(w).value<=380);
+    assert.ok(chatWidth(w,1).value>chatWidth(w).value);
+  }
+  assert.equal(chatWidth(1200,0.4).value,480);
+});

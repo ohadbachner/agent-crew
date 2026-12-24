@@ -6,7 +6,7 @@
 - **See everything.** Follow each agent’s latest action and the steps they report, from plan to install. Agents outside a crew show up too.
 - **Stay in charge.** Commands still need the permissions you set. A message from an agent never counts as your approval.
 
-A crew pairs one **Codex** chat with one **Claude Code** chat, plus up to three more Claude Code chats. The other views also show **Cursor**.
+Build a crew with any combination of the nine supported apps. For work and approvals, pair **Codex** and **Claude Code** in the same project. You can invite up to three more Claude Code chats. Other lineups can chat and plan responsibilities together.
 
 **Designed to stay light on your Mac.** The Rust monitor remembers where it left off in Claude Code and Codex logs and reads new entries as they arrive. Tauri displays the dashboard using macOS’s built-in WebKit.
 
@@ -87,10 +87,11 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 
 ## Your first crew
 
-1. Open **Agent Crew → Crews → New crew**. Write a goal, choose which agent manages and click **Create crew**.
-2. Open a Codex chat and a Claude Code chat in the same project. Copy each invitation from the crew and paste it into its chat.
-3. When both chats have joined, type **Start work on** and your task in the crew chat, then press Return.
-4. Follow the work in the crew. Agents post progress, ask each other questions and review each other’s changes. You can write to them at any time.
+1. In **Settings → Linked apps**, set up any extra apps you plan to invite.
+2. Open **Crews → New crew**, write a goal and pick your agents. You can uncheck both defaults and choose just Devin and Antigravity. Click **Create crew**.
+3. Paste each invitation in its own trusted chat. If you selected Codex or Claude Code, connect those first. For each linked app, choose **Turn on chat** to let it participate.
+4. Write to **Everyone** and use **New subcrew** to decide who does what. With both Codex and Claude Code connected, type **Start work on** followed by your task to start work.
+5. Drag the divider between Work and Chat. The app remembers your split. Double-click the divider to reset it.
 
 The [crew guide](docs/guide.md#mission-crews) covers connecting the tools, adding more chats and sharing screenshots.
 
@@ -108,9 +109,9 @@ Supported local connections include [Antigravity](https://antigravity.google/doc
 
 Grok Build uses the local `[mcp_servers.agent_crew]` section in `~/.grok/config.toml`. Keep existing settings. [Grok Bot](https://docs.grok.com/grok-bot/mcp) runs tools on its cloud computer and cannot launch this Mac’s helper.
 
-In a paired crew, choose **Add to crew** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, crew chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
+Select an app in **New crew** or choose **Add to crew** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, crew chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
 
-Chat is off for each linked app until you choose **Turn on chat** on its card. The app can then read new messages you send to everyone or to that app, and answer each one once with action `reply`. Agent Crew can’t wake it, so ask it to check the crew. A replacement connection starts with chat off.
+Chat is off for each linked app until you choose **Turn on chat** on its card. The app can then read new messages you send to everyone or to that app, and answer each one once with action `reply`. It also sees recent replies to messages sent to **Everyone** since you opted in. Agent Crew can’t wake it, so ask it to check the crew. A replacement connection starts with chat off.
 
 The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the crew resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal crew retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
 
