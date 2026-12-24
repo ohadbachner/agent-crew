@@ -94,6 +94,12 @@ Only the chats you address can open the image. The Architect cannot. Agent Crew 
 
 **Opened by** shows which chats received the image. **Remove screenshot** deletes Agent Crew’s copy and stops further access, even while sharing is paused. A chat that already opened it may keep a copy in its own history, and its model provider has received it.
 
+### Approve a command from the room
+
+If you have [set up approvals](#optional-approvals-on-macos), a command waiting for your permission in either paired chat appears above **Room chat**. Choose **Review command**, check the folder and the entire command, then **Approve once** or **Reject**. Requests from chats outside the open room stay at the top of the page.
+
+Each approval covers one command. Room messages and agent replies never approve anything.
+
 **Queued** and **In inbox** confirm delivery to a client. **Checked** means its mission tool retrieved the message. **Replied** means the agent posted its answer here. Busy chats may take another turn. If a chat only answers inside its own client, say “Check Agent Crew and answer my message in the room using reply with its message number.”
 
 The mission tool returns unanswered user messages in `awaitingYourReply`. Each recipient can call `reply` with the original message ID in `reply_to` once. Those answers do not trigger a chain of notifications. Participants can use `say` for a shared statement to each other without opening a question.
@@ -128,7 +134,7 @@ To remove the integration, run `claude mcp remove --scope user agent_crew` and `
 
 ## Optional approvals on macOS
 
-Open the side panel and click the speech bubble with a check mark. **Set up approvals** generates a configuration for your installed copy of Agent Crew. Only live permission requests can be approved or rejected.
+Requests appear in the dashboard, the side panel and the matching room. To set them up, open the side panel and click the speech bubble with a check mark. **Set up approvals** generates a configuration for your installed copy of Agent Crew. Only live permission requests can be approved or rejected.
 
 1. Run a single installed copy. Agent Crew recognizes native Claude Code and Codex executables under `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, including symlinks. It also recognizes the vendor-signed binaries bundled with desktop apps. The provider must launch the hook directly. Development servers and wrappers that change its parent process are unsupported.
 2. **Copy configuration** and merge its hooks into [Claude Code settings](https://code.claude.com/docs/en/hooks#permissionrequest) (`~/.claude/settings.json`) or [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest) (`~/.codex/hooks.json`). Keep existing settings. Review the absolute app path and preserve the leading `exec`. Start a new session and review the hook in `/hooks` before trusting it. Agent Crew never edits those files or grants trust for you.

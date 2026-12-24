@@ -6,6 +6,7 @@ import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
 import { connectionLabel, localChat, workReport, workStatus } from "./roomWork";
 import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
+import { Reviews, type Request } from "./Reviews";
 import type { Agent } from "./types";
 import "./rooms.css";
 
@@ -305,6 +306,11 @@ function SearchIcon() {
   return <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.8"/><path d="m13 13 4.4 4.4"/></svg>;
 }
 
+// Session IDs come from the provider's own hook, not from the chat.
+export function inRoom(room: Room | undefined, request: Pick<Request, "provider" | "session">) {
+  return room?.members.length === 2 && room.members.some(m => m.provider === request.provider && m.id === request.session);
+}
+
 export function visibleEntries(room: Room, history: boolean, query: string) {
   const q = query.trim().toLowerCase();
   if (q) return room.entries.filter(e => e.text.toLowerCase().includes(q));
@@ -400,6 +406,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
       } : undefined} />
       {room.notices >= 8 && <div className="rm-alert">Automatic notices are on hold. Both chats can still check the room.
         <Button size="sm" disabled={disabled} onClick={() => post({action:"renew"})}>Allow 8 more notices</Button></div>}
+      <Reviews room agents={agents} only={request => inRoom(room, request)}/>
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
         <span>Both plans include this path. A handoff tells both agents who owns it.</span>
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={m.provider} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
@@ -634,6 +641,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
         <Button variant="ghost" size="sm" onClick={close}>Back</Button>
       </div>
     </header>
+    <Reviews agents={agents} only={request => offline || !inRoom(selected, request)}/>
     {data?.storageWarning && <div className="rm-alert" role="alert">{data.storageWarning}</div>}
     {missing && <div role="status" className="rm-alert">This room closed or its invitation expired. {data?.rooms.length ? "Choose another room or start a new one." : "Start a new room below."}</div>}
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
