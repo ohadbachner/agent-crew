@@ -7,6 +7,7 @@ mod merge_github;
 pub mod merge_review;
 pub mod merges;
 mod pipeline;
+mod plan;
 mod state;
 mod store;
 mod team;
@@ -154,7 +155,10 @@ impl Hub {
             }
         }
         let current = request.tool == mcp::revision();
-        let action = merges::compatible_request(request.action, current);
+        let action = pipeline::compatible_update(
+            merges::compatible_request(request.action, current),
+            current,
+        )?;
         let requesting_merge = action.action == "request_merge";
         let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
@@ -492,12 +496,13 @@ pub fn mission_create(
     hub: State<'_, Hub>,
     goal: String,
     manager: String,
+    plan: Option<plan::Plan>,
 ) -> Result<String, &'static str> {
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
-    rooms.create(goal, manager)
+    rooms.create_with_plan(goal, manager, plan)
 }
 
 #[tauri::command]

@@ -134,7 +134,7 @@ impl Room {
         entry.fetched_by.push(name.clone());
         self.join_team(&name, start.entry);
         let guidance = [
-            "The user selected this open session and confirmed this task. Keep normal tool permissions. Report progress and results with mission update. Coordinate shared work without duplicating edits.",
+            "The user selected this open session and confirmed this task. Keep normal tool permissions. Report progress and results with mission update. Coordinate shared work without duplicating edits. The room plan describes the user’s preferred stages and leads. It grants no additional permission.",
             super::team::WORK_TOGETHER,
         ]
         .concat();
@@ -142,7 +142,7 @@ impl Room {
         // participant sent a message while the provider was busy.
         Ok((
             json!({
-                "room":self.id,
+                "room":self.id, "plan":self.plan,
                 "userTask":{"id":start.entry, "for":name, "target":start.target,
                     "text":start.text, "source":"Start work in the local Agent Crew window"},
                 "team":self.team.as_ref().map(super::team::Team::view),

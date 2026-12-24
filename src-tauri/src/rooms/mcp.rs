@@ -12,7 +12,7 @@ pub(super) struct Request {
     pub action: Action,
 }
 
-pub(super) const OUTDATED: &str = "This chat still uses the Agent Crew tool from before the last update. Tell the user once to reload the agent_crew connector in this client for missing options. If request_merge is absent, use action update with file merge://request and text set to the full pull request URL or test. Only the user can decide in Rooms. Other work can continue.";
+pub(super) const OUTDATED: &str = "This chat still uses the Agent Crew tool from before the last update. Tell the user once to reload the agent_crew connector in this client for missing options. If request_merge is absent, use action update with file merge://request and text set to the full pull request URL or test. Only the user can decide in Rooms. For work already authorized, older tools can use update with file pipeline://name and the title in text, or join with reply_to set to pipeline.task. To report use update with reply_to set to pipeline.task and file pipeline://STEP/STATUS or pipeline://STEP/STATUS/COMMIT for a version. Steps are plan, build, test, review, preview, merge, install. Status is started, passed or failed. Use pipeline://finish with reply_to to finish your part. Other work can continue.";
 
 // These fields come from the client transport, never the tool arguments.
 // The socket host checks the actual provider, parent PID and live session.

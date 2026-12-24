@@ -3061,3 +3061,181 @@ fn proposals_are_limited_to_room_members_and_deduplicated_per_pr() {
     assert!(rooms.0[0].decide_merge(&id, "", true).is_err());
     assert!(rooms.0[0].decide_merge(&id, "", false).unwrap().0.is_none());
 }
+
+fn example_plan() -> Value {
+    json!({"revision":0,"outcome":"Test the room with both clients","stages":[
+        {"step":"plan","lead":"team"}, {"step":"build","lead":"codex"},
+        {"step":"review","lead":"claude"}]})
+}
+
+#[test]
+fn room_creator_can_choose_stages_without_starting_a_task() {
+    let mut rooms = Rooms::default();
+    let create = |rooms: &mut Rooms, p| {
+        rooms.create_with_plan(
+            "Demo".into(),
+            "claude".into(),
+            Some(serde_json::from_value(p).unwrap()),
+        )
+    };
+    for (path, value) in [
+        ("/outcome", json!("token=secret")),
+        ("/revision", json!(3)),
+        ("/stages", json!([])),
+        ("/stages/0/step", json!("deploy")),
+        ("/stages/1/step", json!("plan")),
+        ("/stages/1/lead", json!("you")),
+        ("/stages/2/lead", json!("codex")),
+        ("/stages", json!([{"step":"review","lead":"team"}])),
+    ] {
+        let mut bad = example_plan();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(create(&mut rooms, bad).is_err(), "{path}");
+        assert!(rooms.0.is_empty());
+    }
+    create(&mut rooms, example_plan()).unwrap();
+    let room = &rooms.0[0];
+    assert_eq!(room.snapshot()["plan"]["revision"], 1);
+    assert!(
+        room.pipeline.is_none()
+            && room.team.is_none()
+            && room.starts.is_empty()
+            && room.entries.is_empty()
+    );
+}
+
+#[test]
+fn human_plan_survives_a_restart_and_is_context_only() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let set = Action {
+        plan: Some(serde_json::from_value(example_plan()).unwrap()),
+        ..window("set_plan")
+    };
+    for chat in [&codex, &claude] {
+        assert!(rooms.process(chat, "forged".into(), set.clone()).is_err());
+    }
+    assert!(rooms.human(&id, set.clone()).unwrap().1.is_empty());
+    assert!(rooms.human(&id, set.clone()).is_err());
+    assert!(!rooms.0[0].delegate);
+    assert!(rooms.0[0].starts.is_empty() && rooms.0[0].merges.is_empty());
+    let p = rooms.0[0].snapshot()["plan"].clone();
+    for chat in [&codex, &claude] {
+        let a = rooms
+            .process(chat, "read".into(), window("check"))
+            .unwrap()
+            .0;
+        assert_eq!(a["plan"], p);
+        assert!(a["userTask"].is_null());
+    }
+    let (_, notices) = rooms.human(&id, start_action("both")).unwrap();
+    for n in notices {
+        let a = rooms
+            .process(&n.target, "accept".into(), pickup(&n))
+            .unwrap()
+            .0;
+        assert_eq!(a["plan"], p);
+        assert_eq!(a["userTask"]["id"], n.entry);
+    }
+    let saved = serde_json::to_value(rooms.0[0].saved().unwrap()).unwrap();
+    let restore = |v| state::Room::restore(serde_json::from_value(v).unwrap());
+    let restored = restore(saved.clone()).unwrap();
+    assert_eq!(restored.snapshot()["plan"], p);
+    let mut changed = saved.clone();
+    changed["plan"]["stages"][0]["lead"] = json!("stranger");
+    assert!(restore(changed).is_none());
+    let mut legacy = saved;
+    legacy.as_object_mut().unwrap().remove("plan");
+    assert!(restore(legacy).unwrap().snapshot()["plan"].is_null());
+}
+
+#[test]
+fn cached_helpers_can_track_without_new_permissions_or_forging_a_receipt() {
+    let (mut rooms, codex, claude) = paired();
+    let legacy = |marker: &str, task: Option<u64>| {
+        pipeline::compatible_update(
+            Action {
+                file: Some(format!("pipeline://{marker}")),
+                reply_to: task,
+                ..text("update", "", "Show changes")
+            },
+            false,
+        )
+        .unwrap()
+    };
+    rooms
+        .process(&codex, "name".into(), legacy("name", None))
+        .unwrap();
+    let id = rooms.0[0].snapshot()["pipeline"]["task"].as_u64().unwrap();
+    assert!(rooms
+        .process(
+            &codex,
+            "wrong".into(),
+            legacy("build/passed/bbb1111", Some(id + 1))
+        )
+        .is_err());
+    rooms
+        .process(
+            &codex,
+            "build".into(),
+            legacy("build/passed/bbb1111", Some(id)),
+        )
+        .unwrap();
+    assert!(rooms
+        .process(
+            &codex,
+            "self-review".into(),
+            legacy("review/passed/bbb1111", Some(id))
+        )
+        .is_err());
+    rooms
+        .process(
+            &claude,
+            "join".into(),
+            legacy("review/passed/bbb1111", Some(id)),
+        )
+        .unwrap();
+    rooms
+        .process(
+            &codex,
+            "claimed".into(),
+            legacy("merge/passed/bbb1111", Some(id)),
+        )
+        .unwrap();
+    assert_eq!(
+        rooms.0[0].snapshot()["pipeline"]["steps"][5]["verified"],
+        false
+    );
+    assert!(rooms
+        .process(&codex, "wrong-work".into(), legacy("finish", Some(id + 1)))
+        .is_err());
+    for c in [&codex, &claude] {
+        rooms
+            .process(c, c.name().into(), legacy("finish", Some(id)))
+            .unwrap();
+    }
+    let done = rooms.0[0].snapshot()["pipeline"].clone();
+    assert_eq!(done["state"], "finished");
+    rooms
+        .process(&claude, "general".into(), action("update"))
+        .unwrap();
+    assert!(rooms
+        .process(
+            &codex,
+            "late".into(),
+            legacy("test/passed/bbb1111", Some(id))
+        )
+        .is_err());
+    assert_eq!(rooms.0[0].snapshot()["pipeline"], done);
+    assert!(
+        rooms.0[0].team.is_none() && rooms.0[0].merges.is_empty() && rooms.0[0].starts.is_empty()
+    );
+    for value in ["approve", "finish", "start_work", "merge/verified/abc1234"] {
+        let a = Action {
+            file: Some(format!("pipeline://{value}")),
+            ..action("update")
+        };
+        assert!(pipeline::compatible_update(a.clone(), false).is_err());
+        assert!(pipeline::compatible_update(a, true).is_err());
+    }
+}

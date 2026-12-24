@@ -176,3 +176,67 @@ test("dashboard and room decisions both show effects and the exact operation, on
     assert.match(edit,/\/repo\/docs\/example.md/);
   }
 });
+
+function board(room) {
+  return renderToStaticMarkup(createElement(rooms.Mission,{room,agents:[]}))
+    .split('aria-label="Task pipeline"')[1].split("</section>")[0];
+}
+const route=(...stages)=>({revision:1,outcome:"Show a preview before merging",stages:stages.map(step=>({step,lead:"team"}))});
+test("a room owner chooses the plan before creating the room and can change it later",()=>{
+  const html=renderToStaticMarkup(createElement(rooms.Start,{command:"/app",create:async()=>{}}));
+  for(const label of ["Your pipeline","What does done look like","Build &amp; review","Plan only","Full release","Review lead","Build lead"]) assert.ok(html.includes(label),label);
+  const r=fixture();
+  r.plan=route("plan","build","review");
+  r.plan.stages[2].lead="claude";
+  assert.deepEqual(pipeline.pipelineView(r).steps.map(s=>s.step),["plan","build","review"]);
+  assert.match(board(r),/Show a preview before merging/);
+  assert.match(board(r),/Edit plan/);
+  assert.doesNotMatch(board(r),/aria-label="Install,/);
+  assert.ok(pipeline.planError(route("review")));
+  assert.ok(pipeline.planError({...r.plan,outcome:"token=secret"}));
+  r.plan.stages[1].lead="claude";
+  assert.match(pipeline.planError(r.plan),/different reviewer/);
+  assert.equal(pipeline.planError(route("plan")),"");
+});
+test("a finished or closed item is history and has no effect on current progress",()=>{
+  for (const state of ["finished","unfinished"]) {
+    const r=fixture();
+    r.pipeline={task:255,state,title:"Last week",steps:[report("build","active")]};
+    const v=pipeline.pipelineView(r);
+    assert.equal(v.report,undefined);
+    assert.equal(v.previous.task,255);
+    assert.equal(v.summary,"Ready for the next task");
+    assert.ok(v.steps.every(s=>s.state==="waiting"));
+    const html=board(r);
+    assert.match(html,/rp-history/);
+    assert.doesNotMatch(html.split("rp-history")[0],/Last week|in progress|#255/);
+  }
+});
+test("live pipeline displays both participants, distinct evidence, receipts and stale checks",()=>{
+  const r=fixture();
+  r.pipeline={task:22,state:"active",source:"named",title:"Fix the side panel",version:"abcd123",people:[
+    {name:"codex",note:"Fix the layout",at:now,done:true},{name:"claude",note:"Testing",at:now,done:false}],
+    checks:{repo:"demo/test",number:4,sha:"f".repeat(40),passed:0,failed:1,running:0,skipped:1,at:now,stale:true},
+    steps:[report("build","passed"),{...report("merge","passed",null),verified:true}]};
+  const html=board(r);
+  for(const label of ["Fix the layout","Testing","Fix the side panel","Older build","1 failed","2 of 7 passed","Stop tracking"]) assert.ok(html.includes(label),label);
+  assert.doesNotMatch(html,/GitHub checks failed|Approve &amp; merge/);
+  r.pipeline.checks.stale=false;
+  assert.equal(pipeline.pipelineView(r).summary,"GitHub checks failed");
+  r.plan=route("plan");
+  assert.match(board(r),/Reports outside your plan/);
+  assert.match(board(r),/Confirmed by Agent Crew/);
+  r.pipeline.steps[1].verified=false;
+  assert.doesNotMatch(board(r),/Confirmed by Agent Crew/);
+});
+test("only a shared non-removed screenshot for current work can appear in the pipeline",()=>{
+  const r=fixture();
+  r.pipeline={task:4,state:"active",title:"Show the diff",steps:[]};
+  r.entries=[{...update("claude","Preview",9),image:{kind:"png",opened_by:[]},reply_to:4}];
+  assert.match(board(r),/View preview/);
+  for(const patch of [{reply_to:3},{to:"you"},{image:{kind:"removed",opened_by:[]}}]) {
+    assert.doesNotMatch(board({...r,entries:[{...r.entries[0],...patch}]}),/View preview/);
+  }
+  r.paused=true;
+  assert.doesNotMatch(board(r),/View preview/);
+});

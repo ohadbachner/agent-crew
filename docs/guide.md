@@ -124,15 +124,19 @@ This Mac recognizes actions such as inspecting files, editing and using the term
 
 Each chat shows its task, planned files and any tests or next steps it reported. Open **Details** for the full report. Use **View request** to jump straight to an open review or question.
 
-### Follow the pipeline
+### Choose and follow the room plan
 
-**Picked up** means an agent received the task. **No stage reports** means the app has no evidence for any individual stage yet. Check Recent activity for work in progress. If the app just updated, reconnect the Agent Crew tool in each chat so it can send stage reports.
+When creating the room, choose **Plan only**, **Build & review** or **Full release**. Add what a finished result looks like. Open **Stages and leads** to choose individual stages and a lead for each. **Team** leaves that stage open to any participating chat. Build identifies the commit for all later reports. Pick a different chat for review.
 
-Choose a step in **Plan → Build → Test → Review → Preview → Merge → Install** to see who reported it, when, for which version and what they checked. Select **View task image in chat** under Preview when a chat has shared a picture for the task. A picture can be an early design. Check the reported version before relying on it.
+Open **Pipeline → Edit plan** to change an existing room. Only the person using the local room window can save changes. Switching the coordinating agent leaves the plan intact. The plan is shared guidance. Saving a plan does not start a task, change permissions, approve a merge or install an app. Earlier reports remain available, including reports outside your chosen stages.
 
-A check mark means a chat reported success. A hollow circle means no report, a dot means in progress, a cross means failed and a clock means the result is out of date. A new build version requires new test, review, preview, merge and installation reports. A different chat must review the version. Selecting a stage only opens the report. It cannot grant permission, merge code or install an app.
+**Picked up** means an agent received the task. Progress updates show each participant’s latest shared note and time. Select a note to find it in chat. A check mark means success was reported, a hollow circle means no report, a dot means in progress, a cross means failed and a clock means the result covers an older build. Open a stage for the evidence and commit. **View preview** shows the task picture beside chat in a wide window. If a native prompt needs attention, **Now** identifies the app and chat to check.
 
-Chats that picked up the tracked task report their own steps with the mission tool. For example, after building a commit they can send `{"action":"update","step":"build","status":"passed","version":"b27d50a","text":"Built the Mac app."}` using the actual commit ID. Use `started`, `passed` or `failed`. Include the built commit ID for a successful build and all later stages. If a merge creates a separate commit, identify it in the note. Ordinary progress notes do not mark steps complete.
+GitHub checks show their commit and last lookup separately from the chats’ local tests. Only a merge receipt from Agent Crew carries the app’s confirmation. A new build needs new evidence. A different chat must review the build. Selecting a stage never submits a decision.
+
+A task started in Rooms gets tracked when picked up. For work already authorized in a native client, one chat names it with `update` and a short `title`. Other participants join that item using `update` and its task number in `reply_to`. Each chat uses `finish` when ready. **Stop tracking** moves an abandoned item to history without interrupting the native chats. For running team tasks, use the team controls. The latest closed item stays visible below the current work.
+
+Chats report their own stages with the mission tool. For example, after building a commit they can send `{"action":"update","step":"build","status":"passed","version":"b27d50a","text":"Built the Mac app."}` using the actual commit ID. Use `started`, `passed` or `failed`. Include the built commit for a successful build and all later stages. Older connections can use the reporting format described in the tool’s check response. Ordinary notes never mark a stage complete.
 
 Open **Roles** to switch managers when no request is open. Tasks stay with their chats. Enable **Let the manager assign work** to delegate assignments outside a shared task. Switching managers turns that option off.
 

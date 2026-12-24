@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./affect/button";
 import { harnessLogo } from "./logos";
 import { invalidTask } from "./roomChatWork";
-import { nowLine } from "./roomWork";
+import { localChat, nowLine } from "./roomWork";
 import type { Agent } from "./types";
 import type { Room } from "./Rooms";
 import "./room-start.css";
@@ -15,10 +15,12 @@ export function Now({room, agents}: {room: Room; agents: Agent[]}) {
     <div className="rm-now-list">
     {room.members.map(m => {
       const line = nowLine(room, m, agents);
+      const native = !room.paused && localChat(m, agents)?.status==="waiting";
       return <div key={seat(m)} className="rm-now-line" data-tone={line.tone}>
         {harnessLogo(m.provider,16)}<b>{names[seat(m)]}</b>
         <span title={line.label.length > 24 || line.label.includes(" · ") ? line.label : undefined}>{line.label.split(" · ", 1)[0]}</span>
         {line.time && <small>{line.time}</small>}
+        {native && <small className="rp-jump">If there’s no room prompt, open {names[seat(m)]} · chat ending in <code>{m.id.slice(-6)}</code></small>}
       </div>;
     })}
     </div>

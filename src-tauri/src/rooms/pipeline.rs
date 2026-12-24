@@ -7,7 +7,7 @@ use super::merge_review::Check;
 use super::state::{clean, Room};
 use super::*;
 
-const STEPS: [&str; 7] = [
+pub(super) const STEPS: [&str; 7] = [
     "plan", "build", "test", "review", "preview", "merge", "install",
 ];
 const NOT_TRACKED: &str = "The pipeline follows other work, or none. Join it with update and reply_to set to pipeline.task, or name the work the user gave you with title.";
@@ -172,6 +172,9 @@ impl Pipeline {
 
     /// Shows who is working and when. It never moves a step.
     pub(super) fn touch(&mut self, who: &str, note: &str) {
+        if !self.on_it(who) {
+            return;
+        }
         if let Some(p) = self.people.iter_mut().find(|p| p.name == who) {
             p.note = note.into();
             p.at = Some(now());
@@ -455,7 +458,13 @@ impl Room {
             item.join(who);
         }
         let reports = a.step.is_some() || a.status.is_some() || a.version.is_some();
-        match item.as_mut().filter(|p| p.has(who)) {
+        if reports
+            && a.reply_to
+                .is_some_and(|id| item.as_ref().map(|p| p.task) != Some(id))
+        {
+            return Err(NOT_TRACKED);
+        }
+        match item.as_mut().filter(|p| p.on_it(who)) {
             None if reports => return Err(NOT_TRACKED),
             None => {}
             Some(item) => {
@@ -529,4 +538,41 @@ impl Room {
             at: now(),
         });
     }
+}
+
+// Older open chats cache their tool schema. Translate only authenticated
+// progress calls, never assignments, approvals, or starts. These markers
+// cannot be valid project-relative paths.
+pub(super) fn compatible_update(mut a: Action, current: bool) -> Result<Action, &'static str> {
+    let Some(marker) = a
+        .file
+        .as_deref()
+        .and_then(|s| s.strip_prefix("pipeline://"))
+    else {
+        return Ok(a);
+    };
+    if current
+        || a.action != "update"
+        || a.files.is_some()
+        || a.title.is_some()
+        || a.step.is_some()
+        || a.status.is_some()
+        || a.version.is_some()
+    {
+        return Err("Use the pipeline fields on update.");
+    }
+    match marker.split('/').collect::<Vec<_>>().as_slice() {
+        ["name"] if a.reply_to.is_none() => a.title = Some(a.text.clone()),
+        ["finish"] if a.reply_to.is_some() => a.action = "finish".into(),
+        [step, status, rest @ ..]
+            if STEPS.contains(step) && rest.len() <= 1 && a.reply_to.is_some() =>
+        {
+            a.step = Some((*step).into());
+            a.status = Some((*status).into());
+            a.version = rest.first().map(|v| (*v).to_owned());
+        }
+        _ => return Err("Check the pipeline marker and task number."),
+    }
+    a.file = None;
+    Ok(a)
 }

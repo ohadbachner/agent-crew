@@ -74,22 +74,24 @@ export function workRows(rooms: Room[], agents: Agent[], filter: Filter, now = D
         title:room.goal,state:"waiting",status:"Invite both chats",at:0});
     }
     const activity = activityByChat(room,all,now);
-    const { focus } = pipelineView(room);
+    const { focus, report } = pipelineView(room);
     for (const [i,m] of room.members.entries()) {
       const member = seat(m);
       // Suppress duplicates even if a paired chat is disconnected or its
       // session is outside the selected log window.
       for (const a of all) if (a.id===m.id && a.source===m.provider && a.cwd===m.cwd) paired.add(a);
       const agent = localChat(m,all);
-      const [state,status] = roomState(room,m,agent,now);
+      const person=report?.source==="named" && report.people?.find(p=>p.name===member);
+      const live=person ? {...m,task:report?.title||room.goal,done:person.done} : m;
+      const [state,status] = roomState(room,live,agent,now);
       if (!matches(state,filter,true)) continue;
       const active = !room.paused && m.connected !== false;
       const pending = room.pendingStarts?.find(p=>seat(p)===member);
       const assigned = assignment(room,m);
-      const entry = pending?.entry ?? assigned?.id ?? room.team?.parts.find(p=>p.name===member)?.entry;
+      const entry = pending?.entry ?? (person ? report?.task : assigned?.id) ?? room.team?.parts.find(p=>p.name===member)?.entry;
       const task = pending && room.entries.find(e=>e.id===pending.entry && e.kind==="work" && e.from==="you");
-      const title = task?.text || m.task || room.goal;
-      const tracked = active && entry != null && room.pipeline?.task === entry && focus.state!=="waiting";
+      const title = task?.text || live.task || room.goal;
+      const tracked = active && entry != null && report?.task === entry && focus.state!=="waiting";
       const row = activity[i];
       result.push({...base, key:JSON.stringify([room.id,member]),
         taskKey:JSON.stringify([room.id,entry,title]), project:projectName(project),folder:project || room.id,
@@ -97,7 +99,7 @@ export function workRows(rooms: Room[], agents: Agent[], filter: Filter, now = D
         step:tracked ? stageName[focus.step] + " · " + stateName[focus.state] : undefined,
         stepState:tracked ? focus.state : undefined,
         progress:active && !pending ? row.report?.text : undefined,
-        next:active && !pending && !m.done ? m.next : undefined,
+        next:active && !pending && !live.done ? m.next : undefined,
         at:Math.max((pending ? task : assigned)?.at ?? 0, row.at ?? 0, tracked ? focus.at ?? 0 : 0),
       });
     }
