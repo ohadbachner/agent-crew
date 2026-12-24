@@ -3,9 +3,10 @@
 //! file named after the room and message. A private one stays in memory, like
 //! the message it belongs to.
 use super::state::{Entry, Room, Rooms};
-use super::store::{is_private, read_bytes, write};
+use super::store::{is_abandoned_save, is_private, read_bytes, write};
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, os::unix::fs::DirBuilderExt, path::Path};
 
 pub(super) const MAX_IMAGE: usize = 1_500_000;
@@ -22,6 +23,9 @@ pub struct Image {
     /// Chats that received the content. Removing it here cannot recall it.
     #[serde(default)]
     pub opened_by: Vec<String>,
+    /// Ties the stored file to this message, so another image cannot replace it.
+    #[serde(default)]
+    pub(super) sha256: String,
     #[serde(skip)]
     data: Arc<[u8]>,
 }
@@ -50,6 +54,7 @@ impl Image {
         Some(Self {
             kind: kind(&data)?.into(),
             opened_by: vec![],
+            sha256: format!("{:x}", Sha256::digest(&data)),
             data: data.into(),
         })
     }
@@ -60,6 +65,7 @@ impl Image {
 
     pub(super) fn remove(&mut self) {
         self.kind = REMOVED.into();
+        self.sha256.clear();
         self.data = Arc::default();
     }
 
@@ -176,11 +182,12 @@ pub(super) fn save(dir: &Path, rooms: &[Room]) -> io::Result<()> {
             fs::DirBuilder::new().mode(0o700).create(dir)?;
         }
         let path = dir.join(name);
-        match path.symlink_metadata() {
-            Ok(m) if m.is_file() && m.len() == image.data.len() as u64 => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => write(&path, &image.data, false)?,
-            Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
-            Err(e) => return Err(e),
+        // Also refuses links and files other accounts can read. Never replace
+        // a file that changed since we wrote it.
+        match read_bytes(&path, MAX_IMAGE as u64)? {
+            Some(saved) if saved[..] == image.data[..] => {}
+            Some(_) => return Err(io::ErrorKind::InvalidData.into()),
+            None => write(&path, &image.data, false)?,
         }
     }
     Ok(())
@@ -198,9 +205,15 @@ pub(super) fn discard_unused(dir: &Path, rooms: &[Room]) -> io::Result<()> {
         let Some(name) = name.to_str().filter(|n| is_ours(n) && !keep.contains(*n)) else {
             continue;
         };
-        // DirEntry metadata does not follow links.
-        if file.metadata().is_ok_and(|m| m.is_file() && is_private(&m)) {
-            fs::remove_file(dir.join(name))?;
+        let path = dir.join(name);
+        let ours = if name.ends_with(".tmp") {
+            is_abandoned_save(&path)
+        } else {
+            // DirEntry metadata does not follow links.
+            file.metadata().is_ok_and(|m| m.is_file() && is_private(&m))
+        };
+        if ours {
+            fs::remove_file(path)?;
         }
     }
     // Leave the folder if it still holds anything.
@@ -216,7 +229,8 @@ pub(super) fn load(dir: &Path, room: &str, entry: &mut Entry) {
     let found = file_name(room, entry.id)
         .filter(|_| image.kind != REMOVED && check_folder(dir).is_ok())
         .and_then(|name| read_bytes(&dir.join(name), MAX_IMAGE as u64).ok()?)
-        .and_then(Image::new);
+        .and_then(Image::new)
+        .filter(|found| found.sha256 == image.sha256);
     match found {
         Some(found) => {
             image.kind = found.kind;

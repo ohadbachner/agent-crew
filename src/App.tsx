@@ -249,7 +249,7 @@ export default function App() {
           )}
         </nav>
 
-        <Reviews agents={all} />
+        {page !== "rooms" && <Reviews agents={all} />}
         {!page && <BreakNotice />}
         {linearError && <div className="banner">Linear: {linearError}</div>}
         {error && <div className="banner">{error}</div>}

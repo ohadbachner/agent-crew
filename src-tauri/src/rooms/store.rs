@@ -108,7 +108,7 @@ fn marker(path: &Path, meta: &fs::Metadata) -> String {
     )
 }
 
-fn staging_file(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+pub(super) fn staging_file(path: &Path) -> io::Result<(PathBuf, fs::File)> {
     let temp = path.with_extension(format!("{:032x}.tmp", rand::random::<u128>()));
     let file = fs::OpenOptions::new()
         .write(true)
@@ -159,29 +159,32 @@ fn clean_abandoned_saves(dir: &Path) {
             continue;
         }
         let path = entry.path();
-        let Ok(file) = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)
-        else {
-            continue;
-        };
-        let Ok(meta) = file.metadata() else { continue };
-        if !meta.is_file()
-            || !is_private(&meta)
-            || meta.mode() & 0o7777 != 0o600
-            || meta.nlink() != 1
-        {
-            continue;
-        }
-        let expected = marker(&path, &meta);
-        let mut buf = [0; 128];
-        if let Ok(len) = fgetxattr(&file, TEMP_MARK, &mut buf[..]) {
-            if &buf[..len] == expected.as_bytes() && same_file(&path, &meta) {
-                let _ = fs::remove_file(&path);
-            }
+        if is_abandoned_save(&path) {
+            let _ = fs::remove_file(path);
         }
     }
+}
+
+/// True only for a private temporary file that carries the mark this app gave
+/// it. The name alone is not sufficient.
+pub(super) fn is_abandoned_save(path: &Path) -> bool {
+    let Ok(file) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return false;
+    };
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    if !meta.is_file() || !is_private(&meta) || meta.mode() & 0o7777 != 0o600 || meta.nlink() != 1 {
+        return false;
+    }
+    let mut buf = [0; 128];
+    fgetxattr(&file, TEMP_MARK, &mut buf[..])
+        .is_ok_and(|len| &buf[..len] == marker(path, &meta).as_bytes())
+        && same_file(path, &meta)
 }
 
 // Replace the file in one step so a crash cannot leave half a room behind.

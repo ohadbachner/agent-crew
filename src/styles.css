@@ -309,8 +309,12 @@ a { color: var(--accent); cursor: pointer; }
 .review-line {
   background: none; padding: 6px 2px; border: 0; text-align: left; width: 100%; color: var(--ink); cursor: pointer;
 }
-.review-line span { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.review-line b { font-weight: 600; color: var(--accent); }
+/* The text only. The Codex logo is a span too and must keep its size. */
+.review-line > :nth-child(2) { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+/* In a room the command itself is the point, so show as much as fits. */
+.reviews[data-room=true] { max-height: none; margin-block: 12px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 14px; }
+.reviews[data-room=true] .review-line > :nth-child(2) { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.review-line b { flex: none; font-weight: 600; color: var(--accent); }
 .review-line:hover b { text-decoration: underline; }
 .review-detail { max-width: 760px; margin: 4px auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 .review-head span { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }

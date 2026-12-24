@@ -1623,12 +1623,12 @@ fn shared_images_survive_a_restart_until_removed_and_private_ones_are_never_writ
 #[test]
 fn changed_image_files_lose_only_the_image_and_unrelated_files_are_untouched() {
     use std::fs;
-    use std::os::unix::fs::{symlink, OpenOptionsExt};
+    use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
     let folder = Folder::new();
     let mut rooms = Rooms::open(folder.file());
     let (codex, claude) = (chat("codex"), chat("claude"));
     let id = pair_in(&mut rooms, &codex, &claude, "Pictures");
-    let entries: Vec<_> = (0..4).map(|_| share(&mut rooms, "both", PNG)).collect();
+    let entries: Vec<_> = (0..6).map(|_| share(&mut rooms, "both", PNG)).collect();
     rooms.save();
     let dir = folder.0.join("images");
     let file = |entry: u64| dir.join(format!("{id}-{entry}.image"));
@@ -1638,6 +1638,11 @@ fn changed_image_files_lose_only_the_image_and_unrelated_files_are_untouched() {
     fs::remove_file(file(entries[1])).unwrap();
     symlink(&outside, file(entries[1])).unwrap();
     fs::write(file(entries[2]), "not a picture").unwrap();
+    // Another picture of the same size is still not the one the user shared.
+    let mut swapped = PNG.to_vec();
+    *swapped.last_mut().unwrap() ^= 1;
+    fs::write(file(entries[3]), &swapped).unwrap();
+    fs::set_permissions(file(entries[4]), fs::Permissions::from_mode(0o644)).unwrap();
     let private = |path: &std::path::Path| {
         fs::OpenOptions::new()
             .write(true)
@@ -1648,13 +1653,15 @@ fn changed_image_files_lose_only_the_image_and_unrelated_files_are_untouched() {
     };
     // A leftover from a crash goes. Names we never use stay.
     let orphan = dir.join(format!("{:016x}-3.image", 5));
-    let partial = dir.join(format!("{id}-9.{:032x}.tmp", 5));
+    let (partial, _) = store::staging_file(&dir.join(format!("{id}-9.image"))).unwrap();
     let keep = [
+        // Named like an interrupted save, without this app's mark.
+        dir.join(format!("{id}-9.{:032x}.tmp", 5)),
         dir.join("holiday.image"),
         dir.join(format!("{id}-x.image")),
         dir.join(format!("{id}-3.png")),
     ];
-    for path in [&orphan, &partial].into_iter().chain(&keep) {
+    for path in std::iter::once(&orphan).chain(&keep) {
         private(path);
     }
 
@@ -1665,7 +1672,7 @@ fn changed_image_files_lose_only_the_image_and_unrelated_files_are_untouched() {
         .iter()
         .map(|e| rooms.image_url(&id, *e).is_some())
         .collect();
-    assert_eq!(found, [false, false, false, true]);
+    assert_eq!(found, [false, false, false, false, false, true]);
     assert!(!orphan.exists() && !partial.exists());
     rooms.human(&id, action("disconnect")).unwrap();
     rooms.save();
@@ -1678,6 +1685,58 @@ fn changed_image_files_lose_only_the_image_and_unrelated_files_are_untouched() {
     fs::write(folder.file(), "{").unwrap();
     assert!(Rooms::open(folder.file()).storage_warning().is_some());
     assert!(orphan.exists());
+}
+
+#[test]
+fn a_replaced_or_exposed_image_stops_the_save_and_is_not_overwritten() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let mut rooms = Rooms::open(folder.file());
+    let id = pair_in(&mut rooms, &chat("codex"), &chat("claude"), "Pictures");
+    let entry = share(&mut rooms, "both", PNG);
+    rooms.save();
+    let path = folder.0.join("images").join(format!("{id}-{entry}.image"));
+    let mode = |m| fs::set_permissions(&path, fs::Permissions::from_mode(m)).unwrap();
+    let mut swapped = PNG.to_vec();
+    *swapped.last_mut().unwrap() ^= 1;
+
+    fs::write(&path, &swapped).unwrap();
+    rooms
+        .human(
+            &id,
+            Action {
+                action: "message".into(),
+                target: "both".into(),
+                text: "One".into(),
+                ..Action::default()
+            },
+        )
+        .unwrap();
+    rooms.save();
+    assert!(rooms.storage_warning().is_some());
+    assert_eq!(fs::read(&path).unwrap(), swapped);
+    fs::write(&path, PNG).unwrap();
+    rooms.save();
+    assert_eq!(rooms.storage_warning(), None);
+
+    mode(0o644);
+    rooms
+        .human(
+            &id,
+            Action {
+                action: "message".into(),
+                target: "both".into(),
+                text: "Two".into(),
+                ..Action::default()
+            },
+        )
+        .unwrap();
+    rooms.save();
+    assert!(rooms.storage_warning().is_some());
+    mode(0o600);
+    rooms.save();
+    assert_eq!(rooms.storage_warning(), None);
 }
 
 #[test]

@@ -933,6 +933,13 @@ impl Room {
             .rev()
             .filter(|e| e.visible_to(who))
             .take(12)
+            .map(|e| {
+                let mut item = json!(e);
+                if let Some(image) = item["image"].as_object_mut() {
+                    image.remove("sha256");
+                }
+                item
+            })
             .collect();
         // Include the full question even after other activity has pushed
         // it out of recent. Do not copy private requests to other chats.
