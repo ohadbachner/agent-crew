@@ -15,14 +15,17 @@ before(async () => {
 after(async () => { delete globalThis.location; await server?.close(); });
 
 test("a room claims only requests from its own two chats", () => {
-  const room = { members: [{ provider: "codex", id: "a" }, { provider: "claude", id: "b" }] };
-  assert.equal(rooms.inRoom(room, { provider: "codex", session: "a" }), true);
-  assert.equal(rooms.inRoom(room, { provider: "claude", session: "b" }), true);
+  const room = { members: [{ cwd: "/project", provider: "codex", id: "a" }, { cwd: "/project", provider: "claude", id: "b" }] };
+  assert.equal(rooms.inRoom(room, { cwd: "/project", provider: "codex", session: "a" }), true);
+  assert.equal(rooms.inRoom(room, { cwd: "/project", provider: "claude", session: "b" }), true);
   // The same ID from the other tool is a different chat.
-  assert.ok(!rooms.inRoom(room, { provider: "claude", session: "a" }));
-  assert.ok(!rooms.inRoom(room, { provider: "codex", session: "other" }));
-  assert.ok(!rooms.inRoom(undefined, { provider: "codex", session: "a" }));
-  assert.ok(!rooms.inRoom({ members: room.members.slice(0, 1) }, { provider: "codex", session: "a" }));
+  assert.ok(!rooms.inRoom(room, { cwd: "/project", provider: "claude", session: "a" }));
+  assert.ok(!rooms.inRoom(room, { cwd: "/project", provider: "codex", session: "other" }));
+  assert.ok(!rooms.inRoom(undefined, { cwd: "/project", provider: "codex", session: "a" }));
+  assert.ok(!rooms.inRoom({ members: room.members.slice(0, 1) }, { cwd: "/project", provider: "codex", session: "a" }));
+  assert.ok(!rooms.inRoom(room, { provider: "codex", session: "a", cwd: "/elsewhere" }));
+  room.members[0].connected = false;
+  assert.ok(!rooms.inRoom(room, { provider: "codex", session: "a", cwd: "/project" }));
 });
 
 test("a room shows the command, and offers a decision only after opening it", () => {

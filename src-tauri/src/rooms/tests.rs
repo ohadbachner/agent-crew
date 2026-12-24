@@ -512,7 +512,7 @@ fn delayed_notice_for_a_closed_recipient_stays_in_the_room() {
     // The synthetic Codex session has no writer lock and cannot be resumed.
     let (mut rooms, _, worker) = paired();
     let (_, notices) = rooms.process(&worker, "q".into(), action("ask")).unwrap();
-    let hub = Hub(Arc::new(Mutex::new(rooms)));
+    let hub = Hub(Arc::new(Mutex::new(rooms)), Default::default());
     hub.dispatch(notices);
     for _ in 0..100 {
         let delivery = hub.0.lock().unwrap().0[0]
@@ -1813,6 +1813,8 @@ fn only_window_starts_work_and_each_selected_chat_can_pick_up_once() {
         assert!(side_effects.is_empty());
         assert_eq!(result["userTask"]["text"], "Run the checkout tests");
         assert_eq!(result["userTask"]["for"], n.target.name());
+        let selected = r.0[0].members.iter().find(|m| m.chat == n.target).unwrap();
+        assert_eq!(selected.task, "Run the checkout tests");
         assert!(!result.to_string().contains("something else"));
         assert!(r.process(&n.target, "replay".into(), pickup).is_err());
         assert!(!r.0[0].accepts_notice(n));
@@ -1834,7 +1836,9 @@ fn pause_cancel_expiry_reassignment_and_reconnect_invalidate_pickup() {
     ] {
         let (mut r, c, w) = paired();
         let id = r.0[0].id.clone();
+        r.0[0].members[1].task = "Previous assignment".into();
         let (_, ns) = r.human(&id, start_action("claude")).unwrap();
+        assert_eq!(r.0[0].members[1].task, "Previous assignment");
         assert_eq!(ns.len(), 1);
         let n = &ns[0];
         assert_eq!(n.target, w);
@@ -1880,6 +1884,12 @@ fn pause_cancel_expiry_reassignment_and_reconnect_invalidate_pickup() {
             "{action_name}"
         );
         assert!(r.0.iter().all(|room| !room.accepts_notice(n)));
+        if action_name != "task" && action_name != "disconnect" {
+            assert_eq!(
+                r.0[0].members[1].task, "Previous assignment",
+                "{action_name}"
+            );
+        }
     }
 }
 
@@ -1904,7 +1914,7 @@ fn a_saved_task_is_not_a_start_request_after_restart() {
             .unwrap();
     }
     reopened.human(&id, action("resume")).unwrap();
-    assert_eq!(reopened.0[0].members[0].task, "Run the checkout tests");
+    assert!(reopened.0[0].members[0].task.is_empty());
     assert!(reopened.process(&c, "late".into(), pickup).is_err());
     assert_eq!(
         reopened
@@ -1914,4 +1924,42 @@ fn a_saved_task_is_not_a_start_request_after_restart() {
             .len(),
         1
     );
+}
+
+#[test]
+fn reconnect_button_only_requests_checks_from_missing_chats_and_never_resumes() {
+    let (mut rooms, c, w) = paired();
+    let id = rooms.0[0].id.clone();
+    let hub = Hub(Arc::new(Mutex::new(Rooms::default())), Default::default());
+    assert!(rooms.process(&c, "x".into(), action("reconnect")).is_err());
+    let saved = rooms.0[0].saved().unwrap();
+    let restored = state::Room::restore(saved).unwrap();
+    hub.0.lock().unwrap().add_restored(restored);
+    let mut pinged = Vec::new();
+    hub.request_checks(&id, |s, text| {
+        assert!(text.contains("action check once"));
+        assert!(!text.contains("discounts") && !text.contains(&id));
+        pinged.push(s.clone());
+        true
+    })
+    .unwrap();
+    assert_eq!(pinged, [c.session.clone(), w.session.clone()]);
+    {
+        let mut r = hub.0.lock().unwrap();
+        assert!(r.human(&id, action("resume")).is_err());
+        r.process(&c, "back".into(), action("check")).unwrap();
+    }
+    assert!(hub
+        .request_checks(&id, |s, _| {
+            assert_eq!(*s, w.session);
+            false
+        })
+        .is_err());
+    {
+        let mut r = hub.0.lock().unwrap();
+        r.process(&w, "back".into(), action("check")).unwrap();
+        assert!(r.0[0].paused);
+        r.human(&id, action("resume")).unwrap();
+    }
+    assert!(hub.request_checks(&id, |_, _| panic!()).is_err());
 }

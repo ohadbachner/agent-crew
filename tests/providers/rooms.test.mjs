@@ -38,7 +38,7 @@ for (const { manager, codeMode = false, firstJoin } of [
   { manager: "codex", firstJoin: "claude" }, { manager: "codex", firstJoin: "codex", codeMode: true },
 ]) {
   const scenario = firstJoin
-    ? `App room with ${firstJoin} joining first keeps invitations private and reconnects both chats`
+    ? `App room with ${firstJoin} joining first keeps invitations private, delivers Start work and reconnects both chats`
     : manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room";
   test(scenario, { timeout: 45000 }, async (t) => {
     // Short path stays within macOS's Unix socket limit.
@@ -56,9 +56,9 @@ for (const { manager, codeMode = false, firstJoin } of [
       symlinkSync(execFileSync("/usr/bin/which", [cli], { encoding: "utf8" }).trim(), join(home, ".local/bin", cli));
     }
     const children = [];
-    let setup, roomId;
+    let setup, roomId, signals;
     async function start(seed = false) {
-      const hostEnv = seed ? { ...env, AGENT_CREW_TEST_CREATE_ROOM: manager } : env;
+      const hostEnv = seed ? { ...env, AGENT_CREW_TEST_CREATE_ROOM: manager, AGENT_CREW_TEST_START: "1" } : env;
       const host = spawn(app, ["--mission-test-host"], { cwd: home, env: hostEnv });
       children.push(host);
       t.after(() => { if (host.exitCode == null) host.kill(); });
@@ -67,8 +67,9 @@ for (const { manager, codeMode = false, firstJoin } of [
         once(lines, "line"),
         once(host, "close").then(() => { throw Error("Mission host closed before startup"); }),
       ]);
-      lines.close();
+      if (!seed) lines.close();
       if (seed) {
+        signals = lines;
         // Do not print the handshake or include it in assertion diagnostics.
         let data;
         try { data = JSON.parse(ready); }
@@ -86,7 +87,33 @@ for (const { manager, codeMode = false, firstJoin } of [
     const invite = Promise.withResolvers(), joined = Promise.withResolvers(), assigned = Promise.withResolvers();
     const concern = Promise.withResolvers(), reply = Promise.withResolvers(), done = Promise.withResolvers();
     const restarted = Promise.withResolvers();
-    const gates = [invite, joined, assigned, concern, reply, done, restarted];
+    const pickup = Promise.withResolvers(), collected = Promise.withResolvers();
+    const gates = [invite, joined, assigned, concern, reply, done, restarted, pickup, collected];
+    async function requestStart() {
+      const issued = once(signals, "line");
+      host.stdin.write("start-fixture\n");
+      const [line] = await issued;
+      signals.close();
+      const alerts = JSON.parse(line);
+      const calls = {};
+      for (const who of ["codex", "claude"]) {
+        assert.ok(!alerts[who].includes("discount total"));
+        const call = JSON.parse(alerts[who].match(/\{.*\}/)[0]);
+        assert.ok(call.action === "check" && call.reply_to > 0 && /^[a-f0-9]{32}$/.test(call.code));
+        calls[who] = call;
+      }
+      assert.ok(calls.codex.code !== calls.claude.code);
+      assert.equal(calls.codex.reply_to, calls.claude.reply_to);
+      // Confirm both real delivery paths independently before giving the
+      // matching notice to each local model in its still-running turn.
+      for (let i = 0; i < 100; i++) {
+        const disk = saved();
+        assert.ok(!disk.includes(calls.codex.code) && !disk.includes(calls.claude.code));
+        if (/codex · queued, claude · inbox|claude · inbox, codex · queued/.test(disk)) return calls;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw Error("Missing Start work inbox or queue receipt");
+    }
     const failure = Promise.withResolvers();
 
     const config = { command: app, args: ["--mission-mcp"] };
@@ -137,6 +164,14 @@ for (const { manager, codeMode = false, firstJoin } of [
             }
             assert.equal(state.recent[0].delivery, provider === "claude" ? "claude · inbox" : "codex · queued");
           }
+          const claimed = !!setup && step === (first ? 7 : 6);
+          if (claimed) {
+            assert.equal(state.room, roomId);
+            assert.equal(state.userTask?.for, provider);
+            assert.equal(state.userTask?.text, "Test the discount total");
+            assert.equal(state.userTask?.id, (await pickup.promise)[provider].reply_to);
+            assert.ok(!state.recent && !state.pending);
+          }
           if (first) {
             if (step === 1) return setup ? { action: "join", code: setup[provider] } : { action: "invite", text: "Test discounts" };
             if (step === 2) {
@@ -176,6 +211,13 @@ for (const { manager, codeMode = false, firstJoin } of [
               assert.equal(state.pending.kind, "review");
               reply.resolve();
               await done.promise;
+              if (setup) {
+                pickup.resolve(await requestStart());
+                return (await pickup.promise)[provider];
+              }
+            }
+            if (claimed || (!setup && step === 6)) {
+              if (claimed) await collected.promise;
               // Restart the host while both real chats stay open.
               host.kill();
               await once(host, "close");
@@ -210,6 +252,10 @@ for (const { manager, codeMode = false, firstJoin } of [
             if (step === 5) {
               assert.equal(state.recent[0].text, "Skip refunds?");
               done.resolve(true);
+              if (setup) return (await pickup.promise)[provider];
+            }
+            if (claimed || (!setup && step === 5)) {
+              collected.resolve();
               await restarted.promise;
               return { action: "check" };
             }

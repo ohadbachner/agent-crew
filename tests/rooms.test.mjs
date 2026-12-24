@@ -77,7 +77,7 @@ test("a room list distinguishes same-goal rooms and hides message and invitation
   assert.doesNotMatch(html, /SECRET|Refunds/);
   assert.equal(ui.roomStatus({...active,paused:true}).label, "Paused");
   assert.equal(ui.roomStatus({...active,conflicts:[]}).label, "Review by Codex");
-  assert.equal(ui.roomStatus({...active,conflicts:[],notices:8}).label, "Notices on hold");
+  assert.equal(ui.roomStatus({...active,conflicts:[],notices:8}).label, "Review by Codex");
   active.members[0].connected = false;
   assert.equal(ui.roomStatus(active).label, "Reconnect");
 });
@@ -95,7 +95,7 @@ test("pause blocks sending, queued notices are explained, waiting shows no compo
   const room = fixture();
   const paused = show({ ...room, paused: true, notices: 8 });
   assert.match(paused, /Sharing paused/);
-  assert.match(paused, /Allow 8 more notices/);
+  assert.doesNotMatch(paused, /Allow 8 more notices/);
   assert.match(paused, /<input[^>]*disabled/);
   room.members.pop();
   const waiting = show(room);
@@ -114,6 +114,7 @@ test("a restored room names the missing chat and cannot resume without it", () =
   const html = show(room);
   assert.equal(html.match(/Waiting to reconnect/g)?.length, 1);
   assert.match(html, /Open the same Claude Code chat/);
+  assert.match(html, />Reconnect</);
   assert.match(html, /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume/);
   room.members[1].connected = true;
   const ready = show(room);
@@ -286,4 +287,56 @@ test("a review still links to the open request while each side keeps its own pro
   assert.match(workView, /View request/);
   assert.doesNotMatch(workView, /Refunds/);
   assert.doesNotMatch(show({...room,pending:null}), /View request/);
+});
+
+test("Start work is a separate decision, available only on the user's shared messages", async () => {
+  const room = {...fixture(), pending:null, conflicts:[]};
+  const shared = { id:8, from:"you", kind:"message", to:"both", text:"Check totals", at:1, delivery:"room" };
+  room.entries.push({...shared, id:9, to:"claude"}, {...shared, id:10, from:"codex"});
+  assert.doesNotMatch(show(room), /Start work from this message/);
+  room.entries.push({...shared, id:11});
+  assert.equal(show(room).match(/Start work from this message/g)?.length,1);
+  const { StartWork } = await server.ssrLoadModule("/src/RoomStart.tsx");
+  const dialog = (target, text) => renderToStaticMarkup(createElement(StartWork, {
+    room, initial:{target,text}, busy:false, error:"", close:()=>{}, start:async()=>{}
+  }));
+  assert.match(dialog("both", "Check totals"), /Start both chats/);
+  assert.match(dialog("claude", "Check totals"), /Start Claude Code/);
+  assert.match(dialog("codex", "Check totals"), /Start Codex/);
+  for (const text of ["", "  ", "one\ntwo", "🟢".repeat(251)]) {
+    assert.match(dialog("both", text), /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Start both chats/);
+  }
+  room.pendingStarts = [{provider:"claude", entry:11, secondsLeft:600}];
+  assert.match(dialog("both","Check totals"), /pending start/);
+  assert.doesNotMatch(dialog("codex","Check totals"), /pending start/);
+  room.paused = true;
+  assert.match(dialog("codex","Check totals"), /resume sharing first/);
+});
+
+test("Now and pickup receipts stay specific to each selected chat", () => {
+  const room = {...fixture(), pending:null, conflicts:[], pendingStarts:[{provider:"claude", entry:10, secondsLeft:61}]};
+  const [codex, claude] = room.members;
+  const now = 1_000_000;
+  const event = {from:"codex",to:"both",kind:"update",text:"Running tests",id:8,at:now-61000,delivery:"room"};
+  const start = {id:10,from:"you",to:"both",kind:"work",text:"Check totals",at:now,delivery:"codex · queued, claude · inbox",fetched_by:["codex"]};
+  const agent = { source:"codex",id:codex.id,cwd:codex.cwd,status:"active",updatedAt:now,files:[],events:[] };
+  room.entries.push(event, {...event,from:"claude",id:9}, start);
+  codex.task = start.text;
+  assert.equal(work.workReport(room,codex),undefined);
+  assert.equal(work.workReport(room,claude).entry.id,9);
+  assert.equal(work.nowLine(room,codex,[agent],now).label,"Working · Check totals");
+  assert.equal(work.nowLine(room,claude,[agent],now).label,"Awaiting pickup");
+  assert.equal(ui.roomStatus(room).label,"Awaiting pickup");
+  const html = show(room,[agent]);
+  assert.match(html,/aria-label="Now"/);
+  assert.match(html,/Codex · Picked up/);
+  assert.match(html,/Claude Code · In inbox · 2 min left/);
+  assert.match(html,/Cancel start for Claude Code/);
+  assert.doesNotMatch(html,/Cancel start for Codex/);
+  room.pendingStarts = [];
+  assert.match(show(room), /Claude Code · Not picked up/);
+  room.entries.push({...event,id:11}, {...event,id:12,kind:"reply",text:"PRIVATE",to:"you"});
+  assert.equal(work.nowLine(room,codex,[agent],now).label,"Working · Running tests");
+  assert.equal(work.nowLine(room,codex,[agent],now).time,"1m ago");
+  assert.equal(work.nowLine(room,codex,[agent],now+600_000).label,"Working · Check totals");
 });
