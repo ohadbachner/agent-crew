@@ -19,10 +19,12 @@
         "minHeight": 560,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "label": "main"
+        "label": "main",
+        "dragDropEnabled": false
       },
       {
         "label": "mini",
+        "dragDropEnabled": false,
         "title": "Agent Crew",
         "url": "index.html?mini",
         "width": 376,

@@ -1,0 +1,15 @@
+.rm .rm-compose .rm-attach { background: transparent; color: var(--muted); display: grid; place-items: center; border-radius: 8px; }
+.rm .rm-compose .rm-attach:hover:not(:disabled) { background: var(--chip); color: var(--ink); }
+.rm-attached { display: flex; align-items: center; gap: 11px; padding: 8px; border: 1px solid var(--line); border-radius: 13px; }
+.rm-attached > div { flex: 1; display: grid; gap: 2px; font-size: 13px; }
+.rm-attached img { width: 64px; height: 48px; object-fit: cover; border-radius: 8px; background: var(--chip); }
+.rm .rm-shot-error { color: var(--warn); font-size: 13px; }
+.rm-shot { display: grid; justify-items: start; gap: 4px; margin-top: 7px; }
+.rm-shot-note { display: block; margin-top: 5px; }
+.rm-shot-open { appearance: none; border: 1px solid var(--line); padding: 0; background: var(--chip); border-radius: 9px; overflow: hidden; cursor: zoom-in; display: block; max-width: 100%; }
+.rm-shot-open img { display: block; max-width: 100%; max-height: 220px; }
+.rm-viewer { border: 0; padding: 0; background: transparent; max-width: 94vw; max-height: 94vh; cursor: zoom-out; }
+.rm-viewer::backdrop { background: #000b; }
+.rm-viewer img { display: block; max-width: 94vw; max-height: 94vh; border-radius: 8px; }
+.rm-viewer button { position: absolute; top: 10px; right: 10px; border: 0; border-radius: 8px; padding: 6px 11px; cursor: pointer; background: var(--ink); color: var(--panel); font: inherit; font-size: 13px; }
+.rm-thread[data-drop=true] { outline: 2px dashed var(--ok); outline-offset: -4px; }

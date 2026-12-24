@@ -58,6 +58,16 @@ pub struct Store {
 // Only a genuinely absent file represents a new store. The listener owns the
 // directory lock, but the user or another program may still change the file.
 fn read(path: &Path) -> io::Result<Option<String>> {
+    read_bytes(path, MAX_FILE)?
+        .map(|b| String::from_utf8(b).map_err(|_| io::ErrorKind::InvalidData.into()))
+        .transpose()
+}
+
+pub(super) fn is_private(meta: &fs::Metadata) -> bool {
+    meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0
+}
+
+pub(super) fn read_bytes(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     if !dir.symlink_metadata()?.is_dir() {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -71,19 +81,15 @@ fn read(path: &Path) -> io::Result<Option<String>> {
         result => result?,
     };
     let meta = file.metadata()?;
-    if !meta.is_file()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.mode() & 0o077 != 0
-        || meta.len() > MAX_FILE
-    {
+    if !meta.is_file() || !is_private(&meta) || meta.len() > max {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut text = String::new();
-    file.take(MAX_FILE + 1).read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_FILE {
+    let mut data = Vec::new();
+    file.take(max + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > max {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(Some(text))
+    Ok(Some(data))
 }
 
 // Tie the marker to this file and its temporary name. A copied marker or an
@@ -128,10 +134,9 @@ fn same_file(path: &Path, meta: &fs::Metadata) -> bool {
 // Called once while the listener owns the private directory lock. Never
 // recover room content from a temporary file, even when rooms.json is broken.
 fn clean_abandoned_saves(dir: &Path) {
-    let private = |m: &fs::Metadata| m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o077 == 0;
     if !dir
         .symlink_metadata()
-        .is_ok_and(|m| m.is_dir() && private(&m))
+        .is_ok_and(|m| m.is_dir() && is_private(&m))
     {
         return;
     }
@@ -162,7 +167,10 @@ fn clean_abandoned_saves(dir: &Path) {
             continue;
         };
         let Ok(meta) = file.metadata() else { continue };
-        if !meta.is_file() || !private(&meta) || meta.mode() & 0o7777 != 0o600 || meta.nlink() != 1
+        if !meta.is_file()
+            || !is_private(&meta)
+            || meta.mode() & 0o7777 != 0o600
+            || meta.nlink() != 1
         {
             continue;
         }
@@ -177,14 +185,12 @@ fn clean_abandoned_saves(dir: &Path) {
 }
 
 // Replace the file in one step so a crash cannot leave half a room behind.
-fn write(path: &Path, text: &str, replace: bool) -> io::Result<()> {
-    if text.len() as u64 > MAX_FILE {
+pub(super) fn write(path: &Path, data: &[u8], replace: bool) -> io::Result<()> {
+    if data.len() as u64 > MAX_FILE {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
     let (temp, mut file) = staging_file(path)?;
-    let result = file
-        .write_all(text.as_bytes())
-        .and_then(|_| file.sync_all());
+    let result = file.write_all(data).and_then(|_| file.sync_all());
     // Clean up only the temporary file created by this save.
     let ours = file.metadata()?;
     if !same_file(&temp, &ours) {
@@ -204,6 +210,10 @@ fn write(path: &Path, text: &str, replace: bool) -> io::Result<()> {
         let _ = fs::remove_file(temp);
     }
     result
+}
+
+fn images_dir(path: &Path) -> PathBuf {
+    path.with_file_name("images")
 }
 
 impl Rooms {
@@ -227,7 +237,10 @@ impl Rooms {
             if saved.version != VERSION {
                 return Err(io::ErrorKind::Unsupported.into());
             }
-            for saved_room in saved.rooms {
+            for mut saved_room in saved.rooms {
+                for entry in &mut saved_room.entries {
+                    images::load(&images_dir(&path), &saved_room.id, entry);
+                }
                 let count = saved_room.entries.len();
                 if saved_room.touched < 0
                     || saved_room.next == 0
@@ -253,6 +266,10 @@ impl Rooms {
         rooms.expire();
         if rooms.0.len() < before {
             rooms.save();
+        } else {
+            // Finish a removal that was interrupted by a crash.
+            let dir = rooms.1.path.as_deref().map(images_dir).unwrap();
+            let _ = images::discard_unused(&dir, &rooms.0);
         }
         Ok(rooms)
     }
@@ -294,18 +311,22 @@ impl Rooms {
         {
             return;
         }
+        let dir = images_dir(path);
         let result = read(path).and_then(|current| {
             if current.is_some() && current != self.1.written {
                 return Err(io::ErrorKind::InvalidData.into());
             }
+            images::save(&dir, &self.0)?;
             if current == next {
                 Ok(())
             } else if let Some(text) = &next {
-                write(path, text, current.is_some())
+                write(path, text.as_bytes(), current.is_some())
             } else {
                 fs::remove_file(path)
             }
         });
+        // Retry with the next save if an image could not be deleted.
+        let result = result.and_then(|_| images::discard_unused(&dir, &self.0));
         if result.is_ok() {
             self.1.written = next;
             self.1.warning = None;
@@ -381,7 +402,7 @@ mod tests {
             json!({"version": VERSION, "rooms":[invalid]}).to_string(),
             json!({"version": VERSION, "rooms":[room, {"members":[]}]}).to_string(),
         ] {
-            write(&path, &text, true).unwrap();
+            write(&path, text.as_bytes(), true).unwrap();
             let mut rooms = Rooms::open(path.clone());
             assert!(rooms.0.is_empty());
             assert_eq!(rooms.storage_warning(), Some(LOAD_FAILED));
@@ -464,7 +485,7 @@ mod tests {
     fn startup_discards_only_our_interrupted_saves_even_if_the_store_is_broken() {
         let dir = Folder::new();
         let path = dir.file();
-        write(&path, "{", false).unwrap();
+        write(&path, b"{", false).unwrap();
         let (orphan, mut partial) = staging_file(&path).unwrap();
         partial.write_all(b"unfinished room data").unwrap();
         drop(partial);
@@ -521,9 +542,9 @@ mod tests {
     fn creating_a_missing_store_cannot_replace_a_file_that_appears_during_save() {
         let dir = Folder::new();
         let path = dir.file();
-        write(&path, "original", false).unwrap();
+        write(&path, b"original", false).unwrap();
         assert_eq!(
-            write(&path, "other", false).unwrap_err().kind(),
+            write(&path, b"other", false).unwrap_err().kind(),
             io::ErrorKind::AlreadyExists
         );
         assert_eq!(fs::read_to_string(path).unwrap(), "original");
