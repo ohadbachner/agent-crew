@@ -1,4 +1,5 @@
 // A deterministic model endpoint for a fresh CLI profile. Never forward a prompt.
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 
@@ -43,7 +44,7 @@ function anthropic(emit, first, action, step) {
   };
   emit("message_start", { message });
   emit("content_block_start", { index: 0, content_block: first
-    ? { type: "tool_use", id: action ? "toolu_" + step : "toolu_fixture", name: action ? "mcp__agent_crew__mission" : "Bash", input: {} }
+    ? { type: "tool_use", id: action ? "toolu_" + randomUUID() : "toolu_fixture", name: action ? "mcp__agent_crew__mission" : "Bash", input: {} }
     : { type: "text", text: "" } });
   emit("content_block_delta", { index: 0, delta: first
     ? { type: "input_json_delta", partial_json: JSON.stringify(action ?? { command }) }

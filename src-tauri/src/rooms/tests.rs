@@ -2430,3 +2430,140 @@ fn active_team_start_stays_visible_until_replaced_in_a_busy_room() {
     assert!(!rooms.0[0].entries.iter().any(|e| e.id == first));
     assert!(rooms.0[0].entries.iter().any(|e| e.id == second));
 }
+
+fn report(step: &str, status: &str, version: &str) -> Action {
+    Action {
+        step: Some(step.into()),
+        status: Some(status.into()),
+        version: (!version.is_empty()).then(|| version.into()),
+        ..text("update", "", "Reported")
+    }
+}
+
+fn states(rooms: &Rooms) -> Vec<String> {
+    rooms.0[0].snapshot()["pipeline"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["state"].as_str().unwrap().into())
+        .collect()
+}
+
+#[test]
+fn a_new_version_makes_earlier_pipeline_results_stale() {
+    let (mut rooms, codex, claude) = paired();
+    let mut n = 0;
+    let mut send = |rooms: &mut Rooms, who: &Chat, a: Action| {
+        n += 1;
+        rooms.process(who, format!("p{n}"), a).map(|r| r.0)
+    };
+    // Nothing to report on before the user starts a task.
+    assert!(send(&mut rooms, &codex, report("plan", "passed", "")).is_err());
+    assert!(rooms.0[0].snapshot()["pipeline"].is_null());
+    let task = begin(&mut rooms, "both");
+    assert_eq!(rooms.0[0].snapshot()["pipeline"]["task"], task);
+    assert_eq!(states(&rooms), ["waiting"; 7]);
+
+    let (one, two) = ("aaaaaaa", "bbbbbbb");
+    for bad in [
+        report("ship", "passed", one),
+        report("plan", "approved", one),
+        report("build", "passed", ""),
+        report("build", "passed", "main"),
+        report("test", "passed", one),
+        report("merge", "passed", one),
+        Action {
+            status: None,
+            ..report("plan", "", "")
+        },
+        Action {
+            action: "say".into(),
+            ..report("plan", "passed", "")
+        },
+    ] {
+        let before = rooms.0[0].entries.len();
+        assert!(send(&mut rooms, &claude, bad).is_err());
+        assert_eq!(rooms.0[0].entries.len(), before);
+    }
+    send(&mut rooms, &codex, report("plan", "passed", "")).unwrap();
+    send(&mut rooms, &claude, report("build", "started", "")).unwrap();
+    assert_eq!(states(&rooms)[..3], ["passed", "active", "waiting"]);
+    send(&mut rooms, &claude, report("build", "passed", one)).unwrap();
+    // The chat that built it cannot review it, even after repeating the report.
+    assert!(send(&mut rooms, &claude, report("review", "passed", one)).is_err());
+    send(&mut rooms, &codex, report("build", "passed", one)).unwrap();
+    assert!(send(&mut rooms, &claude, report("review", "passed", one)).is_err());
+    let full = format!("{one}{}", "0".repeat(33));
+    send(&mut rooms, &codex, report("review", "passed", &full)).unwrap();
+    send(&mut rooms, &claude, report("test", "failed", one)).unwrap();
+    send(&mut rooms, &claude, report("test", "passed", one)).unwrap();
+    // A merge has its own commit.
+    send(&mut rooms, &codex, report("merge", "passed", "ccccccc")).unwrap();
+    let done = [
+        "passed", "passed", "passed", "passed", "waiting", "passed", "waiting",
+    ];
+    assert_eq!(states(&rooms), done);
+
+    let state = send(&mut rooms, &codex, report("build", "passed", two)).unwrap();
+    assert_eq!(state["pipeline"]["version"], two);
+    let stale = [
+        "passed", "passed", "stale", "stale", "waiting", "stale", "waiting",
+    ];
+    assert_eq!(states(&rooms), stale);
+    assert!(send(&mut rooms, &claude, report("test", "passed", one)).is_err());
+    send(&mut rooms, &claude, report("review", "passed", two)).unwrap();
+    assert_eq!(states(&rooms)[3], "passed");
+
+    // Reports survive a restart. Another task starts empty.
+    let restored = state::Room::restore(rooms.0[0].saved().unwrap()).unwrap();
+    assert_eq!(
+        restored.snapshot()["pipeline"],
+        rooms.0[0].snapshot()["pipeline"]
+    );
+    begin(&mut rooms, "both");
+    assert_eq!(states(&rooms), ["waiting"; 7]);
+}
+
+#[test]
+fn a_side_task_does_not_replace_the_pipeline_others_still_use() {
+    let (mut rooms, codex, claude) = paired();
+    let shared = begin(&mut rooms, "both");
+    begin(&mut rooms, "claude");
+    assert_eq!(rooms.0[0].snapshot()["pipeline"]["task"], shared);
+    assert!(rooms
+        .process(&claude, "x".into(), report("plan", "passed", ""))
+        .is_err());
+    rooms
+        .process(&codex, "y".into(), report("plan", "passed", ""))
+        .unwrap();
+    assert_eq!(states(&rooms)[0], "passed");
+}
+
+#[test]
+fn old_rooms_load_without_a_pipeline_and_damaged_ones_are_refused() {
+    let (mut rooms, codex, _) = paired();
+    begin(&mut rooms, "both");
+    rooms
+        .process(&codex, "b".into(), report("build", "passed", "aaaaaaa"))
+        .unwrap();
+    let good = json!(rooms.0[0].saved().unwrap());
+    let load = |v: Value| {
+        state::Room::restore(serde_json::from_value::<store::SavedRoom>(v).unwrap()).is_some()
+    };
+    assert!(load(good.clone()));
+    let mut old = good.clone();
+    old.as_object_mut().unwrap().remove("pipeline");
+    assert!(load(old));
+    for (path, value) in [
+        ("/pipeline/version", json!("main")),
+        ("/pipeline/task", json!(9999)),
+        ("/pipeline/evidence/0/status", json!("approved")),
+        ("/pipeline/evidence/0/step", json!("ship")),
+        ("/pipeline/evidence/0/by", json!("you")),
+        ("/pipeline/evidence/0/note", json!("token=secret")),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(!load(bad), "{path}");
+    }
+}

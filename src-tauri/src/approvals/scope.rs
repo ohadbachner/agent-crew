@@ -20,6 +20,10 @@ fn readable(s: &str, multiline: bool) -> bool {
         })
 }
 
+pub(super) fn one_line(s: &str) -> bool {
+    readable(s, false)
+}
+
 pub(super) fn folder(path: &str) -> bool {
     path.starts_with('/') && path.len() <= 1024 && readable(path, false)
 }

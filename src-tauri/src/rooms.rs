@@ -5,6 +5,7 @@ mod images;
 mod mcp;
 mod state;
 mod store;
+mod pipeline;
 mod team;
 #[cfg(test)]
 mod tests;
