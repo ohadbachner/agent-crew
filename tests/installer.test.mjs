@@ -94,7 +94,7 @@ test("README links to both Mac downloads and existing local guides", () => {
 test("README dashboard screenshots exist for both color schemes", () => {
   const readme = read("README.md");
   for (const theme of ["light", "dark"]) {
-    const file = "docs/board-" + theme + ".png";
+    const file = "docs/rooms-" + theme + ".png";
     assert.ok(readme.includes((theme === "light" ? "src" : "srcset") + '="' + file + '"'));
     assert.equal(readFileSync(file).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   }

@@ -75,7 +75,7 @@
     ],
     "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
-    "shortDescription": "See every AI coding agent on your Mac, live."
+    "shortDescription": "Your coding agents, working together"
   },
   "plugins": {
     "updater": {

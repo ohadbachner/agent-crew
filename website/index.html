@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent Crew — Mission control for coding agents on Mac</title>
+  <title>Agent Crew — Your coding agents, working together</title>
   <link rel="canonical" href="https://agentcrew.space/">
   <meta property="og:url" content="https://agentcrew.space/">
-  <meta name="description" content="Track Claude Code, Codex, and Cursor in one Mac dashboard. Catch overlapping edits, review commands, and message agents from the side panel. Free and open source.">
+  <meta name="description" content="Give your coding agents one task on your Mac. They split the work and check each other, and you see what each one is doing. Free and open source.">
   <meta name="theme-color" content="#030610">
   <link rel="icon" href="./assets/mark.svg">
   <link rel="preload" href="./assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -32,6 +32,7 @@
     <a class="brand" href="#home"><img src="./assets/mark.svg" width="38" height="38" alt="">Agent Crew</a>
     <button class="toggle" aria-expanded="false" aria-controls="links" aria-label="Toggle navigation"><svg aria-hidden="true" class="icon menu"><use href="#i-menu"/></svg><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
     <nav aria-label="Main" id="links">
+      <a href="#together">How it works</a>
       <a href="#tour">Product tour</a>
       <a href="#install">Install</a>
       <a href="#faq">FAQ</a>
@@ -44,8 +45,8 @@
       <img class="art" src="./assets/orbit.webp" alt="" width="1859" height="846" fetchpriority="high">
       <div class="wrap intro">
         <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><span>v0.3.0</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
-        <h1 id="title">Mission control<br>for coding agents<span>.</span></h1>
-        <p>Track Claude Code, Codex, and Cursor on your Mac. Spot conflicting edits, review commands, and message agents from one side panel.</p>
+        <h1 id="title">Your coding agents,<br>working together<span>.</span></h1>
+        <p>Put your agents in one room and give them a task. They split the work and check each other. You see what each one is doing and step in when they need you.</p>
         <div class="actions">
           <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
@@ -56,30 +57,62 @@
 
     <section id="tour" class="wrap tour" aria-label="Product tour">
       <div class="window">
-        <button class="screen" aria-label="Enlarge the Board screenshot" aria-haspopup="dialog">
-          <img src="./assets/board.webp" width="2240" height="1160" alt="Agent Crew Board with four sample projects, a request from Codex and linked Linear issues">
+        <button class="screen" aria-label="Enlarge the Rooms screenshot" aria-haspopup="dialog">
+          <img src="./assets/rooms.webp" width="2240" height="1160" alt="A sample room where two agents share a task, with their progress, recent activity and the room chat">
           <span class="lights" aria-hidden="true"></span>
           <span class="expand-control"><svg aria-hidden="true" class="icon expand"><use href="#i-expand"/></svg></span>
         </button>
       </div>
       <div class="chooser" role="group" aria-label="Preview an app view">
-        <button aria-pressed="true" data-view="board" data-caption="See which projects your agents are changing and follow the work to pull requests and Linear issues.">Board</button>
-        <button aria-pressed="false" data-view="crew" data-caption="Follow one lead agent and see the tasks it handed off to each subagent.">Crew</button>
-        <button aria-pressed="false" data-view="fleet" data-caption="Compare session activity, elapsed time, and reported costs side by side.">Fleet</button>
-        <button aria-pressed="false" data-view="lanes" data-caption="Trace tool calls and handoffs over the last two hours.">Timeline</button>
-        <button aria-pressed="false" data-view="overlaps" data-caption="Catch two sessions editing the same file or branch, even across Git worktrees.">Same code</button>
+        <button aria-pressed="true" data-view="rooms" data-caption="Give your agents a task together. Follow their progress, their messages and the steps they report, from plan to install.">Rooms</button>
+        <button aria-pressed="false" data-view="board" data-caption="See what stage each task is at, and what’s blocked.">Tasks</button>
+        <button aria-pressed="false" data-view="crew" data-caption="See each agent’s task, latest action and next step.">Agents</button>
+        <button aria-pressed="false" data-view="fleet" data-caption="See which projects have agents working, and which need you.">Projects</button>
+        <button aria-pressed="false" data-view="lanes" data-caption="Look back at who did what over the last two hours.">Timeline</button>
+        <button aria-pressed="false" data-view="overlaps" data-caption="Catch two agents editing the same file or branch, even across Git worktrees.">Conflicts</button>
       </div>
-      <p id="caption" aria-live="polite">See which projects your agents are changing and follow the work to pull requests and Linear issues.</p>
+      <p id="caption" aria-live="polite">Give your agents a task together. Follow their progress, their messages and the steps they report, from plan to install.</p>
+      <p class="upcoming"><strong>Coming in the next version:</strong> Rooms and the views shown here. The current download, v0.3.0, has the earlier dashboard.</p>
+    </section>
+
+    <section id="together" class="wrap story" aria-labelledby="story-title">
+      <div class="story-intro">
+        <h2 id="story-title">One task.<br>The whole crew<span>.</span></h2>
+        <p>Tell the room what you want. Your agents split the work, talk to each other and check each other’s changes. You watch it happen in one place.</p>
+      </div>
+      <ol>
+        <li>
+          <h3>You give the task</h3>
+          <p>Write it once. Every agent you choose picks it up.</p>
+          <blockquote><b>You</b> Start work on expired discount codes at checkout.</blockquote>
+        </li>
+        <li>
+          <h3>They split it</h3>
+          <p>Each agent says what it’s doing and which files it plans to edit.</p>
+          <blockquote><b>Codex</b> I’ll fix the expiry check. Can you write the tests?</blockquote>
+        </li>
+        <li>
+          <h3>They check each other</h3>
+          <p>A different agent reviews every new version. If the code changes, old results are marked out of date.</p>
+          <blockquote><b>Claude Code</b> Codes still work on the day after they expire. Please use the store’s time zone.</blockquote>
+        </li>
+        <li>
+          <h3>You decide</h3>
+          <p>See the tests, the review and a picture of the result. Then choose what gets merged.</p>
+          <blockquote><b>Codex</b> Fixed. 48 tests pass and the review is done. Ready for you.</blockquote>
+        </li>
+      </ol>
+      <p class="story-note">Example conversation. A room pairs one Codex chat with one Claude Code chat, and you can add up to three more Claude Code chats. The other views also show Cursor.</p>
     </section>
 
     <section class="wrap panel-section" aria-labelledby="panel-title">
       <div>
-        <h2 id="panel-title">Stay in your editor<span>.</span></h2>
-        <p>Press <span aria-label="Option Command J" role="img"><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>J</kbd></span> to open Agent Crew at the edge of your screen. The panel stays on top while you work.</p>
+        <h2 id="panel-title">They work.<br>You keep going<span>.</span></h2>
+        <p>Press <span aria-label="Option Command J" role="img"><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>J</kbd></span> to open Agent Crew at the edge of your screen. See who’s working and who needs you without leaving your editor.</p>
         <ul>
-          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>See which sessions are waiting for you.</li>
-          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Send a follow-up to Claude Code or Codex.</li>
-          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Approve a command once or reject it with feedback after you connect the optional hooks.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Open your room and talk to the whole crew.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>See what a command may do before you allow it.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Approve it once, or reject it and say why. This needs the optional hooks.</li>
         </ul>
         <a class="more" href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#message-a-session-from-the-side-panel">Read the side panel guide <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
       </div>
@@ -91,7 +124,8 @@
     <section id="install" class="wrap install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title">Get Agent Crew<span>.</span></h2>
-        <p>Download the Mac app or install it in Terminal. Both include every dashboard view.</p>
+        <p>Download the Mac app or install it in Terminal. Both include every view in v0.3.0.</p>
+        <p class="upcoming"><strong>Coming in the next version:</strong> Rooms and the new views. The current download, v0.3.0, has the earlier dashboard.</p>
         <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.3.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
       </div>
       <div class="cli">
@@ -120,8 +154,16 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
       <h2 id="questions">Common<br> questions<span>.</span></h2>
       <div>
         <details>
-          <summary>Which tools can I use with Agent Crew?</summary>
-          <p>Agent Crew reads local sessions from Claude Code, Codex, and Cursor. It can also show models loaded in Ollama and LM Studio. Messaging and command reviews work with supported Claude Code and Codex sessions.</p>
+          <summary>Which agents can work together?</summary>
+          <p>A room starts with one Codex chat and one Claude Code chat in the same project. You can add up to three more Claude Code chats. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#mission-rooms">Set up a room</a>.</p>
+        </details>
+        <details>
+          <summary>Which agents can I see?</summary>
+          <p>Agent Crew shows local sessions from Claude Code, Codex, and Cursor, even when they aren’t in a room. It can also show models loaded in Ollama and LM Studio. Messaging and command reviews work with supported Claude Code and Codex sessions.</p>
+        </details>
+        <details>
+          <summary>Can agents do things without asking me?</summary>
+          <p>Joining a room or starting a task never changes what an agent is allowed to do. Your coding tools still ask for permission the way you set them up. Messages between agents never count as your approval.</p>
         </details>
         <details>
           <summary>Do I need an account or an API key?</summary>
@@ -129,7 +171,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
         </details>
         <details>
           <summary>What stays on my Mac?</summary>
-          <p>Agent Crew reads session logs and builds reports locally. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. Your coding tool receives messages and decisions and may share them with its provider. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Read the privacy notes</a>.</p>
+          <p>Agent Crew reads session logs, saves rooms and builds reports on your Mac. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. Your coding tool receives messages and decisions and may share them with its provider. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#privacy">Read the privacy notes</a>.</p>
         </details>
         <details>
           <summary>Can I approve commands from the side panel?</summary>
@@ -163,6 +205,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
     <button class="dismiss" aria-label="Close download options"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
     <h2 id="download-title">Download for Mac</h2>
     <p class="launch-warning"><strong>First launch</strong> — Apple hasn’t notarized this release. macOS may block it. <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener noreferrer">Apple’s guidance</a></p>
+    <p class="upcoming"><strong>Coming in the next version:</strong> Rooms and the new views. The current download, v0.3.0, has the earlier dashboard.</p>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
     <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
     <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>

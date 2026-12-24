@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
+import { webOptions } from "../scripts/website-privacy.mjs";
 
 const read = path => readFileSync(path, "utf8");
 const html = read("website/index.html");
@@ -76,4 +77,32 @@ test("first launch warning precedes Mac downloads and includes Apple’s instruc
     assert.match(page, /Privacy .* Security → Open Anyway/);
     assert.match(page, /trust/);
   }
+});
+
+test("the site leads with rooms and says which agents can join one", () => {
+  const views = matches(html, /data-view="([^"]+)"/g);
+  assert.equal(views[0], "rooms");
+  assert.ok(html.includes('src="./assets/rooms.webp"'));
+  for (const page of [html, readme]) {
+    assert.match(page, /working together/);
+    assert.match(page, /up to three more Claude Code chats/);
+    assert.match(page, /never counts? as your approval/);
+  }
+});
+
+test("website analytics accepts every view in the tour", () => {
+  const { before_send } = webOptions("https://eu.i.posthog.com", "");
+  for (const view of matches(html, /data-view="([^"]+)"/g)) {
+    assert.ok(before_send({ event: "tour_view_selected", properties: { view } })?.properties.view === view, view);
+  }
+});
+
+// v0.3.0 has no rooms. Remove the notes and this test with the release that does.
+test("every download area says that rooms arrive in the next version", () => {
+  assert.ok(html.includes("releases/download/v0.3.0/"));
+  for (const id of ['id="tour"', 'id="install"', 'id="download"']) {
+    const area = html.slice(html.indexOf(id)).split(/<\/(?:section|dialog)>/)[0];
+    assert.match(area, /class="upcoming"[^]*Coming in the next version:[^]*v0\.3\.0, has the earlier dashboard/);
+  }
+  assert.ok(readme.indexOf("arrive in the next version") < readme.indexOf("## Install on macOS"));
 });

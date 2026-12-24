@@ -1,16 +1,25 @@
 # [Agent Crew](https://agentcrew.space/)
 
-See what **Claude Code, Codex, and Cursor** are working on from one Mac dashboard. Press **⌥⌘J** to open the side panel, review a command, send a message, or spot two sessions editing the same file.
+**Your coding agents, working together.** Put them in one room on your Mac and give them a task. They split the work, talk to each other and check each other’s changes. You see what each one is doing and step in when they need you.
+
+- **Work together.** Write a task once. Each agent picks it up, says which files it plans to edit and shares its progress in the room.
+- **See everything.** Follow each agent’s latest action and the steps they report, from plan to install. Agents outside a room show up too.
+- **Stay in charge.** Commands still need the permissions you set. A message from an agent never counts as your approval.
+
+A room pairs one **Codex** chat with one **Claude Code** chat, plus up to three more Claude Code chats. The other views also show **Cursor**.
 
 **Designed to stay light on your Mac.** The Rust monitor remembers where it left off in Claude Code and Codex logs and reads new entries as they arrive. Tauri displays the dashboard using macOS’s built-in WebKit.
 
-[agentcrew.space](https://agentcrew.space/) · [Product tour](https://agentcrew.space/#tour) · [Install options](https://agentcrew.space/#install) · [FAQ](https://agentcrew.space/#faq)
+[agentcrew.space](https://agentcrew.space/) · [How it works](https://agentcrew.space/#together) · [Product tour](https://agentcrew.space/#tour) · [Install options](https://agentcrew.space/#install) · [FAQ](https://agentcrew.space/#faq)
 
 [Download for Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_aarch64.dmg) · [Download for Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.3.0/Agent.Crew_0.3.0_x64.dmg) · [Homebrew](#homebrew) · [npm or pnpm](#npm-or-pnpm) · [User guide](docs/guide.md)
 
+> [!NOTE]
+> **Rooms and the views described here arrive in the next version.** The current download, v0.3.0, has the earlier dashboard.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
-  <img src="docs/board-light.png" width="1120" alt="Agent Crew Board showing Claude Code, Codex, and Cursor working across four sample projects. Codex is waiting for a migration review.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/rooms-dark.png">
+  <img src="docs/rooms-light.png" width="1120" alt="A sample room where Codex and Claude Code fix discount codes together. It shows what each is doing now, the steps they reported and the room chat.">
 </picture>
 
 ## Install on macOS
@@ -76,17 +85,27 @@ bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/
 
 These commands run the [one-time installer](installer/) from GitHub Releases. The `agent-crew` package on the npm registry is unrelated. Append `--user` to install in `~/Applications` without administrator access. An existing app in the destination is left untouched.
 
-## First run
+## Your first room
 
-1. Open **Agent Crew** and start a session in your coding tool. The dashboard reads local activity automatically. If it looks empty, select **All** and widen the time window.
-2. Drag the green tab up or down the right edge to position it. Click it, press **⌥⌘J**, or click the menu bar icon. Choose **Board**, **Graph**, or **List** to see your missions.
+1. Open **Agent Crew → Rooms → New room**. Write a goal, choose which agent manages and click **Create room**.
+2. Open a Codex chat and a Claude Code chat in the same project. Copy each invitation from the room and paste it into its chat.
+3. When both chats have joined, type **Start work on** and your task in the room chat, then press Return.
+4. Follow the work in the room. Agents post progress, ask each other questions and review each other’s changes. You can write to them at any time.
+
+The [room guide](docs/guide.md#mission-rooms) covers connecting the tools, adding more chats and sharing screenshots.
+
+## See what every agent is doing
+
+1. Start a session in your coding tool. Agent Crew reads local activity automatically, even without a room. If it looks empty, select **All** and widen the time window.
+2. Drag the green tab up or down the right edge to position it. Click it, press **⌥⌘J**, or click the menu bar icon. It shows who is working and who needs you.
 3. Open **Settings** beside **Daily report** to change session names, appearance, break reminders, and rapid-approval reminders. Connect **Linear** from the dashboard to show matching issues.
 
 | I want to… | Where to go |
 | --- | --- |
-| See a lead agent and its subagents | **Crew** shows handoffs. **Fleet** compares sessions. **Timeline** shows recent work. |
-| Check for conflicting edits | **Same code** lists shared files and branches, including work across Git worktrees. |
-| Pair Claude Code and Codex | Open **Rooms → New room**, set the goal and manager, then paste each invitation into its chat in the same project. Switch rooms to see who joined and what needs attention. [Set up a mission room](docs/guide.md#mission-rooms) |
+| See what’s in progress or blocked | **Tasks** shows the stage each task is at. |
+| See what each agent is doing | **Agents** shows its task, latest action and next step. **Timeline** shows recent work. |
+| See which projects need you | **Projects** groups the work by project. |
+| Check for conflicting edits | **Conflicts** lists shared files and branches, including work across Git worktrees. |
 | Start work from the room | In shared chat, type **Start work on the dashboard** and press Return. Use **Now** to follow progress. [Start work guide](docs/guide.md#start-work-from-the-room) |
 | Message Claude Code or Codex | Click the message icon beside a mission or use **Find session**. **Resume & send** restarts a closed session and can use model quota. [Messaging guide](docs/guide.md#message-a-session-from-the-side-panel) |
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |

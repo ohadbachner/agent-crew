@@ -81,7 +81,7 @@ nav a:hover, footer a:hover { color: var(--sun); }
 .release .icon { width: 14px; }
 .release:hover { border-color: var(--sun); }
 h1, h2 { font-family: var(--display); font-weight: 600; letter-spacing: -.066em; }
-h1 { font-size: clamp(39px, 5.1vw, 73px); line-height: 1.045; margin: 24px 0 22px; }
+h1 { font-size: clamp(39px, 4.8vw, 70px); line-height: 1.045; margin: 24px 0 22px; }
 h1 span, h2 span { color: var(--sun); }
 .intro p { font-size: clamp(17px, 1.4vw, 20px); line-height: 1.55; width: min(37vw, 507px); letter-spacing: -.015em; text-wrap: pretty; }
 .actions { display: flex; align-items: center; gap: 14px; margin-top: 33px; }
@@ -110,6 +110,21 @@ h1 span, h2 span { color: var(--sun); }
 .chooser button[aria-pressed=true], .methods button[aria-pressed=true] { background: #ffffff14; color: var(--paper); box-shadow: inset 0 0 0 1px #ffffff12; }
 .chooser button:hover, .methods button:hover { color: var(--sun); }
 #caption { max-width: 535px; margin: auto; min-height: 3.2em; text-wrap: balance; }
+/* One task from start to finish */
+.story { border-top: 1px solid var(--line); margin-top: 84px; padding-block: clamp(74px, 8vw, 115px) 0; }
+.story-intro { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8%; align-items: end; }
+.story-intro p { margin: 0 0 6px; }
+.story ol { list-style: none; counter-reset: step; margin: clamp(40px, 5vw, 64px) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); }
+.story li { counter-increment: step; display: flex; flex-direction: column; gap: 0; margin: 0; padding: 26px 22px 0 0; border-top: 1px solid #ffffff38; position: relative; }
+.story li::before { content: ""; position: absolute; top: -6px; left: 0; width: 11px; height: 11px; border-radius: 50%; background: var(--sky); border: 2px solid var(--sun); }
+.story li:last-child::before { background: var(--sun); }
+.story li:last-child { padding-right: 0; }
+.story h3 { font: 600 21px/1.25 var(--display); letter-spacing: -.035em; margin: 0 0 8px; color: var(--paper); }
+.story li p { font-size: 15px; margin-bottom: 20px; }
+.story blockquote { margin: auto 0 0; padding: 14px 16px; min-height: 124px; border-radius: 4px 14px 14px 14px; background: #101624; color: #e5e8f0; font-size: 15px; line-height: 1.5; }
+.story blockquote b { display: block; font-size: 13px; font-weight: 600; color: #ffab6e; margin-bottom: 3px; }
+.story-note { font-size: 14px; color: var(--dim); margin-top: 28px; max-width: 78ch; }
+
 /* Side panel, install options and help */
 h2 { font-size: clamp(38px, 4.2vw, 60px); line-height: 1.05; }
 h2 + p { font-size: 18px; margin: 22px 0 28px; max-width: 445px; }
@@ -160,6 +175,10 @@ dialog::backdrop { background: #01030bd9; backdrop-filter: blur(10px); }
 .dismiss { position: absolute; right: 18px; top: 18px; border-radius: 50%; }
 dialog h2 { font-size: 30px; margin-right: 35px; }
 dialog p { font-size: 15px; margin: 18px 0; }
+.upcoming { font-size: 14px; color: var(--dim); }
+.upcoming strong { color: var(--sun); }
+.install .upcoming { margin-bottom: 24px; }
+.tour .upcoming { max-width: 535px; margin: 10px auto 0; text-wrap: balance; }
 .launch-warning { padding: 10px 14px; border-left: 3px solid var(--sun); background: #ff914710; font-size: 14px; }
 .launch-warning strong, .launch-warning a { color: var(--sun); }
 .launch-warning a { text-decoration: underline; text-underline-offset: 3px; }
@@ -191,6 +210,8 @@ dialog p { font-size: 15px; margin: 18px 0; }
   .panel-image img { width: 90%; }
   .install, .faq { column-gap: 6%; }
   .methods button { padding: 8px 10px; }
+  .story ol { grid-template-columns: 1fr 1fr; row-gap: 44px; }
+  .story blockquote { min-height: 0; }
 }
 @media (max-width: 900px) {
   .art {
@@ -236,6 +257,12 @@ dialog p { font-size: 15px; margin: 18px 0; }
   .chooser { margin: 21px 0 12px; gap: 2px; }
   .chooser button, .methods button { font-size: 14px; padding: 9px; }
   #caption { min-height: 4.8em; font-size: 15px; }
+  .story { margin-top: 48px; padding-top: 64px; }
+  .story-intro { grid-template-columns: 1fr; row-gap: 20px; }
+  .story ol { grid-template-columns: 1fr; row-gap: 0; }
+  .story li { border-top: none; border-left: 1px solid #ffffff38; padding: 0 0 36px 24px; }
+  .story li:last-child { padding-bottom: 0; }
+  .story li::before { top: 7px; left: -6px; }
   .panel-section { grid-template-columns: 1fr; padding-top: 64px; margin-top: 54px; }
   .panel-image { margin-top: 32px; max-height: 550px; }
   .panel-image img { width: min(95%, 340px); }
