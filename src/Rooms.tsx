@@ -4,10 +4,12 @@ import { HARNESS, harnessLogo } from "./logos";
 import { Button } from "./affect/button";
 import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
-import { connectionLabel, localChat, workReport, workStatus } from "./roomWork";
+import { connectionLabel, localChat, workReport } from "./roomWork";
 import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
+import { Reviews, type Request } from "./Reviews";
 import type { Agent } from "./types";
 import "./rooms.css";
+import { Now, StartWork } from "./RoomStart";
 
 type Provider = "claude" | "codex";
 type Chat = { provider: Provider; id: string; cwd: string };
@@ -16,13 +18,16 @@ type Entry = { id: number; from: Provider | "you" | "crew"; to: Provider | "both
 export type Room = {
   id: string; goal: string; manager: Provider; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
-  paused: boolean; pending: number | null; notices: number;
+  paused: boolean; pending: number | null;
+  pendingStarts?: {entry:number; provider:Provider; secondsLeft:number}[];
   setup?: Record<Provider, string> & { expiresInSeconds: number };
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = { action: "pause" | "resume" | "disconnect" | "renew" } |
+type Action = { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
+  { action:"start_work"; target:Provider | "both"; text:string } |
+  { action:"cancel_start"; target:Provider; reply_to:number } |
   { action: "task"; text: string; target: Provider } |
   { action: "manager"; target: Provider } |
   { action: "cancel" | "remove_image"; reply_to: number } |
@@ -31,7 +36,7 @@ type Action = { action: "pause" | "resume" | "disconnect" | "renew" } |
 type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
 const names = { claude: "Claude Code", codex: "Codex", both: "Both", you: "You", crew: "Agent Crew" };
-const kinds: Record<string, string> = { assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
   sending: "Sending notice…", room: "In room only", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
@@ -146,7 +151,7 @@ type WorkProps = { room: Room; post: Post; disabled: boolean };
 function Person({ member: m, agents, room, post, disabled }: WorkProps & { member: Member; agents: Agent[] }) {
   const agent = localChat(m, agents);
   const latest = agent?.files.at(-1);
-  const status = workStatus(m, agent);
+  const pickup = room.pendingStarts?.find(s => s.provider === m.provider);
   const report = workReport(room, m);
   const name = names[m.provider];
   const request = room.entries.find(e => e.id === room.pending && e.to === m.provider);
@@ -169,7 +174,8 @@ function Person({ member: m, agents, room, post, disabled }: WorkProps & { membe
     <header>{harnessLogo(m.provider, 23)}
       <strong>{HARNESS[m.provider].name}</strong>
       <small>{room.manager === m.provider ? "Manager" : "Worker"}</small>
-      <span className="rm-state" data-tone={status.tone}>{status.label}</span>
+      {pickup && <Button variant="secondary" size="sm" disabled={disabled} aria-label={"Cancel start for "+name}
+        onClick={()=>post({action:"cancel_start", target:m.provider, reply_to:pickup.entry})}>Cancel start</Button>}
     </header>
     <div className="rm-work-body">
       {headline ? <h3>{headline}</h3> : !excerpt && <h3 className="rm-empty">No task assigned</h3>}
@@ -190,12 +196,12 @@ function Person({ member: m, agents, room, post, disabled }: WorkProps & { membe
       <button type="button" className="rm-detail" aria-label={name + " details"} aria-expanded={expanded} onClick={()=>expand(!expanded)}>
         {expanded ? "Hide details" : "Details"} <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none"/></svg>
       </button>
-      {!editing && <Button ref={trigger} size="sm" variant="secondary" aria-label={action + " for " + name} disabled={disabled}
+      {!editing && <Button ref={trigger} size="sm" variant="secondary" aria-label={action + " for " + name} disabled={disabled || !!pickup}
         onClick={()=>edit(true)}>{action}</Button>}
     </footer>
     {editing && <form className="rm-task" onSubmit={async e => {
       e.preventDefault();
-      if (disabled || invalid || !draft.text.trim()) return;
+      if (disabled || pickup || invalid || !draft.text.trim()) return;
       if (await post({action:"task", target:m.provider, text:draft.text.trim()})) {
         draft.clear();
         closeEditor();
@@ -208,8 +214,14 @@ function Person({ member: m, agents, room, post, disabled }: WorkProps & { membe
       {invalid && <small role="alert">Use a shorter task without credentials.</small>}
       <div className="rm-actions">
         <small>Shared with the room</small>
-        <Button size="sm" variant="ghost" disabled={disabled} onClick={closeEditor}>Hide</Button>
-        <Button size="sm" type="submit" disabled={disabled || invalid || !draft.text.trim()}>Assign</Button>
+        <Button size="sm" variant="ghost" onClick={closeEditor}>Hide</Button>
+        <Button size="sm" type="submit" variant="secondary" disabled={disabled || !!pickup || invalid || !draft.text.trim()}>Assign only</Button>
+        <Button size="sm" aria-label={"Start work with "+name} disabled={disabled || !!pickup || invalid || !draft.text.trim()} onClick={async ()=>{
+          if (await post({action:"start_work", target:m.provider, text:draft.text.trim()})) {
+            draft.clear();
+            closeEditor();
+          }
+        }}>Start work</Button>
       </div>
     </form>}
   </section>;
@@ -278,6 +290,18 @@ function receipt(entry: Entry) {
 }
 
 function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
+  if (entry.kind === "work" && entry.from === "you") {
+    return <div className="rm-receipts">{room.members.map(({provider})=>{
+      if (entry.to !== "both" && entry.to !== provider) return null;
+      const picked = entry.fetched_by?.includes(provider);
+      const pending = room.pendingStarts?.find(s=>s.entry === entry.id && s.provider === provider);
+      const delivery = entry.delivery.split(", ").find(s=>s.startsWith(provider+" · "))?.split(" · ")[1];
+      const status = picked ? "Picked up" : !pending ? "Not picked up" :
+        (delivery === "unconfirmed" || delivery === "room") ? "Delivery unconfirmed" :
+        (delivery === "queued" ? "Queued" : delivery === "inbox" ? "In inbox" : "Sending") + " · " + Math.max(1,Math.ceil(pending.secondsLeft/60)) + " min left";
+      return <small key={provider} data-answered={picked}>{names[provider]} · {status}</small>;
+    })}</div>;
+  }
   if (entry.kind !== "message" || entry.from !== "you") {
     const info = receipt(entry);
     return info ? <small>{info}</small> : null;
@@ -305,10 +329,17 @@ function SearchIcon() {
   return <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.8"/><path d="m13 13 4.4 4.4"/></svg>;
 }
 
+// Session IDs come from the provider's own hook, not from the chat.
+export function inRoom(room: Room | undefined, request: Pick<Request, "provider" | "session" | "cwd">) {
+  return room?.members.length === 2 && room.members.some(m =>
+    m.connected !== false && m.provider === request.provider && m.id === request.session && m.cwd === request.cwd);
+}
+
 export function visibleEntries(room: Room, history: boolean, query: string) {
   const q = query.trim().toLowerCase();
   if (q) return room.entries.filter(e => e.text.toLowerCase().includes(q));
-  return history ? room.entries : room.entries.filter((e, i) => i >= room.entries.length - 8 || e.id === room.pending);
+  return history ? room.entries : room.entries.filter((e, i) => i >= room.entries.length - 8 || e.id === room.pending ||
+    room.pendingStarts?.some(s => s.entry === e.id));
 }
 
 export function Mission({ room, agents, send, command }: {room: Room; agents: Agent[]; send: Send; command?: string}) {
@@ -316,6 +347,14 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   const shot = useAttachment(room.id, draft.target);
   const [dropping, setDropping] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [starting, setStarting] = useState<{target:Provider | "both"; text:string; sent?:()=>void}>();
+  const canUseDraft = draft.target === "both" && draft.text.trim() && !shot.image && !shot.loading;
+  const openStart = (message?:string) => {
+    setError("");
+    // Private text and unsent attachments must never become a shared task.
+    const useDraft = message === undefined && canUseDraft;
+    setStarting({target:"both", text:useDraft ? draft.text : message ?? "", sent:useDraft ? draft.clear : undefined});
+  };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, showHistory] = useState(false);
@@ -334,6 +373,12 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
       return false;
     } finally { setBusy(false); }
   };
+  const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    if (!requested) return;
+    const timer = window.setTimeout(()=>setRequested(false), 15000);
+    return () => window.clearTimeout(timer);
+  }, [requested]);
   const disabled = busy || room.paused;
   const missing = waiting ? [] : room.members.filter(m => m.connected === false);
   const recent = visibleEntries(room, history, search ?? "");
@@ -375,6 +420,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         <small>{room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
       </div>
       <div className="rm-actions">
+        {!waiting && <Button size="sm" disabled={disabled || !!missing.length} onClick={()=>openStart()}>Start work</Button>}
         {!waiting && <Button size="sm" disabled={busy || missing.length > 0} variant="secondary" onClick={() => post({ action: room.paused ? "resume" : "pause" })}>{room.paused ? "Resume" : "Pause"}</Button>}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(!confirm)}>{confirm ? "Cancel" : "Disconnect"}</Button>
       </div>
@@ -382,12 +428,26 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
     {confirm && <div className="rm-alert">{waiting ? "Close this room and revoke its invitations?" : "Disconnect all chats and delete this room from this Mac?"}
       <Button size="sm" disabled={busy} onClick={() => post({ action: "disconnect" })}>Disconnect now</Button>
     </div>}
-    {error && <div role="alert" className="rm-alert">{error}</div>}
+    {error && !starting && <div role="alert" className="rm-alert">{error}</div>}
     {waiting ? <Invitations room={room} command={command} /> : <>
       {missing.length > 0 ? <div className="rm-alert" role="status">
-        <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => names[m.provider]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and say “Check Agent Crew”. Then choose Resume.</p></div>
+        <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => names[m.provider]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Once both chats check in, choose Resume.</p></div>
+        <Button size="sm" disabled={busy || requested} onClick={async()=>{
+          if (await post({action:"reconnect"})) setRequested(true);
+        }}>{requested ? "Waiting for check-in…" : "Reconnect"}</Button>
         <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this room. Wait for me to resume sharing."/>
       </div> : room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
+      <Now room={room} agents={agents}/>
+      {starting && <StartWork room={room} initial={starting} busy={busy} error={error}
+        close={()=>{ setStarting(undefined); setError(""); }}
+        start={async (target,text)=>{
+          if (await post({action:"start_work",target,text})) {
+            following.current = true;
+            starting.sent?.();
+            setStarting(undefined);
+            closeSearch();
+          }
+        }}/>}
       <TeamWork room={room} agents={agents} post={post} disabled={disabled} showRequest={pending ? () => {
         following.current = false;
         setSearch(null);
@@ -398,8 +458,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           row.scrollIntoView({block:"center"});
         });
       } : undefined} />
-      {room.notices >= 8 && <div className="rm-alert">Automatic notices are on hold. Both chats can still check the room.
-        <Button size="sm" disabled={disabled} onClick={() => post({action:"renew"})}>Allow 8 more notices</Button></div>}
+      <Reviews room agents={agents} only={request => inRoom(room, request)}/>
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
         <span>Both plans include this path. A handoff tells both agents who owns it.</span>
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={m.provider} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
@@ -443,6 +502,9 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
             <p>{e.text}</p>
             {e.image && <Screenshot room={room.id} entry={e.id} image={e.image} disabled={busy} remove={() => post({ action: "remove_image", reply_to: e.id })}/>}
             <ChatStatus entry={e} room={room} />
+            {e.from === "you" && e.kind === "message" && e.to === "both" &&
+              <button type="button" className="personal-link rm-from-message" disabled={disabled}
+                onClick={()=>openStart(e.image && e.image.kind !== "removed" ? e.text + " See room screenshot #" + e.id + "." : e.text)}>Start work from this message</button>}
           </div>
         </div>)}
         </div>
@@ -455,8 +517,10 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
           <input aria-label="Mission message" onPaste={shot.paste} disabled={disabled} placeholder={room.paused ? "Paused" : draft.target === "both" ? "Ask both agents…" : "Private message to " + names[draft.target] + "…"} value={draft.text} maxLength={1000} onChange={e=>draft.change(e.target.value)}/>
           <button type="submit" disabled={disabled || shot.loading || (!draft.text.trim() && !shot.image)} aria-label="Send message">↑</button>
         </form>
+        {canUseDraft && <button type="button" className="personal-link" disabled={disabled}
+          onClick={()=>openStart()}>Use this draft to start work…</button>}
       </section>
-      <p className="rm-note">Messages to both are visible to the Architect. Private messages and replies stay with you and the selected chat. Use the task button under each chat to assign work.</p>
+      <p className="rm-note">Messages to both are visible to the Architect. Private messages and replies stay with you and the selected chat. Choose Start work to send a task. Chat alone never starts work.</p>
       <Architect room={room} post={post} disabled={disabled} />
     </>}
   </article>;
@@ -468,7 +532,7 @@ export function roomStatus(room: Room) {
   if (room.members.some(m => m.connected === false)) return { label: "Reconnect", tone: "warn" };
   if (room.paused) return { label: "Paused", tone: "muted" };
   if (room.conflicts.length) return { label: "File conflict", tone: "warn" };
-  if (room.notices >= 8) return { label: "Notices on hold", tone: "warn" };
+  if (room.pendingStarts?.length) return { label: "Awaiting pickup", tone: "info" };
   const request = room.entries.find(e => e.id === room.pending);
   if (request) return { label: (request.kind === "review" ? "Review by " : "Waiting for ") + names[request.to], tone: "info" };
   if (room.members.every(m => !m.task)) return { label: "Ready for tasks", tone: "ok" };
@@ -634,6 +698,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange }:
         <Button variant="ghost" size="sm" onClick={close}>Back</Button>
       </div>
     </header>
+    <Reviews agents={agents} only={request => offline || !inRoom(selected, request)}/>
     {data?.storageWarning && <div className="rm-alert" role="alert">{data.storageWarning}</div>}
     {missing && <div role="status" className="rm-alert">This room closed or its invitation expired. {data?.rooms.length ? "Choose another room or start a new one." : "Start a new room below."}</div>}
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :

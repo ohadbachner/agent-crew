@@ -7,6 +7,7 @@ mod state;
 mod store;
 #[cfg(test)]
 mod tests;
+mod work;
 
 use crate::{
     approvals::{self, peer},
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use state::{Action, Chat, Notice, Rooms};
 use std::{
+    collections::{HashMap, VecDeque},
     io::{self, BufRead, BufReader, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
@@ -25,8 +27,9 @@ use std::{
 };
 use tauri::{Manager, State, WebviewWindow};
 
+type Outbox = HashMap<String, VecDeque<Vec<Notice>>>;
 #[derive(Clone, Default)]
-pub struct Hub(Arc<Mutex<Rooms>>);
+pub struct Hub(Arc<Mutex<Rooms>>, Arc<Mutex<Outbox>>);
 struct Ready;
 const UNVERIFIED: &str =
     "Cannot verify this open chat. Use a saved, independent session in the local client.";
@@ -151,19 +154,76 @@ impl Hub {
         Ok(result)
     }
 
+    // A window click can request a fresh check from the original open
+    // sessions. No user-controlled text, transcript or task goes with it.
+    // The normal verified MCP handshake is still required before Resume.
+    fn request_checks(
+        &self,
+        id: &str,
+        mut notify: impl FnMut(&Session, String) -> bool,
+    ) -> Result<(), &'static str> {
+        let missing = || {
+            let rooms = self.0.lock().map_err(|_| OFFLINE)?;
+            let room = rooms
+                .0
+                .iter()
+                .find(|r| r.id == id && r.paused && r.members.len() == 2)
+                .ok_or(OFFLINE)?;
+            Ok::<_, &'static str>(
+                room.members
+                    .iter()
+                    .filter(|m| !m.connected)
+                    .map(|m| m.chat.session.clone())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let mut failed = false;
+        for session in missing()? {
+            if missing()?.contains(&session) {
+                failed |= !notify(&session, "[Agent Crew] The user clicked Reconnect. Use agent_crew mission action check once. Wait for the user to resume sharing. Do not start work or send a message.".into());
+            }
+        }
+        if failed {
+            return Err(
+                "Couldn’t reach every chat. Open the missing chat and try Reconnect again.",
+            );
+        }
+        Ok(())
+    }
+
     fn dispatch(&self, notices: Vec<Notice>) {
-        if notices.is_empty() {
+        // Native inbox delivery requires exclusive access to a session. Drain
+        // each room in order, without holding the state lock during I/O.
+        let Some(key) = notices.first().map(|n| n.room.clone()) else {
             return;
+        };
+        {
+            let Ok(mut outbox) = self.1.lock() else {
+                return;
+            };
+            if let Some(queue) = outbox.get_mut(&key) {
+                queue.push_back(notices);
+                return;
+            }
+            outbox.insert(key.clone(), VecDeque::from([notices]));
         }
         let hub = self.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(move || loop {
+            let notices = {
+                let Ok(mut outbox) = hub.1.lock() else { return };
+                let Some(next) = outbox.get_mut(&key).and_then(VecDeque::pop_front) else {
+                    outbox.remove(&key);
+                    return;
+                };
+                next
+            };
             let mut receipts = vec![];
             for n in notices {
                 let still_open = running(&n.target)
                     && hub
                         .0
                         .lock()
-                        .is_ok_and(|s| s.0.iter().any(|r| r.id == n.room && !r.paused));
+                        .is_ok_and(|s| s.0.iter().any(|r| r.accepts_notice(&n)));
                 let receipt = if still_open {
                     messages::notify_open(&n.target.session, n.text).unwrap_or("unconfirmed")
                 } else {
@@ -171,13 +231,14 @@ impl Hub {
                 };
                 receipts.push(format!("{} · {receipt}", n.target.name()));
                 if let Ok(mut state) = hub.0.lock() {
-                    if let Some(entry) = state
-                        .0
-                        .iter_mut()
-                        .find(|r| r.id == n.room)
-                        .and_then(|r| r.entries.iter_mut().find(|e| e.id == n.entry))
-                    {
-                        entry.delivery = receipts.join(", ");
+                    if let Some(room) = state.0.iter_mut().find(|r| r.id == n.room) {
+                        if let Some(entry) = room.entries.iter_mut().find(|e| e.id == n.entry) {
+                            entry.delivery = receipts.join(", ");
+                        }
+                        if !still_open {
+                            room.starts
+                                .retain(|s| s.entry != n.entry || s.chat != n.target);
+                        }
                     }
                     state.save();
                 }
@@ -272,6 +333,7 @@ fn share_fixture(hub: Hub, data: Vec<u8>) {
 pub fn fixture_host() -> io::Result<()> {
     let (listener, lock) = peer::bind(&path()?)?;
     let mut rooms = Rooms::open(path()?.with_file_name("rooms.json"));
+    let mut work_pipe = None;
     if let Ok(manager) = std::env::var("AGENT_CREW_TEST_CREATE_ROOM") {
         // Only seed a fresh, disposable host. The test runner reads this
         // handshake over a private pipe, never from a room or a transcript.
@@ -289,10 +351,45 @@ pub fn fixture_host() -> io::Result<()> {
             .map_err(io::Error::other)?;
         let setup = &rooms.0[0].snapshot()["setup"];
         writeln!(pipe, "{}", json!({"ready":true,"room":id,"setup":setup}))?;
+        if std::env::var_os("AGENT_CREW_TEST_START").is_some() {
+            work_pipe = Some((id, pipe));
+        }
     } else {
         println!("ready");
     }
-    let hub = Hub(Arc::new(Mutex::new(rooms)));
+    let hub = Hub(Arc::new(Mutex::new(rooms)), Default::default());
+    // Exercise the same UI action, real delivery and MCP pickup in disposable
+    // profiles. Only the local deterministic test models need a copy of the
+    // notifications while their CLI turn is still running.
+    if let Some((id, mut pipe)) = work_pipe {
+        let host = hub.clone();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            if io::stdin().read_line(&mut line).is_err() || line.trim() != "start-fixture" {
+                return;
+            }
+            let mut rooms = host.0.lock().unwrap();
+            let (_, notices) = rooms
+                .human(
+                    &id,
+                    Action {
+                        action: "start_work".into(),
+                        target: "both".into(),
+                        text: "Test the discount total".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            rooms.save();
+            drop(rooms);
+            let alerts: HashMap<_, _> = notices
+                .iter()
+                .map(|n| (n.target.name().to_owned(), n.text.clone()))
+                .collect();
+            host.dispatch(notices);
+            let _ = writeln!(pipe, "{}", json!(alerts));
+        });
+    }
     if let Ok(path) = std::env::var("AGENT_CREW_TEST_IMAGE") {
         share_fixture(hub.clone(), std::fs::read(path)?);
     }
@@ -332,7 +429,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
 }
 
 #[tauri::command]
-pub fn mission_action(
+pub async fn mission_action(
     window: WebviewWindow,
     hub: State<'_, Hub>,
     id: String,
@@ -340,6 +437,16 @@ pub fn mission_action(
 ) -> Result<(), &'static str> {
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
+    }
+    if action.action == "reconnect" {
+        let hub = hub.inner().clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            hub.request_checks(&id, |session, text| {
+                messages::notify_open(session, text).is_ok()
+            })
+        })
+        .await
+        .map_err(|_| OFFLINE)?;
     }
     let notices = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;

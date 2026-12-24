@@ -178,7 +178,7 @@ export default function Mini() {
         </Tooltip>
       </header>
 
-      <Reviews agents={agents} />
+      {page !== "rooms" && <Reviews agents={agents} />}
       {!page && <BreakNotice />}
       <div className="mini__body" ref={body}>
         {page === "rooms" && expandFailed && <p role="alert" className="mini__empty">Couldn’t open Rooms in the dashboard. Please try again.</p>}

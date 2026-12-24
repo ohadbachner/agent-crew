@@ -20,7 +20,7 @@ export function workStatus(member: Member, agent?: Agent, now = Date.now()) {
     case "done": return { label: agent.statusReason === "Turn cancelled" ? "Turn cancelled" : "Turn finished", tone: "muted" };
     case "idle": return { label: "Idle", tone: "muted" };
     case "active": {
-      const last = agent.events.at(-1);
+      const last = agent.events?.at(-1);
       // Describe a recent observed action, never infer the outcome of a command.
       if (last && last.ts >= (agent.lastInputAt ?? 0) && last.ts <= now && now - last.ts < 30_000) {
         switch (last.name) {
@@ -47,6 +47,7 @@ export function workReport(room: Room, member: Member): { label: string; entry: 
   let assigned = 0;
   for (const e of room.entries) {
     if (e.to === member.provider && (e.kind === "task" || e.kind === "assign")) assigned = e.id;
+    if (e.kind === "work" && e.fetched_by?.includes(member.provider)) assigned = e.id;
   }
   for (let i = room.entries.length - 1; i >= 0; i--) {
     const entry = room.entries[i];
@@ -73,4 +74,37 @@ export function connectionLabel(room: Room) {
     return from + " asked " + to + " a question";
   }
   return "Chats paired";
+}
+
+// Local activity stays on this Mac. The only prose used for Now comes from
+// an assignment or a shared progress report, never from a prompt or chat.
+export function nowLine(room: Room, member: Member, agents: Agent[], now = Date.now()) {
+  const chat = localChat(member, agents);
+  const status = workStatus(member, chat, now);
+  const waiting = room.pendingStarts?.find(s => s.provider === member.provider);
+  const request = room.entries.find(e => e.id === room.pending);
+  const report = workReport(room, member)?.entry;
+  const fresh = report?.kind === "update" && report.at <= now && now - report.at < 10 * 60_000;
+  const age = (stamp?: number) => {
+    if (!stamp || stamp > now) return "";
+    const minutes = Math.floor((now - stamp) / 60_000);
+    if (!minutes) return "just now";
+    if (minutes < 60) return minutes + "m ago";
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
+    return Math.floor(minutes / 1440) + "d ago";
+  };
+  if (member.connected === false) return { ...status, time: "" };
+  if (room.paused) return { label:"Sharing paused", tone:"muted", time:"" };
+  if (waiting) return { label:"Awaiting pickup", tone:"info", time:age(room.entries.find(e => e.id === waiting.entry)?.at) };
+  if (chat?.status === "waiting" || chat?.status === "failed") return { ...status, time:age(chat.updatedAt) };
+  if (request?.from === member.provider) {
+    const other = request.to === "claude" ? "Claude Code" : "Codex";
+    return { label:"Waiting for " + other + (request.kind === "review" ? " to review" : " to reply"), tone:"info", time:age(request.at) };
+  }
+  if (chat?.status === "active") {
+    const context = fresh ? report.text : member.task;
+    return { ...status, label:status.label + (context ? " · " + context : ""), time:age(fresh ? report.at : chat.updatedAt) };
+  }
+  if (!chat && report?.kind === "update") return { label:"Last update · " + report.text, tone:"muted", time:age(report.at) };
+  return { ...status, time:age(chat?.updatedAt) };
 }

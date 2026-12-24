@@ -7,7 +7,7 @@ import { edgeDrag } from "./edgeDrag";
 import { Button } from "./affect/button";
 import { HARNESS, harnessLogo } from "./logos";
 
-type Request = {
+export type Request = {
   id: string;
   session: string;
   provider: "claude" | "codex";
@@ -63,9 +63,16 @@ export function Edge() {
 
 const EMPTY: Request[] = [];
 
-export function Reviews({ agents = [] }: { agents?: Agent[] }) {
+// Rooms splits the requests between the open room and everything else. Each
+// request must appear in exactly one place, so it is only offered once.
+export function Reviews({ agents = [], only, room = false }: {
+  agents?: Agent[];
+  only?: (request: Request) => boolean;
+  room?: boolean;
+}) {
   const title = (r: Request) => agents.find(a => a.source === r.provider && a.id === r.session && a.cwd === r.cwd)?.title;
-  const pending = useLive("pending_approvals", EMPTY);
+  const all = useLive("pending_approvals", EMPTY);
+  const pending = only ? all.filter(only) : all;
   const [notice, setNotice] = useState("");
   const [sent, setSent] = useState("");
   const [selected, setSelected] = useState("");
@@ -74,13 +81,15 @@ export function Reviews({ agents = [] }: { agents?: Agent[] }) {
   useEffect(() => {
     if (selected && !active && !posting.current) {
       setSelected("");
-      setNotice("Request closed. Check the original session.");
+      // Still live, but now shown in the room it belongs to.
+      if (!all.some(p => p.id === selected)) setNotice("Request closed. Check the original session.");
     }
-  }, [active, selected]);
-  if (!pending.length && !notice) return <ApprovalNotice />;
+  }, [active, all, selected]);
+  const pace = room ? null : <ApprovalNotice />;
+  if (!pending.length && !notice) return pace;
   return (
-    <section className="reviews" aria-label="Live requests">
-      <ApprovalNotice />
+    <section className="reviews" data-room={room} aria-label={room ? "Commands waiting for you in this room" : "Live requests"}>
+      {pace}
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
       {active ? <Review key={active.id} request={active} title={title(active)} onBack={() => setSelected("")}
         onSend={async (decision, message, elapsed) => {
@@ -100,15 +109,24 @@ export function Reviews({ agents = [] }: { agents?: Agent[] }) {
             posting.current = false;
           }
         }} /> :
-        pending.filter(p => p.id !== sent).map(p => (
-          <button key={p.id} className="review-line" onClick={() => { setNotice(""); setSelected(p.id); }}>
-            {harnessLogo(p.provider, 18)}
-            <span>{HARNESS[p.provider].name} · {title(p) || p.cwd.split("/").pop() || p.cwd} · {p.session.slice(-6)}</span>
-            <b>Review command</b>
-          </button>
-        ))}
+        pending.filter(p => p.id !== sent).map(p => <ReviewLine key={p.id} request={p} title={title(p)} room={room}
+          onOpen={() => { setNotice(""); setSelected(p.id); }} />)}
     </section>
   );
+}
+
+export function ReviewLine({ request: r, title, room, onOpen }: {
+  request: Request;
+  title?: string;
+  room: boolean;
+  onOpen: () => void;
+}) {
+  return <button className="review-line" onClick={onOpen}>
+    {harnessLogo(r.provider, 18)}
+    {room ? <span>{HARNESS[r.provider].name} wants to run <code dir="ltr">{r.command}</code></span> :
+      <span>{HARNESS[r.provider].name} · {title || r.cwd.split("/").pop() || r.cwd} · {r.session.slice(-6)}</span>}
+    <b>Review command</b>
+  </button>;
 }
 
 export function Review({ request: r, title, onSend, onBack }: {
