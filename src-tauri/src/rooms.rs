@@ -3,6 +3,7 @@
 mod codex_call;
 mod images;
 mod mcp;
+mod pipeline;
 mod state;
 mod store;
 mod team;

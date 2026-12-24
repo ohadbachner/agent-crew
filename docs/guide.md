@@ -72,7 +72,7 @@ You can also start from either chat. Say “Use the Agent Crew mission tool to i
 
 ### Start work from the room
 
-In **Room chat**, choose **Both** or **Everyone**. Type **Start work on the dashboard** and press Return. The send arrow changes to **Start** and the composer shows who will work. Return sends one task directly, without opening a dialog.
+In **Room chat**, choose **Both** or **Everyone**. Type **Start work on the dashboard** and press Return. With two chats you can also type **Start work with Claude on the dashboard**. The send arrow changes to **Start** and the composer shows who will work. Return sends one task directly, without opening a dialog.
 
 - After discussing your idea, type **So start to work** or **Start work**. Check the preview of your last shared request. If there’s no suitable request, describe the task in the same line.
 - Use `/work Run the checkout tests` for the team or `/work @claude Review the checkout tests` for one chat. You can also use `@codex` or a helper’s name such as `@claude-2`. The whole room sees the task, even when one chat receives it.
@@ -110,7 +110,19 @@ The mission and shared task sit above the team. **Hide chat** expands the work a
 
 **Now** shows each chat’s activity and how recently it changed. It uses the exact local session, recent tool categories and shared updates. A private prompt or command stays out of this line. **Turn finished** means the chat finished a response. The task may still need work.
 
-Each chat shows its task, latest report, planned files and any tests or next steps it reported. **Recent activity** lists the last few actions observed on this Mac. A terminal action alone cannot tell you whether a test passed. Use **View request** to jump straight to an open review or question.
+**Recent activity** keeps one row for each chat. The time belongs to the latest recorded step. A shared progress note below it may be older. Select the note to open the full update in chat. **Show history** reveals earlier steps from the last hour, up to six per chat including the latest. Repeated actions are grouped. A new task or a replacement chat starts a fresh history.
+
+This Mac recognizes actions such as inspecting files, editing and using the terminal. **Running a step** means the tool could not be identified more precisely. Without a matching local session, the room can still show shared progress. Private replies, tool arguments and commands stay out of this list.
+
+Each chat shows its task, planned files and any tests or next steps it reported. Open **Details** for the full report. Use **View request** to jump straight to an open review or question.
+
+### Follow the pipeline
+
+Choose a step in **Plan → Build → Test → Review → Preview → Merge → Install** to see who reported it, when, for which version and what they checked. Select **View task image in chat** under Preview when a chat has shared a picture for the task. A picture can be an early design. Check the reported version before relying on it.
+
+A check mark means a chat reported success. A hollow circle means no report, a dot means in progress, a cross means failed and a clock means the result is out of date. A new build version requires new test, review, preview, merge and installation reports. A different chat must review the version. Selecting a stage only opens the report. It cannot grant permission, merge code or install an app.
+
+Chats that picked up the tracked task report their own steps with the mission tool. For example, after building a commit they can send `{"action":"update","step":"build","status":"passed","version":"b27d50a","text":"Built the Mac app."}` using the actual commit ID. Use `started`, `passed` or `failed`. Include the built commit ID for a successful build and all later stages. If a merge creates a separate commit, identify it in the note. Ordinary progress notes do not mark steps complete.
 
 Open **Roles** to switch managers when no request is open. Tasks stay with their chats. Enable **Let the manager assign work** to delegate assignments outside a shared task. Switching managers turns that option off.
 
@@ -140,7 +152,7 @@ For a task it picked up, the agent can export a PNG or JPEG under `~/Library/App
 
 Choose **Approvals** beside **Start work** to check which hooks are configured on your Mac. A matching entry does not establish that the running chat has trusted or loaded it. See [approval setup](#optional-approvals-on-macos) to connect a client.
 
-When either paired chat sends a supported request, a countdown appears below **Now** and stays visible as you scroll. Choose **Review command** or **Review changes**. Check the folder, session, full operation and any timeout. Highlighted characters are outside ASCII. Hover for their Unicode values. Choose **Approve once**, **Reject**, or **Use original tool**. Entering feedback enables **Reject and send** and disables approval. Other sessions’ requests stay outside this room.
+When either paired chat sends a supported request, a countdown appears below **Now** and stays visible as you scroll. A single request opens automatically, with a one-second delay before the decision buttons are enabled. With multiple requests, choose **Review command** or **Review changes**. The card shows the folder, session, full operation and any timeout. It lists affected files for supported changes. The chat’s stated reason is shown separately. Warnings can point out possible deletion, network use, publishing or administrator access. Check the exact operation even if no warning appears. Highlighted characters are outside ASCII. Hover for their Unicode values. Choose **Approve once**, **Reject**, or **Use original tool**. Entering feedback enables **Reject and send** and disables approval. Other sessions’ requests stay outside this room.
 
 Each decision applies to one request. A command or file change can have lasting effects. Messages and agent replies never make decisions. The room does not create extra prompts for actions the client already permits.
 

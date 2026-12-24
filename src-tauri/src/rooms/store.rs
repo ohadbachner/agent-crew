@@ -58,6 +58,8 @@ impl SavedMember {
 pub(super) struct SavedRoom {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<super::team::Team>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline: Option<super::pipeline::Pipeline>,
     pub id: String,
     pub goal: String,
     pub manager: String,

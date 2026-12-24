@@ -57,13 +57,22 @@ test("Codex and two Claude chats split, answer and finish a started task without
         return { action: "assign", target: "claude-2", text: "Check the refund total" };
       },
       async state => { assert.equal(state.pending.to, "claude-2"); assigned.resolve(); await answered.promise; return { action: "check" }; },
-      state => { assert.equal(state.recent.find(e => e.kind === "reply").text, "Refund total is right"); return { action: "finish", text: "Split and checked" }; },
+      state => {
+        assert.equal(state.recent.find(e => e.kind === "reply").text, "Refund total is right");
+        return { action: "update", text: "Refund fix is ready", step: "build", status: "passed", version: "abc1234" };
+      },
+      state => {
+        assert.equal(state.pipeline.version, "abc1234");
+        assert.deepEqual(state.pipeline.steps.map(s => s.state), ["waiting", "passed", ...Array(5).fill("waiting")]);
+        return { action: "finish", text: "Split and checked" };
+      },
       state => { assert.equal(state.team.state, "active"); last.resolve(); },
     ],
     claude: [
       async () => { await ready.codex.promise; return { action: "join", code: setup.claude }; },
       async () => { ready.claude.resolve(); return (await started.promise).claude; },
-      async state => { assert.equal(state.userTask.for, "claude"); picked.claude.resolve(); await last.promise; return { action: "finish", text: "Tests written" }; },
+      async state => { assert.equal(state.userTask.for, "claude"); picked.claude.resolve(); await last.promise; return { action: "update", text: "Tests pass", step: "test", status: "passed", version: "abc1234" }; },
+      state => { assert.equal(state.pipeline.steps[2].by, "claude"); return { action: "finish", text: "Tests written" }; },
       state => assert.equal(state.team.state, "finished"),
     ],
     "claude-2": [
@@ -103,7 +112,7 @@ test("Codex and two Claude chats split, answer and finish a started task without
           const result = claude ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content
             : body.input.findLast(c => c.type === "function_call_output")?.output;
           const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
-          assert.ok(text?.startsWith("{"), name + " has no room response at step " + step + ": " + text);
+          assert.ok(text?.startsWith("{"), name + " has no room response at step " + step + ": " + JSON.stringify(result));
           state = JSON.parse(text.split("\n")[0]);
           assert.equal(state.room, room);
         }
@@ -143,4 +152,5 @@ approval_mode = "approve"
   const [stored] = JSON.parse(saved()).rooms;
   assert.deepEqual(stored.members.map(m => m.name), ["codex", "claude", "claude-2"]);
   assert.ok(stored.team.parts.every(p => p.done));
+  assert.deepEqual(stored.pipeline.evidence.map(e => [e.step, e.by]), [["build", "codex"], ["test", "claude"]]);
 });

@@ -217,7 +217,19 @@ fn apply(st: &mut ParseState, v: &Value) {
                     }
                 }
             }
-            st.push_event(&name, s, ts);
+            // Codex runs most tools inside one "exec" step. Name the real ones.
+            let inner = if name == "exec" {
+                inner_tools(p)
+            } else {
+                vec![]
+            };
+            if inner.is_empty() {
+                st.push_event(&name, s, ts);
+            } else {
+                for tool in inner.iter().take(4) {
+                    st.push_event(tool, s.clone(), ts);
+                }
+            }
         }
         ("response_item", "message") => {
             if p["role"] == "assistant" {
@@ -248,21 +260,77 @@ fn editing_linear_code_is_not_a_linear_tool_call() {
 
 /// Codex can call tools through JavaScript. Skip quoted examples, shell scripts
 /// and comments before looking for a call, so they don't override real issue IDs.
-fn raw_has_linear(p: &Value) -> bool {
+fn inner_tools(p: &Value) -> Vec<String> {
     static TOKENS: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r#"(?xs)
+        regex::Regex::new(
+            r#"(?xs)
             "(?:\\.|[^"\\])*" | '(?:\\.|[^'\\])*' | `(?:\\.|[^`\\])*`
             | //[^\n]* | /\*.*?\*/
-            | (?P<call>\btools\.(?:mcp__(?:codex_apps__)?)?linear[._]\w+\s*\()
-        "#).unwrap()
+            | \btools\.(?P<call>\w+(?:\.\w+)?)\s*\(
+        "#,
+        )
+        .unwrap()
     });
-    let Some(raw) = p["input"].as_str().or(p["arguments"].as_str()) else { return false };
-    if !raw.contains("linear") {
-        return false;
+    let Some(raw) = p["input"].as_str().or(p["arguments"].as_str()) else {
+        return vec![];
+    };
+    if !raw.contains("tools.") {
+        return vec![];
     }
     let args = serde_json::from_str::<Value>(raw).ok();
-    let code = args.as_ref().and_then(|v| v["code"].as_str()).unwrap_or(raw);
-    TOKENS.captures_iter(code).any(|token| token.name("call").is_some())
+    let code = args
+        .as_ref()
+        .and_then(|v| v["code"].as_str())
+        .unwrap_or(raw);
+    let mut names: Vec<String> = vec![];
+    for token in TOKENS.captures_iter(code) {
+        if let Some(name) = token.name("call").map(|c| c.as_str()) {
+            if !names.iter().any(|n| n == name) {
+                names.push(name.into());
+            }
+        }
+    }
+    names
+}
+
+fn raw_has_linear(p: &Value) -> bool {
+    inner_tools(p).iter().any(|name| {
+        let name = name.strip_prefix("mcp__").unwrap_or(name);
+        let name = name.strip_prefix("codex_apps__").unwrap_or(name);
+        name.starts_with("linear_") || name.starts_with("linear.")
+    })
+}
+
+#[test]
+fn steps_run_through_exec_show_the_tools_inside_without_their_input() {
+    use serde_json::json;
+    let names = |input: &str| {
+        let mut st = ParseState::default();
+        apply(
+            &mut st,
+            &json!({"timestamp":"2026-12-24T10:00:00Z","type":"response_item","payload":{
+            "type":"custom_tool_call","name":"exec","call_id":"c","input":input}}),
+        );
+        st.agent
+            .events
+            .iter()
+            .map(|e| e.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(r#"await tools.exec_command({cmd:"tools.fake()"})"#),
+        ["exec_command"]
+    );
+    assert_eq!(names("await tools.apply_patch(`*** Begin Patch`); await tools.exec_command({}); tools.exec_command({})"),
+        ["apply_patch", "exec_command"]);
+    assert_eq!(
+        names("tools.mcp__agent_crew__mission({action:'check'})"),
+        ["mcp__agent_crew__mission"]
+    );
+    // Without a recognizable call, say no more than that a step ran.
+    for unknown in ["await eval(load('rc'))(`ls`)", "// tools.apply_patch()", ""] {
+        assert_eq!(names(unknown), ["exec"]);
+    }
 }
 
 #[cfg(test)]

@@ -337,6 +337,17 @@ a { color: var(--accent); cursor: pointer; }
 .review-line:hover b { text-decoration: underline; }
 .review-detail { max-width: 760px; margin: 4px auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 .review-head span { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.review-folder, .review-files, .review-warnings {
+  display: flex; gap: 5px 12px; align-items: baseline; flex-wrap: wrap;
+}
+.review-folder { color: var(--body); }
+.review-folder details { margin-inline-start: auto; font-size: 12px; }
+.review-reason b { font-weight: 580; }
+.review-reason q { unicode-bidi: isolate; }
+.review-warnings { padding: 0; margin: 0; list-style: none; color: var(--warn, light-dark(#984a12, #fbc493)); font-weight: 600; }
+.review-warnings li { display: inline-flex; align-items: baseline; gap: 6px; }
+.review-warnings li::before { content: ""; background: currentColor; height: 6px; width: 6px; border-radius: 50%; flex: none; }
+.review-files code { background: var(--panel); padding: 2px 5px; border-radius: 5px; }
 .review-identity { color: var(--muted); font-size: 11px; }
 .review-detail code, .review-detail pre { white-space: pre-wrap; word-break: break-word; font-variant-ligatures: none; }
 .review-detail pre { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font: 12px/1.55 ui-monospace, monospace; }

@@ -285,3 +285,86 @@ fn privileged_hidden_and_out_of_project_edits_fall_back_to_client() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn requests_explain_themselves_without_replacing_the_exact_action() {
+    let mut e = event();
+    let mut shell = |cmd: &str| {
+        e["tool_input"] = json!({"command":cmd,"description":"Check the totals"});
+        let r = Request::parse("claude", &e).unwrap();
+        assert_eq!(
+            (r.summary.as_str(), r.command.as_str()),
+            ("Run a command", cmd)
+        );
+        assert_eq!(r.reason.as_deref(), Some("Check the totals"));
+        assert!(r.files.is_empty() && r.file_count == 0);
+        r.flags
+    };
+    for cmd in ["npm test", "cat farm.txt", "git status", "echo supper"] {
+        assert!(shell(cmd).is_empty(), "{cmd}");
+    }
+    assert_eq!(shell("cd x && /bin/rm -rf dist"), ["deletes"]);
+    assert_eq!(shell("git -C app reset \\\n --hard"), ["deletes"]);
+    assert_eq!(shell("find . -name x -delete"), ["deletes"]);
+    assert_eq!(shell("bash -c 'curl example.com'"), ["network"]);
+    assert_eq!(shell("git push origin main"), ["network", "publishes"]);
+    assert_eq!(shell("sudo ls"), ["admin"]);
+
+    // Never show an altered, hidden or multi-line reason.
+    for reason in [
+        json!("token=secret"),
+        json!("one\ntwo"),
+        json!("a\u{202e}b"),
+        json!("x".repeat(300)),
+        json!(" "),
+        json!(null),
+    ] {
+        e["tool_input"] = json!({"command":"npm test","description":reason});
+        assert_eq!(Request::parse("claude", &e).unwrap().reason, None);
+    }
+}
+
+#[test]
+fn file_requests_list_the_files_they_change() {
+    let dir = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("crew-files-{:032x}", rand::random::<u128>()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("old.md"), "x").unwrap();
+    let mut e = event();
+    e["cwd"] = json!(dir);
+    e["tool_name"] = json!("Write");
+    for (file, summary) in [("old.md", "Replace a file"), ("new.md", "Create a file")] {
+        e["tool_input"] = json!({"file_path":dir.join(file),"content":"x"});
+        let r = Request::parse("claude", &e).unwrap();
+        assert_eq!(
+            (r.summary.as_str(), r.files, r.file_count),
+            (summary, vec![file.to_string()], 1)
+        );
+    }
+    e["tool_name"] = json!("apply_patch");
+    let mut patch = |body: &str| {
+        e["tool_input"] = json!({"command":format!("*** Begin Patch\n{body}\n*** End Patch")});
+        let r = Request::parse("codex", &e).unwrap();
+        (r.summary, r.files.len(), r.file_count, r.flags)
+    };
+    assert_eq!(
+        patch("*** Update File: old.md"),
+        ("Edit 1 file".into(), 1, 1, vec![])
+    );
+    assert_eq!(
+        patch("*** Update File: old.md\n*** Move to: b.md"),
+        ("Move a file".into(), 2, 2, vec![])
+    );
+    assert_eq!(
+        patch("*** Add File: a.md\n*** Delete File: old.md"),
+        ("Change 2 files".into(), 2, 2, vec!["deletes"])
+    );
+    let many: Vec<_> = (0..30).map(|i| format!("*** Add File: {i}.md")).collect();
+    assert_eq!(
+        patch(&many.join("\n")),
+        ("Change 30 files".into(), 24, 30, vec![])
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

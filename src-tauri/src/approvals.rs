@@ -1,5 +1,6 @@
 //! Approval traffic is independent of log parsing. A provider owns one waiting
 //! hook process and one private stream for each decision. Nothing is persisted.
+mod describe;
 pub(crate) mod peer;
 mod scope;
 pub(crate) mod setup;
@@ -34,6 +35,11 @@ pub struct Request {
     path: Option<String>,
     original: Option<String>,
     replace_all: bool,
+    summary: String,
+    files: Vec<String>,
+    file_count: usize,
+    reason: Option<String>,
+    flags: Vec<&'static str>,
     remaining_ms: u64,
 }
 
@@ -73,6 +79,7 @@ impl Request {
             return None;
         }
         let op = scope::parse(provider, v)?;
+        let words = describe::describe(cwd, &op, v);
         Some(Self {
             id: format!("{:032x}", rand::random::<u128>()),
             provider: provider.into(),
@@ -84,6 +91,11 @@ impl Request {
             original: op.original,
             replace_all: op.replace_all,
             timeout_ms: op.timeout_ms,
+            summary: words.summary,
+            files: words.files,
+            file_count: words.file_count,
+            reason: words.reason,
+            flags: words.flags,
             remaining_ms: TTL.as_millis() as u64,
         })
     }

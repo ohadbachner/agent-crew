@@ -19,6 +19,11 @@ export type Request = {
   original?: string | null;
   replaceAll?: boolean;
   remainingMs: number;
+  summary?: string;
+  files?: string[];
+  fileCount?: number;
+  reason?: string | null;
+  flags?: string[];
 };
 type Choice = "allow" | "deny" | "original";
 
@@ -178,6 +183,30 @@ function ExactText({ value }: { value: string }) {
   return value.length ? <pre dir="ltr">{literal(value)}</pre> : <em>Empty text</em>;
 }
 
+const cautions = new Map([
+  ["deletes", "May delete files"],
+  ["network", "May use the network"],
+  ["publishes", "May publish changes"],
+  ["admin", "May use administrator privileges"],
+]);
+
+function Impact({request: r, owner}: {request: Request; owner: string}) {
+  const files = r.files ?? [];
+  const more = (r.fileCount ?? files.length) - files.length;
+  const flags = Array.from(new Set(r.flags ?? []));
+  return <>
+    {r.reason && <p className="review-reason"><b>{owner} says</b> <q dir="ltr">{literal(r.reason)}</q></p>}
+    {flags.length > 0 && <ul className="review-warnings" aria-label="Possible effects">
+      {flags.map(flag => <li key={flag}>{cautions.get(flag) ?? "Check the exact operation"}</li>)}
+    </ul>}
+    {files.length > 0 && (!r.path || files.length > 1) && <div className="review-files">
+      <strong>{r.summary || "Files affected"}</strong>
+      {files.map((file,i) => <code key={i} dir="ltr">{literal(file)}</code>)}
+      {more > 0 && <small>{more} more in the full change below</small>}
+    </div>}
+  </>;
+}
+
 export function Review({ request: r, title, name, automatic, queueSize, onSend, onBack }: {
   request: Request;
   title?: string;
@@ -187,6 +216,7 @@ export function Review({ request: r, title, name, automatic, queueSize, onSend, 
   onSend: (decision: Choice, message: string, elapsed: number) => Promise<void>;
   onBack: () => void;
 }) {
+  const owner = name ?? HARNESS[r.provider].name;
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   // Live requests appear without stealing focus. Ignore a click that was
@@ -211,25 +241,28 @@ export function Review({ request: r, title, name, automatic, queueSize, onSend, 
   return <div className="review-detail">
     <div className="review-head">
       {harnessLogo(r.provider, 18)}
-      <strong>{name ?? HARNESS[r.provider].name}</strong>
+      <strong>{owner}</strong>
       {queueSize && <b>Needs approval</b>}
       <span>{Math.ceil(r.remainingMs / 1000)}s</span>
       <button onClick={onBack} disabled={sending}>{queueSize ? queueSize > 1 ? `All requests (${queueSize})` : "Collapse" : "Back"}</button>
     </div>
     {title && <strong>{title}</strong>}
-    <div className="review-identity">Session {r.session}</div>
-    {[r.command,r.path,r.original,r.cwd].some(s=>s && /[^\x00-\x7f]/.test(s)) &&
+    {queueSize ? <div className="review-folder"><code dir="ltr">{literal(r.cwd)}</code>
+        <details><summary>Session {r.session.slice(-6)}</summary><code>{r.session}</code></details>
+    </div> : <div className="review-identity">Session {r.session}</div>}
+    <Impact request={r} owner={owner}/>
+    {[r.command,r.path,r.original,r.cwd,r.reason,...(r.files ?? [])].some(s=>s && /[^\x00-\x7f]/.test(s)) &&
       <small>Highlighted characters are outside ASCII. Hover to see their Unicode values. Text follows command order.</small>}
-    <code dir="ltr">{literal(r.cwd)}</code>
-    {r.path && <><strong>File</strong><code dir="ltr">{literal(r.path)}</code></>}
+    {!queueSize && <code dir="ltr">{literal(r.cwd)}</code>}
+    {r.path && <><strong>{r.summary || "File"}</strong><code dir="ltr">{literal(r.path)}</code></>}
     {r.kind === "edit" ? <>
       <strong>{r.replaceAll ? "Replace every match?" : "Replace this text?"}</strong>
       <small>Original</small><ExactText value={r.original ?? ""}/>
       <small>Replacement</small>
     </> : <strong>{r.kind === "write" ? "Write the entire file, replacing any existing contents?" :
-      r.kind === "patch" ? "Apply these file changes once?" : "Allow this shell command once?"}</strong>}
-    {r.timeoutMs != null && <small>Command timeout · {r.timeoutMs / 1000} seconds</small>}
+      r.kind === "patch" ? "Apply these file changes once?" : queueSize ? "Exact command" : "Allow this shell command once?"}</strong>}
     <ExactText value={r.command}/>
+    {r.timeoutMs != null && <small>Command timeout · {r.timeoutMs / 1000} seconds</small>}
     {r.provider === "codex" && r.kind !== "patch" && <p>Codex may run this outside its sandbox. Check the full command and folder.</p>}
     {queueSize ? <details><summary>{text.trim() ? "Edit rejection feedback" : "Add feedback if rejecting"}</summary>{feedback}</details> : feedback}
     {sending && <div role="status">Sending…</div>}

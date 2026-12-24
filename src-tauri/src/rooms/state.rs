@@ -3,6 +3,7 @@
 //! or one chat can invite the other directly. Only the app can invite more.
 //! Each session can join one room.
 use super::images::{Image, MAX_IMAGES};
+use super::pipeline::Pipeline;
 use super::store::{SavedMember, SavedRoom, Store};
 use super::team::{Team, WAIT_FOR_USER, WORK_TOGETHER};
 use super::*;
@@ -54,6 +55,9 @@ pub struct Action {
     pub target: String,
     pub next: Option<String>,
     pub tests: Option<String>,
+    pub step: Option<String>,
+    pub status: Option<String>,
+    pub version: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -205,6 +209,8 @@ pub struct Room {
     pub requests: Vec<u64>,
     #[serde(skip)]
     pub(super) team: Option<Team>,
+    #[serde(skip)]
+    pub(super) pipeline: Option<Pipeline>,
     #[serde(skip)]
     helper_invite: Option<(String, Instant)>,
     #[serde(skip)]
@@ -388,6 +394,7 @@ impl Rooms {
             paused: false,
             requests: vec![],
             team: None,
+            pipeline: None,
             helper_invite: None,
             starts: vec![],
             seen: vec![],
@@ -825,6 +832,7 @@ impl Room {
                 .collect(),
             next: self.next,
             team: self.team.clone(),
+            pipeline: self.pipeline.clone(),
             notices: 0, // Old readers require this field.
             touched: self.touched,
         })
@@ -857,6 +865,10 @@ impl Room {
                     || !HELPERS.contains(&m.name())
                     || helpers[..i].iter().any(|other| other.name() == m.name())
             })
+            || saved
+                .pipeline
+                .as_ref()
+                .is_some_and(|p| !p.valid(saved.next, known))
             || saved.team.as_ref().is_some_and(|t| {
                 t.parts.is_empty()
                     || t.parts.iter().enumerate().any(|(i, p)| {
@@ -919,6 +931,9 @@ impl Room {
             entries,
             paused: true,
             requests: vec![],
+            pipeline: saved
+                .pipeline
+                .or_else(|| Pipeline::resume(saved.team.as_ref())),
             team: saved.team,
             helper_invite: None,
             starts: vec![],
@@ -967,6 +982,9 @@ impl Room {
         self.starts.retain(|s| s.name != name);
         self.members.retain(|m| m.name != name);
         self.leave_team(name);
+        if let Some(pipeline) = &mut self.pipeline {
+            pipeline.forget(name);
+        }
         let text = format!("{} {how}.", label(name));
         self.add("crew", "left", &text, "both", false);
         Ok(())
@@ -1033,6 +1051,7 @@ impl Room {
         value["pendingStarts"] = self.start_snapshot();
         value["pending"] = json!(self.pending());
         value["team"] = json!(self.team.as_ref().map(Team::view));
+        value["pipeline"] = json!(self.pipeline.as_ref().map(Pipeline::view));
         value["helperInvite"] = json!(self.helper_invite.as_ref().map(|(code, time)| {
             json!({"code":code, "expiresInSeconds":INVITE_TTL.saturating_sub(time.elapsed()).as_secs()})
         }));
@@ -1156,7 +1175,7 @@ impl Room {
                 item
             })
             .collect();
-        json!({"room": self.id,"goal":self.goal, "manager":self.manager, "yourRole":role, "yourName":who, "team":self.team.as_ref().map(Team::view),"managerCanAssign":self.delegate,"architectConnected":self.architect.is_some(),
+        json!({"room": self.id,"goal":self.goal, "manager":self.manager, "yourRole":role, "yourName":who, "team":self.team.as_ref().map(Team::view),"pipeline":self.pipeline.as_ref().map(Pipeline::view),"managerCanAssign":self.delegate,"architectConnected":self.architect.is_some(),
             "members":assignments,"waitingForReply":pending.map(|e| e.id),"conflict":conflicts.first(),"conflicts":conflicts,
             "recent":recent, "awaitingYourReply":inbox,
             "pending":pending, "openRequests":self.open_requests().collect::<Vec<_>>(),
@@ -1308,6 +1327,11 @@ impl Room {
         if (a.next.is_some() || a.tests.is_some()) && kind != "update" {
             return Err("Use update to report tests and next.");
         }
+        if (a.step.is_some() || a.status.is_some() || a.version.is_some())
+            && (kind != "update" || who == "you")
+        {
+            return Err("Use update to report a pipeline step.");
+        }
         let exchange = who != "you" && matches!(kind, "say" | "ask" | "review" | "assign");
         if exchange {
             self.can_exchange()?;
@@ -1339,6 +1363,7 @@ impl Room {
                         return Err("Keep next and tests to one short line without credentials.");
                     }
                 }
+                let evidence = self.evidence(who, a)?;
                 let before = self.members[index].clone();
                 let member = &mut self.members[index];
                 member.plan(a)?;
@@ -1348,6 +1373,9 @@ impl Room {
                 }
                 if let Some(tests) = &a.tests {
                     member.tests = tests.trim().into();
+                }
+                if let (Some(pipeline), Some(evidence)) = (&mut self.pipeline, evidence) {
+                    pipeline.record(&self.members[index].chat.session.id, evidence);
                 }
                 self.add(who, kind, text, "both", false);
                 let mut alerts = vec![];
