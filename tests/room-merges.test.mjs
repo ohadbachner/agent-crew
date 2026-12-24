@@ -162,6 +162,7 @@ test("People distinguishes connected agents, PR opener, requester, Git authors, 
   const html=display("People",{people},{...context,requester:"Claude Code"});
   for(const label of ["Codex, Claude Code","Merge requested by","@tom","@rory","Other or unknown commit","@sam","@claude","Unsigned","Reported by Codex #5","&lt;script&gt;"]) assert.ok(html.includes(label),label);
   assert.doesNotMatch(html,/Claude 2|GitHub verified|<script>|Approve &amp; merge|Reject|decide_merge/);
+  assert.ok(html.indexOf("Git credits <bdi>@sam, @claude")>=0 && html.indexOf("@claude")<html.indexOf("<article"));
   for(const [signature,label] of [["verified","GitHub verified"],["unverified","Signature unverified"],["unknown","Signature unavailable"]]){
     const signed=display("People",{people:{...people,commits:[{...commit,signature,signer:"@alex"}]}});
     assert.ok(signed.includes(label));

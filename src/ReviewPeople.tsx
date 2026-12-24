@@ -34,11 +34,11 @@ export function contributions(people:People, credits:Credit[]=[]) {
 }
 
 type Contribution = ReturnType<typeof contributions>[number];
-const unique = (values:string[]) => Array.from(new Set(values)).join(", ");
-const creditLine = (items:Contribution[]) => unique(items.flatMap(c=>c.reports.map(r=>r.by)));
+const joined = (values:string[]) => Array.from(new Set(values)).join(", ");
+const gitCredits = (items:Contribution[]) => joined(items.flatMap(c=>c.authors));
 export function FileCredits({items,partial,show}:{items:Contribution[];partial:boolean;show:()=>void}) {
-  const agents=creditLine(items);
-  const authors=unique(items.flatMap(c=>c.authors));
+  const agents=joined(items.flatMap(c=>c.reports.map(r=>r.by)));
+  const authors=gitCredits(items);
   return <button type="button" className="rv-credit" onClick={show}>
     {agents && <span>Reported by <bdi>{agents}</bdi></span>}
     {authors && <span>Git credits <bdi>{authors}</bdi></span>}
@@ -57,6 +57,7 @@ export function ReviewPeople({requester,connected,people,items,file,partial,all,
   people?:People|null; items:Contribution[]; file?:string; partial:boolean;
   all:()=>void; link:(sha?:string)=>React.ReactNode;
 }) {
+  const authors=gitCredits(items);
   return <div className="rv-list rv-people" tabIndex={0}>
     {connected?.length ? <p>Connected in this room <strong>{connected.join(", ")}</strong></p> : null}
     {requester && <p>Merge requested by <strong>{requester}</strong></p>}
@@ -70,6 +71,7 @@ export function ReviewPeople({requester,connected,people,items,file,partial,all,
         <strong>{file ? <bdi dir="ltr">{file}</bdi> : "All commits"}</strong>
         {file && <button type="button" className="personal-link" onClick={all}>All commits</button>}
       </div>
+      {authors && <p className="rv-authors">Git credits <bdi>{authors}</bdi></p>}
       <small>Agents report their own work. A verified signature covers the Git commit.</small>
       {people.earlier && <p className="rv-warning">Showing the latest 100 commits. {link()}</p>}
       {file && <p className={partial?"rv-warning":""}>
@@ -80,8 +82,8 @@ export function ReviewPeople({requester,connected,people,items,file,partial,all,
         <div className="rv-byline">{link(c.sha)}<Signer item={c}/></div>
         <strong dir="auto">{c.title}</strong>
         <p>Git author <bdi>{c.authors[0]??"Unknown"}</bdi>
-          {c.authors.length>1 && <> · Co-authors <bdi>{c.authors.slice(1).join(", ")}</bdi></>}</p>
-        {c.reports.length>0 && <p>Reported by {unique(c.reports.map(r=>r.by+" #"+r.entry))}</p>}
+          {c.authors.length>1 && <> · {c.authors.length===2?"Co-author":"Co-authors"} <bdi>{c.authors.slice(1).join(", ")}</bdi></>}</p>
+        {c.reports.length>0 && <p>Reported by {joined(c.reports.map(r=>r.by+" #"+r.entry))}</p>}
       </article>)}
     </>}
   </div>;

@@ -77,7 +77,8 @@
 }
 .rv .rv-credit:hover { background: var(--chip); }
 .rv .rv-credit bdi, .rv .rv-people bdi { color: var(--ink); font: inherit; font-weight: 570; }
-.rv .rv-credit > span:last-child, .rv-byline > :last-child { margin-left: auto; }
+.rv .rv-credit > span:last-child, .rv-byline > :last-child:not(:only-child) { margin-left: auto; }
+.rv .rv-people .rv-authors { max-height: 6em; overflow: auto; }
 .rv .rv-credit > span:last-child { color: var(--accent); font-weight: 550; }
 .rv .rv-people { overflow-wrap: anywhere; }
 .rv .rv-people p { margin: 4px 0; }
