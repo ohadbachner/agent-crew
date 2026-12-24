@@ -34,6 +34,8 @@ pub struct Issue {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Tokens {
     client_id: String,
+    #[serde(default)]
+    tracking: bool,
     access_token: String,
     refresh_token: Option<String>,
     expires_at: i64, // unix seconds
@@ -92,6 +94,10 @@ pub fn disconnect() {
 /// Opens Linear's sign-in page in the browser and waits (up to 5 min) for the
 /// redirect back to a one-time local port.
 pub async fn connect() -> Result<(), String> {
+    authorize(false).await
+}
+
+pub(crate) async fn authorize(tracking: bool) -> Result<(), String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://127.0.0.1:{port}/callback");
@@ -120,7 +126,7 @@ pub async fn connect() -> Result<(), String> {
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let state: String = rand::rng().sample_iter(&Alphanumeric).take(24).map(char::from).collect();
 
-    let auth_url = reqwest::Url::parse_with_params(
+    let mut auth_url = reqwest::Url::parse_with_params(
         &format!("{BASE}/authorize"),
         &[
             ("response_type", "code"),
@@ -129,11 +135,13 @@ pub async fn connect() -> Result<(), String> {
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
             ("state", &state),
-            ("scope", "read"),
             ("resource", MCP_URL),
         ],
     )
     .map_err(|e| e.to_string())?;
+    // The regular connection remains read-only. Linear offers its standard
+    // consent screen only for an explicit tracking sign-in from Settings.
+    if !tracking { auth_url.query_pairs_mut().append_pair("scope", "read"); }
     std::process::Command::new("open").arg(auth_url.as_str()).spawn().map_err(|e| e.to_string())?;
 
     // 3. Wait for the browser to come back with ?code=.
@@ -159,7 +167,8 @@ pub async fn connect() -> Result<(), String> {
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    let tokens = to_tokens(&tok, client_id, None)?;
+    let mut tokens = to_tokens(&tok, client_id, None)?;
+    tokens.tracking = tracking && tok["scope"].as_str() != Some("read");
     save(&tokens)?;
     CACHE.lock().unwrap().clear();
     *MINE.lock().unwrap() = None;
@@ -214,6 +223,7 @@ fn to_tokens(v: &Value, client_id: String, old_refresh: Option<String>) -> Resul
         .ok_or_else(|| format!("Linear token error: {}", v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("unknown")))?;
     Ok(Tokens {
         client_id,
+        tracking: false,
         access_token: access.to_string(),
         refresh_token: v["refresh_token"].as_str().map(String::from).or(old_refresh),
         expires_at: now() + v["expires_in"].as_i64().unwrap_or(3600),
@@ -240,7 +250,11 @@ async fn access_token(force_refresh: bool) -> Result<String, String> {
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    let nt = to_tokens(&v, t.client_id, Some(rt)).map_err(|_| "not-connected".to_string())?;
+    let mut nt = to_tokens(&v, t.client_id.clone(), Some(rt)).map_err(|_| "not-connected".to_string())?;
+    nt.tracking = t.tracking;
+    if !load().is_some_and(|current| current.client_id == t.client_id && current.access_token == t.access_token) {
+        return Err("connection changed".into());
+    }
     save(&nt)?;
     Ok(nt.access_token)
 }
@@ -297,8 +311,27 @@ async fn session(token: &str) -> Result<Option<String>, String> {
 
 /// Calls a Linear MCP tool and returns its result parsed as JSON when possible.
 async fn call_tool(name: &str, args: Value) -> Result<Value, String> {
+    invoke(name, args, None).await
+}
+
+// Dynamic client registration gives each browser login its own client ID.
+// A replacement login must explicitly select its own projects.
+pub(crate) fn tracking_login() -> Option<String> {
+    load().filter(|t| t.tracking).map(|t| t.client_id)
+}
+
+pub(crate) async fn tracking_tool(login: &str, name: &str, args: Value) -> Result<Value, String> {
+    invoke(name, args, Some(login)).await
+}
+
+async fn invoke(name: &str, args: Value, login: Option<&str>) -> Result<Value, String> {
     for attempt in 0..2 {
         let token = access_token(attempt > 0).await?;
+        if let Some(id) = login {
+            if !load().is_some_and(|t| t.tracking && t.client_id == id && t.access_token == token) {
+                return Err("connection changed".into());
+            }
+        }
         let sid = match session(&token).await {
             Ok(s) => s,
             Err(e) if e == "unauthorized" && attempt == 0 => {
@@ -307,15 +340,15 @@ async fn call_tool(name: &str, args: Value) -> Result<Value, String> {
             }
             Err(e) => return Err(e),
         };
-        let (status, _, v) = rpc(
-            &token,
-            sid.as_deref(),
-            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":args}}),
-        )
-        .await?;
+        let body = if name == "tools/list" {
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":args})
+        } else {
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":args}})
+        };
+        let (status, _, v) = rpc(&token, sid.as_deref(), body).await?;
         if status == 401 || status == 404 || status == 400 {
             *SESSION.lock().unwrap() = None;
-            if attempt == 0 {
+            if attempt == 0 && !matches!(name,"create_issue" | "save_issue" | "update_issue") {
                 continue;
             }
             return Err(if status == 401 { "not-connected".into() } else { format!("Linear MCP error {status}") });
@@ -325,6 +358,7 @@ async fn call_tool(name: &str, args: Value) -> Result<Value, String> {
             return Err(err["message"].as_str().unwrap_or("Linear error").to_string());
         }
         let result = &v["result"];
+        if name == "tools/list" { return Ok(result.clone()); }
         if result["isError"].as_bool().unwrap_or(false) {
             return tool_error(name, result);
         }

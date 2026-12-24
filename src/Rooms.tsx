@@ -16,6 +16,10 @@ import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
 import { RoomPipeline } from "./RoomPipeline";
+import { TrackerStatus, type Tracking } from "./LinearTracking";
+import { Copy, AppName, apps, useReadyApps, type App } from "./LinkedApps";
+import { InviteApps, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
+import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
 
 import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target } from "./roomTeam";
@@ -30,6 +34,9 @@ export type Room = {
   mergeRequests?: MergeRequest[];
   plan?: Plan | null;
   pipeline?: Pipeline | null;
+  brief?: Brief;
+  links?: AppLink[];
+  tracking?: Tracking | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
   pendingStarts?: {entry:number; provider:Provider; name?:Seat; secondsLeft:number}[];
@@ -37,7 +44,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
+type Action = LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -52,42 +59,18 @@ type Action = MergeDecision | { action: "pause" | "resume" | "disconnect" | "rec
   { action: "handoff"; file: string; target: Seat };
 type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
-const kinds: Record<string, string> = { merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { linked_update:"Linked app report", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
   sending: "Sending notice…", room: "In room only", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
 };
 
-export function instructions(command: string) {
-  const path = "'" + command.replaceAll("'", "'\\''") + "' --mission-mcp";
-  return "claude mcp add --scope user agent_crew -- " + path + "\ncodex mcp add agent_crew -- " + path;
-}
-
-function Copy({ value, label }: { value: string; label: string }) {
-  const [result, set] = useState("");
-  useEffect(() => { set(""); }, [value]);
-  useEffect(() => {
-    if (!result) return;
-    const timer = window.setTimeout(() => set(""), 2500);
-    return () => window.clearTimeout(timer);
-  }, [result]);
-  return <Button size="sm" variant="secondary" onClick={async () => {
-    try { await navigator.clipboard.writeText(value); set("Copied"); }
-    catch { set("Select and copy the text"); }
-  }}>{result || label}</Button>;
-}
-
-function SetupHelp({ command }: { command: string }) {
-  return <details className="rm-help"><summary>First time? Connect both tools</summary>
-    <p>With Agent Crew open, run these commands once in Terminal. Open fresh chats or reload the tools. Keep normal permission prompts enabled.</p>
-    <pre>{instructions(command)}</pre><Copy value={instructions(command)} label="Copy commands" />
-  </details>;
-}
+export { instructions } from "./LinkedApps";
 
 type Create = (goal: string, manager: Provider, plan:Plan) => Promise<void>;
 const providers = ["codex", "claude"] as const;
 
-export function Start({ command, create, cancel, storageWarning }: { command: string; create: Create; cancel?: () => void; storageWarning?: string | null }) {
+export function Start({ create, cancel, storageWarning }: { create: Create; cancel?: () => void; storageWarning?: string | null }) {
   const [manager, choose] = useState<Provider>("codex");
   const [goal, change] = useState("");
   const [plan,design]=useState(defaultPlan);
@@ -125,12 +108,12 @@ export function Start({ command, create, cancel, storageWarning }: { command: st
       {cancel && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>}
     </div>
     {error && <div className="rm-alert" role="alert">{error}</div>}
-    <SetupHelp command={command}/>
+    <small>First time here? Connect your apps in Settings.</small>
     <p className="rm-note">{!storageWarning && "Agent Crew saves paired rooms on this Mac until you disconnect or the room is unused for 7 days. "}Each provider can process shared content and use quota.</p>
   </form>;
 }
 
-function Invitations({ room, command }: {room: Room; command?: string}) {
+function Invitations({ room }: {room: Room}) {
   const remaining = room.setup?.expiresInSeconds ?? room.invitation?.expiresInSeconds;
   const first = room.members[0];
   const other = first?.provider === "codex" ? "claude" : "codex";
@@ -154,7 +137,6 @@ function Invitations({ room, command }: {room: Room; command?: string}) {
       </div>;
     })}</div>
     <small>{remaining != null && <>Single use · {Math.max(1, Math.ceil(remaining / 60))} min left · </>}Each chat can join one room.</small>
-    {command && <SetupHelp command={command}/>}
   </section>;
 }
 
@@ -335,7 +317,7 @@ function TeamControls({room, post, disabled}: WorkProps) {
   </>;
 }
 
-function Activity({rows, showReport}: {rows: ReturnType<typeof activityByChat>; showReport: (id:number) => void}) {
+function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestLinkedReports>; rows: ReturnType<typeof activityByChat>; showReport: (id:number) => void}) {
   const [expanded, expand] = useState(false);
   const history = rows.flatMap(row => row.earlier).sort((a,b) => b.at - a.at);
   const time = (at: number) => <time dateTime={new Date(at).toISOString()}>
@@ -356,6 +338,12 @@ function Activity({rows, showReport}: {rows: ReturnType<typeof activityByChat>; 
         <svg width="14" height="14" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M2 3h12v8H8l-4 3v-3H2z"/></svg></button>}
     </li>)}</ol>
+    {linked.length>0 && <ol aria-label="Latest from linked apps">{linked.map(report=><li key={report.id}>
+      <strong><AppName target={report.app} size={17}/></strong><span>Shared update</span>{time(report.at)}
+      <button type="button" className="rm-latest" onClick={()=>showReport(report.id)}>
+        <span className="rm-progress">{report.text}</span>
+      </button>
+    </li>)}</ol>}
     {expanded && history.length > 0 && <ol aria-label="Earlier actions">{history.map(({provider,label,at},i)=>
       <li key={i} data-history="true">
         <strong>{harnessLogo(providerOf(provider),15)}{names[provider]}</strong>
@@ -364,7 +352,7 @@ function Activity({rows, showReport}: {rows: ReturnType<typeof activityByChat>; 
   </section>;
 }
 
-function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { agents: Agent[]; showRequest: (id: number) => void }) {
+function TeamWork({ room, ready, agents, post, disabled, showRequest }: WorkProps & { ready:App[]; agents: Agent[]; showRequest: (id: number) => void }) {
   const worker = room.members[1].provider;
   const [roles, setRoles] = useState(false);
   const connected = !room.paused && room.members.every(m => m.connected !== false);
@@ -372,13 +360,16 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
   const shared = room.pipeline?.state && (room.pipeline.state!=="active" || room.pipeline.source==="named") ? undefined : sharedAssignment(room);
   const rows = activityByChat(room, agents);
   return <>
+    {room.tracking && <TrackerStatus tracking={room.tracking}/>}
     <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>
-    <Activity rows={rows} showReport={showRequest}/>
+    {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
+    <Activity rows={rows} linked={latestLinkedReports(room).filter(r=>r.at>Date.now()-3600000)} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
       {room.members.map((m,i) => <Person key={draftKey(room, seat(m))} inActivity={!!rows[i].report} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
+      {room.links && <InviteApps room={room} links={room.links} ready={ready} disabled={disabled} post={post}/>}
     </div>
     <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
@@ -476,7 +467,8 @@ export function visibleEntries(room: Room, history: boolean, query: string) {
     room.pendingStarts?.some(s => s.entry === e.id));
 }
 
-export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()=>void; room: Room; agents: Agent[]; send: Send; command?: string}) {
+export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; room: Room; agents: Agent[]; send: Send}) {
+  const ready=useReadyApps();
   const recipients: Target[] = ["both", ...room.members.map(seat)];
   const draft = messages.useDraft(room.id, "both");
   const selected = recipients.find(p => draftKey(room, p) === draft.target);
@@ -655,7 +647,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
       <Button size="sm" disabled={busy} onClick={() => post({ action: "disconnect" })}>Disconnect now</Button>
     </div>}
     {error && !starting && <div role="alert" className="rm-alert">{error}</div>}
-    {waiting ? <Invitations room={room} command={command} /> : <>
+    {waiting ? <Invitations room={room} /> : <>
       {missing.length > 0 ? <div className="rm-alert" role="status">
         <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => names[seat(m)]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Once all chats check in, choose Resume.</p></div>
         <Button size="sm" disabled={busy || requested} onClick={async()=>{
@@ -666,7 +658,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
       <div className="rm-columns" data-chat={chatOpen}>
       <div className="rm-board">
       <div className="rm-current">
-        <Now room={room} agents={agents}/>
+        <Now ready={ready} room={room} agents={agents}/>
         <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>
         {!room.paused && <RoomMerges scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}
@@ -690,7 +682,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={seat(m)} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
           onClick={() => post({ action:"handoff", target:seat(m), file })}>{names[seat(m)]}</Button>)}</div>
       </div>)}
-      <TeamWork room={room} agents={agents} post={post} disabled={disabled} showRequest={openChat}/>
+      <TeamWork ready={ready} room={room} agents={agents} post={post} disabled={disabled} showRequest={openChat}/>
       <details className="rm-seats">
         <summary>{room.architect ? "Architect connected" : room.architect_code ? "Architect invitation" : "Read-only Architect"}</summary>
         <Architect room={room} post={post} disabled={disabled}/>
@@ -720,18 +712,18 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
         {!room.entries.length && !search?.trim() && <p className="rm-note">Ask a question or type “Start work on…” followed by a task.</p>}
         {!recent.length && search?.trim() && <p className="rm-note">No messages match your search.</p>}
         {recent.map(e=><div key={e.id} className="rm-entry" data-entry={e.id} data-pending={requestIds(room).includes(e.id)}
-          tabIndex={requestIds(room).includes(e.id) || e.kind === "update" ? -1 : undefined}
+          tabIndex={requestIds(room).includes(e.id) || e.kind === "update" || e.kind === "linked_update" ? -1 : undefined}
           ref={node => {
             if (e.id === lastId) latest.current = node;
           }}>
-          <span className="rm-avatar">{e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(providerOf(e.from),17)}</span>
-          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{names[e.from]}</strong>
+          <span className="rm-avatar">{e.kind === "linked_update" ? "↗" : e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(providerOf(e.from),17)}</span>
+          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? Object.values(apps).find(name=>e.text.startsWith(name+" · ")) || "Linked app" : names[e.from]}</strong>
             {e.to !== "both" && <span>→ {names[e.to]}</span>}
             {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
             {e.kind==="plan" ? <small>Room plan</small> : kinds[e.kind] && <small>{kinds[e.kind]}</small>}
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
             <ReplyContext entry={e} room={room} />
-            <p>{e.text}</p>
+            <p>{e.kind === "linked_update" ? e.text.split(" · ").slice(1).join(" · ") : e.text}</p>
             {e.image && <Screenshot room={room.id} entry={e.id} image={e.image} agent={e.from !== "you"} disabled={busy} remove={() => post({ action: "remove_image", reply_to: e.id })}/>}
             <ChatStatus entry={e} room={room} />
             {requestIds(room).includes(e.id) && <Button size="sm" disabled={disabled} variant="secondary"
@@ -795,7 +787,7 @@ export function roomStatus(room: Room) {
 const seenThrough = new Map<string, number>();
 export function newActivity(room: Room, since = seenThrough.get(room.id)) {
   if (since === undefined) return 0;
-  return room.entries.filter(e => e.id > since && e.from !== "you" && e.from !== "crew").length;
+  return room.entries.filter(e => e.id > since && e.from !== "you" && (e.from !== "crew" || e.kind === "linked_update")).length;
 }
 
 export function matchesRoom(room: Room, query: string) {
@@ -973,7 +965,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
-        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
+        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} send={async action => {
           const current = {id: selected.id, audience: recipientSessions(selected)};
           if (action.action === "decide_merge") {
             const { request, sha, approve } = action;
@@ -986,7 +978,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
             if (previousRoom(dashboard) === selected.id) rememberRoom("",dashboard);
             select(previous => previous === selected.id ? "" : previous);
           }
-        }}/> : (!missing || !data.rooms.length) && <Start command={data.command} create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
+        }}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
       </div>}
   </div>;
 }

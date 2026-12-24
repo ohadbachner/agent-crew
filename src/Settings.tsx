@@ -7,6 +7,8 @@ import { IconButton } from "./affect/icon-button";
 import { aliasKey, changePreferences, displayName, intervals, preferences, saveName, usePreferences, writeLocal, type Preferences } from "./personal";
 import { BREAK_KEY, QUICK_KEY } from "./Pace";
 import { ReviewSetup } from "./Reviews";
+import { LinearTracking } from "./LinearTracking";
+import { LinkedApps } from "./LinkedApps";
 import { UpdateControls } from "./Updater";
 
 export type Page = "rooms" | "settings" | "report" | "updates" | null;
@@ -49,7 +51,7 @@ export function Rename({ agent }: { agent: Parameters<typeof displayName>[0] }) 
     </form>;
 }
 
-export function Settings({ onClose, onUpdates }: { onClose: () => void; onUpdates: () => void }) {
+export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void; onClose: () => void; onUpdates: () => void }) {
   const p = usePreferences();
   const [setup, setSetup] = useState(false);
   const [error, setError] = useState(false);
@@ -63,6 +65,8 @@ export function Settings({ onClose, onUpdates }: { onClose: () => void; onUpdate
     <header><h2>Settings</h2><Button size="sm" variant="secondary" onClick={onClose}>Done</Button></header>
     <p className="personal-intro">Saved on this Mac for the dashboard and side panel.</p>
     {error && <p role="alert">Couldn’t save preferences on this Mac.</p>}
+    <LinkedApps/>
+    <LinearTracking onConnected={onLinear}/>
     <h3>Display</h3>
     <div className="pref-group">
       <label><span>Appearance</span>

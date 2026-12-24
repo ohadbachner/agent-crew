@@ -9,6 +9,7 @@ mod model;
 mod messages;
 mod rooms;
 pub use rooms::stdio as mission_mcp;
+pub use rooms::link_stdio as mission_link;
 #[cfg(debug_assertions)]
 pub use rooms::fixture_host;
 mod privacy;
@@ -209,10 +210,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, open_main, set_tray_status,
+            rooms::tracking::linear_tracking, rooms::tracking::track_room,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             rooms::merge_review::mission_merge_review,
             approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
-            rooms::mission_rooms, rooms::merges::mission_decide_merge, rooms::mission_create, rooms::mission_action, rooms::mission_share_image, rooms::mission_image, rooms::mission_restart_block, rooms::mission_rendered,
+            rooms::mission_rooms, rooms::link_setup::mission_link_setup, rooms::merges::mission_decide_merge, rooms::mission_create, rooms::mission_action, rooms::mission_share_image, rooms::mission_image, rooms::mission_restart_block, rooms::mission_rendered,
             approvals::review_command, approvals::setup::approval_links, messages::message_history, messages::message_target, messages::send_message
         ])
         .build(context)

@@ -85,7 +85,7 @@ pub fn sources() -> Vec<Value> {
 /// Logos come from the user's own apps instead of being shipped with Agent Crew.
 pub fn app_icon(app: &str) -> Option<String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
-    if !["Claude", "ChatGPT", "Cursor"].contains(&app) {
+    if !["Claude", "ChatGPT", "Cursor", "Antigravity", "Devin", "Visual Studio Code"].contains(&app) {
         return None;
     }
     let dir = dirs::data_dir()?.join("com.sizo.agentcrew").join("icons");

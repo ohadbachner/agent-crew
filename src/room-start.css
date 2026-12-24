@@ -51,3 +51,7 @@
   .rm-now-line { font-size: 11px; }
   .rm-now-line small { font-size: 10px; }
 }
+
+@container mission (min-width: 590px) and (max-width: 1100px) {
+  .rm-now-list[data-four=true] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

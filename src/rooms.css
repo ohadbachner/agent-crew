@@ -306,3 +306,11 @@
 }
 .rm-start h2 + p { margin-top: 6px; }
 .rm-start h2 + p + p { margin-top: 3px; font-size: 13px; color:var(--muted); }
+
+.rm-linked { min-width: 0; overflow-wrap: anywhere; }
+.rm-linked header, .rm-linked footer { flex-wrap: wrap; }
+.rm-linked header strong { display: flex; }
+.rm-linked summary { cursor: pointer; color: var(--body); font-size: 12px; }
+.rm-linked details code { display: block; margin-top: 6px; user-select: text; }
+.rm-now-line .linked-name { font-weight: 600; font-size: inherit; gap: 6px; }
+.rm-now-line .linked-name > :first-child { width: 16px; height: 16px; }

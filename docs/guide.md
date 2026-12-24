@@ -78,6 +78,16 @@ Unsent messages and assignments stay in memory, separately for each room and rec
 
 You can also start from either chat. Say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” If you don't specify a manager, the inviter manages. Use **Copy invitation** in Rooms or type **Join Agent Crew** followed by the code in the other chat.
 
+### Use the automatic mission handoff
+
+When the second chat joins, Agent Crew creates one `MISSION.md` for the room. Open **Mission.md** below **Pipeline** to see the shared goal, manager, roadmap, assigned work, each chat’s latest report, tests and next steps. Both chats contribute through ordinary progress updates. Agent Crew also records reported pipeline status, planned files, overlaps and recent handoffs and merge decisions.
+
+Choose **Add milestones** to set the roadmap yourself, one milestone per line. Both chats receive it on their next room check. **Edit roadmap** revises the plan. These notes guide the team. Saving them never starts tasks, approves work or changes the pipeline stages.
+
+**Copy Markdown** copies the current summary. **Show in Finder** reveals the local file under `~/Library/Application Support/com.sizo.agentcrew/rooms/missions/<room-id>/MISSION.md`. Each room has its own file, even in the same project. Your project files stay untouched. The summary excludes private conversations, invitation codes, approval tokens and image data.
+
+Agent Crew rebuilds the document from saved room state. If you edit the generated file externally, the app preserves your copy and keeps showing the live summary in Rooms. Move the edited copy elsewhere to let the app regenerate the file. Disconnecting or expiring a room removes its unmodified generated document. To keep an archive, save a separate copy first.
+
 ### Start work from the room
 
 In **Room chat**, choose **Both** or **Everyone**. Type **Start work on the dashboard** and press Return. With two chats you can also type **Start work with Claude on the dashboard**. The send arrow changes to **Start** and the composer shows who will work. Return sends one task directly, without opening a dialog.
@@ -255,6 +265,6 @@ Agent Crew reads these sources locally. Monitoring alone never changes sessions.
 - `ps` to see which agents are running
 - `127.0.0.1:11434` and `:1234` for Ollama and LM Studio
 
-Agent Crew checks GitHub Releases for updates. If you connect Linear, the app looks up issue IDs and can match a branch against your assigned issues. You sign in through your browser. The app stores the login in `~/Library/Application Support/com.sizo.agentcrew/` (file mode 600).
+Agent Crew checks GitHub Releases for updates. If you connect Linear, the app looks up issue IDs and can match a branch against your assigned issues. The optional **Settings → Linear tracking** connection needs separate write consent. After you confirm the destination project for a paired room, the app creates one issue per pipeline task and updates its description with task labels, agent roles, stage results, revision and available pull request links. Anyone with project access may see them. It excludes private chat, raw reports, source files, local paths and screenshots. Use non-sensitive task labels. To end updates choose **Stop tracking** for that room. You sign in through your browser. The app stores the login in `~/Library/Application Support/com.sizo.agentcrew/` (file mode 600).
 
 Before displaying session data or printing a `--dump` snapshot, Agent Crew masks recognized credentials, including common API key prefixes, bearer tokens and password assignments. The [masking rules](../src/redaction.json) also apply to Linear issue text and development snapshots. Links containing recognized credentials are disabled. Masking can miss unfamiliar formats and can hide ordinary text such as long Git hashes. **Review snapshots before sharing them.** They can still contain prompts, file paths, project names and other private information.

@@ -1,0 +1,54 @@
+.rm-brief {
+  scroll-margin-top: 96px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--ink);
+  container-type: inline-size;
+}
+.rm-brief-toggle {
+  width: 100%;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  text-align: left;
+  padding: 11px 15px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border-radius: inherit;
+}
+.rm-brief-toggle:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.rm-brief-toggle svg { flex: none; }
+.rm-brief-toggle svg:first-child { color: var(--ok); }
+.rm-brief-toggle strong { font-size: 14px; font-weight: 600; white-space: nowrap; flex: none; }
+.rm-brief-toggle span { color: var(--muted); }
+.rm-brief-toggle small { margin-left: auto; }
+.rm-brief-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.rm-brief-body { display: grid; gap: 12px; padding: 0 16px 15px; user-select: text; }
+.rm-brief-body p, .rm-brief-body dt { color: var(--muted); }
+.rm-brief-body [role=alert] { color: var(--warn); }
+.rm-brief-section { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rm-brief-section header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rm-brief-section h3 { font-size: 14px; }
+.rm-brief-body dl, .rm-brief-body dd { margin: 0; }
+.rm-brief-body dl, .rm-brief-body form, .rm-brief-body label { display: grid; gap: 7px; }
+.rm-brief-body dl > div { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+.rm-brief-body textarea {
+  width: 100%; resize: vertical; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 9px; font: inherit; color: inherit;
+}
+.rm-brief-body textarea:focus-visible { outline: 2px solid var(--accent); }
+@container (max-width: 420px) {
+  .rm-brief-toggle span { display: none; }
+  .rm-brief-body dl > div { grid-template-columns: 1fr; gap: 1px; }
+  .rm-brief-body dl > div[data-numbered=true] { grid-template-columns: 18px 1fr; gap: 4px; }
+}
+@container (max-width: 270px) {
+  .rm-brief-toggle { display: grid; grid-template-columns: 18px 1fr 14px; gap: 3px 8px; }
+  .rm-brief-toggle small { grid-row: 2; grid-column: 2; margin: 0; }
+  .rm-brief-toggle svg:last-child { grid-column: 3; grid-row: 1 / 3; }
+}

@@ -217,7 +217,7 @@ for (const { manager, codeMode = false, firstJoin } of [
             mkdirSync(out,{recursive:true,mode:0o700});
             const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
             writeFileSync(join(out, "result.png"),png,{mode:0o600});
-            return { action:"update", file:"picture:result.png", reply_to:task, text:"Discount preview" };
+            return { action:"update", file:"picture:result.png", reply_to:task, text:"Discount preview by " + provider };
           }
           if (pictureSent) {
             assert.equal(state.recent[0].image?.kind,"image/png");
@@ -285,6 +285,7 @@ for (const { manager, codeMode = false, firstJoin } of [
             }
             if (step === 3) {
               assert.equal(state.recent[0].kind, "joined");
+              assert.deepEqual(state.missionBrief.roadmap, []);
               return { action: "ask", text: "Test expired codes?" };
             }
             if (step === 4) {
@@ -318,7 +319,17 @@ for (const { manager, codeMode = false, firstJoin } of [
               assert.ok(text.includes("Unsure about refunds"));
               const codes = setup ? [setup.codex, setup.claude] : [code];
               for (const hidden of [...codes, "Skip refunds?"]) assert.ok(!text.includes(hidden));
+              const room = JSON.parse(text).rooms[0];
+              const briefPath = join(home, "Library/Application Support/com.sizo.agentcrew/rooms/missions",room.id,"MISSION.md");
+              const brief = readFileSync(briefPath,"utf8");
+              assert.ok(brief.includes(room.goal));
+              for (const hidden of [...codes,"Skip refunds?","iVBORw0KGgo","codex-session","claude-session"])
+                assert.ok(!brief.includes(hidden));
+              if (setup) {
+                for (const who of ["codex","claude"]) assert.ok(brief.includes("Discount preview by " + who));
+              }
               await start();
+              assert.equal(readFileSync(briefPath,"utf8"),brief);
               restarted.resolve();
               return { action: "check" };
             }
@@ -328,6 +339,7 @@ for (const { manager, codeMode = false, firstJoin } of [
             if (step === 2) {
               if (setup) assert.equal(state.room, roomId);
               assert.equal(state.yourRole, role);
+              assert.deepEqual(state.missionBrief.roadmap, []);
               joined.resolve();
               await assigned.promise;
               return { action: "check" };

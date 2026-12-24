@@ -230,6 +230,10 @@ pub struct Room {
     #[serde(skip)]
     pub(super) pipeline: Option<Pipeline>,
     #[serde(skip)]
+    pub(super) links: Vec<super::links::Link>,
+    #[serde(skip)]
+    pub(super) tracking: Option<super::tracking::Tracker>,
+    #[serde(skip)]
     helper_invite: Option<(String, Instant)>,
     #[serde(skip)]
     pub(super) starts: Vec<super::work::Start>,
@@ -320,7 +324,7 @@ fn invitation_details(a: &Action, caller: &Chat) -> Result<String, &'static str>
     validate_invite(&a.text, manager)?;
     Ok(manager.to_owned())
 }
-fn hour() -> i64 {
+pub(super) fn hour() -> i64 {
     chrono::Utc::now().timestamp() / 3600
 }
 fn new_code() -> String {
@@ -424,6 +428,8 @@ impl Rooms {
             requests: vec![],
             team: None,
             pipeline: None,
+            tracking: None,
+            links: Vec::new(),
             helper_invite: None,
             starts: vec![],
             merges: vec![],
@@ -436,6 +442,7 @@ impl Rooms {
 
     pub fn expire(&mut self) {
         for room in &mut self.0 {
+            room.links.retain(super::links::Link::valid);
             room.expire_starts();
             room.expire_merges();
             if room
@@ -701,11 +708,14 @@ impl Rooms {
         match a.action.as_str() {
             "pause" => {
                 room.paused = true;
+                room.suspend_links();
                 room.starts.clear();
                 room.cancel_merges();
                 room.clear_architect_invite();
                 room.helper_invite = None;
             }
+            "link_app" => room.edit_link(&a.target, true)?,
+            "unlink_app" => room.edit_link(&a.target, false)?,
             "invite_helper" if !room.paused => {
                 if room.members.len() >= 2 + HELPERS.len() {
                     return Err("A room holds up to three more Claude Code chats.");
@@ -771,6 +781,7 @@ impl Rooms {
             }
             "resume" if room.members.iter().any(|m| !m.connected) => return Err(WAITING),
             "resume" => room.paused = false,
+            "roadmap" if !room.paused => room.set_roadmap(&a)?,
             // Also while paused, or after a chat has disconnected.
             "remove_image" => room.remove_image(a.reply_to)?,
             "set_plan" => room.change_plan(a)?,
@@ -839,6 +850,7 @@ impl Room {
         let name = label(&member.name);
         self.helper_invite = None;
         self.paused = true;
+        self.suspend_links();
         self.starts.clear();
         self.cancel_merges();
         self.clear_architect_invite();
@@ -854,6 +866,8 @@ impl Room {
 
     pub(super) fn saved(&self) -> Option<SavedRoom> {
         (self.members.len() >= 2).then(|| SavedRoom {
+            tracking: self.tracking.clone(),
+            seats: self.saved_links(),
             plan: self.plan.clone(),
             id: self.id.clone(),
             goal: self.goal.clone(),
@@ -989,6 +1003,8 @@ impl Room {
             requests: vec![],
             pipeline,
             team: saved.team,
+            tracking: saved.tracking,
+            links: super::links::Link::restore(saved.seats, saved.next),
             helper_invite: None,
             starts: vec![],
             merges: vec![],
@@ -1280,7 +1296,7 @@ impl Room {
             "members":assignments,"waitingForReply":pending.map(|e| e.id),"conflict":conflicts.first(),"conflicts":conflicts,
             "recent":recent, "awaitingYourReply":inbox, "mergeRequests": self.merge_views(false),
             "pending":pending, "openRequests":self.open_requests().collect::<Vec<_>>(),
-            "guidance":guidance})
+            "missionBrief":self.brief_context(),"guidance":guidance})
     }
 
     pub(super) fn conflicts(&self) -> Vec<String> {
@@ -1355,6 +1371,7 @@ impl Room {
             .into(),
         });
         while self.entries.len() > 80 {
+            let plan = self.roadmap().map(|e| e.id);
             let index = self
                 .entries
                 .iter()
@@ -1362,6 +1379,7 @@ impl Room {
                     // The shared task stays visible even after a long series
                     // of updates. Release it when the team moves on.
                     !self.requests.contains(&e.id)
+                        && plan != Some(e.id)
                         && !self.starts.iter().any(|s| s.entry == e.id)
                         && !self
                             .team

@@ -9,10 +9,14 @@ import "./room-start.css";
 
 import { names, providerOf, seat, type Target } from "./roomTeam";
 
-export function Now({room, agents}: {room: Room; agents: Agent[]}) {
+import { AppName, type App } from "./LinkedApps";
+import { inviteOptions, linkState, latestLinkedReports } from "./RoomLinks";
+
+export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; ready?:App[]}) {
+  const reports=latestLinkedReports(room);
   return <section aria-label="Now" className="rm-now">
     <strong>Now</strong>
-    <div className="rm-now-list">
+    <div className="rm-now-list" data-four={room.members.length+inviteOptions(ready,room.links??[]).length===4}>
     {room.members.map(m => {
       const line = nowLine(room, m, agents);
       const native = !room.paused && localChat(m, agents)?.status==="waiting";
@@ -21,6 +25,13 @@ export function Now({room, agents}: {room: Room; agents: Agent[]}) {
         <span title={line.label.length > 24 || line.label.includes(" · ") ? line.label : undefined}>{line.label.split(" · ", 1)[0]}</span>
         {line.time && <small>{line.time}</small>}
         {native && <small className="rp-jump">If there’s no room prompt, open {names[seat(m)]} · chat ending in <code>{m.id.slice(-6)}</code></small>}
+      </div>;
+    })}
+    {room.links && inviteOptions(ready,room.links).map(target=>{
+      const link=room.links?.find(l=>l.app===target), state=linkState(link);
+      const label=(state==="Linked" && (link?.task || reports.find(r=>r.app===target)?.text)) || state;
+      return <div key={target} className="rm-now-line" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>
+        <AppName target={target} size={16}/><span title={label}>{label}</span>
       </div>;
     })}
     </div>

@@ -2,6 +2,12 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|s| s == "--mission-link") {
+        if let Some(app) = args.get(2) {
+            let _ = agent_crew_lib::mission_link(app);
+        }
+        return;
+    }
     if args.get(1).is_some_and(|s| s == "--mission-mcp") {
         let _ = agent_crew_lib::mission_mcp();
         return;
