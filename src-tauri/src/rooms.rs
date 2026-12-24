@@ -7,6 +7,7 @@ mod state;
 mod store;
 #[cfg(test)]
 mod tests;
+mod work;
 
 use crate::{
     approvals::{self, peer},
@@ -163,7 +164,7 @@ impl Hub {
                     && hub
                         .0
                         .lock()
-                        .is_ok_and(|s| s.0.iter().any(|r| r.id == n.room && !r.paused));
+                        .is_ok_and(|s| s.0.iter().any(|r| r.accepts_notice(&n)));
                 let receipt = if still_open {
                     messages::notify_open(&n.target.session, n.text).unwrap_or("unconfirmed")
                 } else {

@@ -1,4 +1,4 @@
-//! Panel messages and bounded room notices are independent of the short-lived permission inbox.
+//! Panel messages and room notices are independent of the short-lived permission inbox.
 use crate::{approvals, privacy::redact, procs};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
