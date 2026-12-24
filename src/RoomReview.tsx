@@ -87,6 +87,25 @@ function Changes({file,pull,sha}:{file:FileChange;pull:Pull;sha:string}) {
   </section>;
 }
 
+// Bot reviews often wrap the meaningful text in disclosure tags and hidden
+// metadata. Never parse remote HTML. Preserve code examples and offer the raw
+// text whenever the compact version changes what the reviewer wrote.
+export function commentSummary(text:string) {
+  return text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|<!--[\s\S]*?-->|<\/?(?:details|summary|br|hr|div|p|ul|ol|li)\b[^>]*>/gi,
+    part=>part.startsWith("<")?"\n":part).replace(/\n[ \t]*\n(?:[ \t]*\n)+/g,"\n\n").trim();
+}
+
+function CommentText({text}:{text:string}) {
+  const [raw,toggle]=useState(false);
+  const summary=commentSummary(text);
+  return <>
+    <p dir="auto">{raw ? text : summary || "Only hidden metadata in this comment."}</p>
+    {summary!==text && <button type="button" className="personal-link" onClick={()=>toggle(!raw)}>
+      {raw?"Show summary":"Show original"}
+    </button>}
+  </>;
+}
+
 export function ReviewContent({review,pull,initial="Files"}:{review:Review;pull:Pull;initial?:"Files"|"Checks"|"Comments"}) {
   const {files,sha,checks,comments,more}=review;
   const [tab,select]=useState(initial);
@@ -142,11 +161,11 @@ export function ReviewContent({review,pull,initial="Files"}:{review:Review;pull:
       {!comments ? <p role="status">Review comments are unavailable. <GitHub url={url}>View on GitHub</GitHub></p> :
        !comments.length ? <p>No open review comments.</p> :
        <>
-         <small>Latest reviews and unresolved threads. Some may refer to earlier commits.</small>
+         <small>Latest reviews and unresolved threads. Some may refer to earlier commits. <GitHub url={url}>View on GitHub</GitHub></small>
          {comments.map((c,i)=><article key={i}>
            <strong>@{c.by}</strong>
            {c.path && <code dir="ltr">{c.path}{c.line!==null?"#L"+c.line:""}</code>}
-           <p dir="auto">{c.text}</p>
+           <CommentText text={c.text}/>
          </article>)}
        </>}
     </div>}

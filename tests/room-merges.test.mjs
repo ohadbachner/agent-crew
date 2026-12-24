@@ -118,3 +118,16 @@ test("failed loads and empty results remain distinct, and review text is inert",
   assert.match(html,/&lt;img src=x&gt;\nkeep this/);
   assert.doesNotMatch(html,/<img |Approve|Reject/);
 });
+
+test("review summaries hide bot metadata and offer original text without rendering remote HTML",()=>{
+  const body="<!-- bot revision -->\n<details open><summary>2 findings</summary>\nSee `<div>` and ```html\n<p>code</p>\n```</details>";
+  const summary=reviewUI.commentSummary(body);
+  assert.doesNotMatch(summary,/bot revision|details|summary/);
+  assert.match(summary,/2 findings/);
+  assert.match(summary,/`<div>`/);
+  assert.match(summary,/<p>code<\/p>/);
+  const html=display("Comments",{comments:[{by:"bot",text:body,path:null,line:null}]});
+  assert.match(html,/Show original/);
+  assert.match(html,/View on GitHub/);
+  assert.doesNotMatch(html,/bot revision|<details open>/);
+});
