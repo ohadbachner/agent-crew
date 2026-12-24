@@ -228,9 +228,12 @@ fn multiline_commands_and_timeouts_preserve_every_line_and_option() {
 #[test]
 fn review_exact_file_actions_and_leave_unknown_permissions_with_the_tool() {
     let mut e = event();
+    let dir = std::env::temp_dir().canonicalize().unwrap();
+    e["cwd"] = json!(dir);
+    let notes = dir.join("agent-crew-files-sample.md");
     e["tool_name"] = json!("Edit");
     e["tool_input"] =
-        json!({"file_path":"/sample/notes","old_string":"café","new_string":"","replace_all":true});
+        json!({"file_path":notes,"old_string":"café","new_string":"","replace_all":true});
     let edit = Request::parse("claude", &e).unwrap();
     assert_eq!(edit.original.as_deref(), Some("café"));
     assert!(edit.replace_all && edit.command.is_empty());
@@ -238,7 +241,7 @@ fn review_exact_file_actions_and_leave_unknown_permissions_with_the_tool() {
     e["tool_input"]["old_string"] = json!("token=secret");
     assert!(Request::parse("claude", &e).is_none());
     e["tool_name"] = json!("Write");
-    e["tool_input"] = json!({"file_path":"/sample/notes","content":"changes"});
+    e["tool_input"] = json!({"file_path":notes,"content":"changes"});
     assert_eq!(Request::parse("claude", &e).unwrap().kind, "write");
     e["tool_input"]["file_path"] = json!("other");
     assert!(Request::parse("claude", &e).is_none());
@@ -248,4 +251,37 @@ fn review_exact_file_actions_and_leave_unknown_permissions_with_the_tool() {
     assert!(Request::parse("claude", &e).is_none());
     e["additional_permissions"] = json!({"extra":true});
     assert!(Request::parse("codex", &e).is_none());
+}
+
+#[test]
+fn privileged_hidden_and_out_of_project_edits_fall_back_to_client() {
+    use std::os::unix::fs::symlink;
+    let dir = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("crew-scope-{:032x}", rand::random::<u128>()));
+    std::fs::create_dir(&dir).unwrap();
+    symlink("/tmp", dir.join("link")).unwrap();
+    let mut e = event();
+    e["cwd"] = json!(dir);
+    for path in [
+        ".claude/settings.json",
+        ".codex/config.toml",
+        ".git/hooks/pre-commit",
+        "sub/.git/config",
+        "../out",
+        "config.toml",
+        "AGENTS.md",
+        "link/location",
+        "/etc/passwd",
+    ] {
+        let absolute = dir.join(path);
+        e["tool_name"] = json!("Write");
+        e["tool_input"] = json!({"file_path":absolute,"content":"example"});
+        assert!(Request::parse("claude", &e).is_none(), "{path}");
+        e["tool_name"] = json!("apply_patch");
+        e["tool_input"] = json!({"command":format!("*** Begin Patch\n*** Update File: src/foo.rs\n*** Move to: {path}\n*** End Patch")});
+        assert!(Request::parse("codex", &e).is_none(), "{path}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -44,7 +44,7 @@ test("full review includes the deadline, lines, timeout and one-time choice", ()
   assert.match(summary,/31s/);
   assert.doesNotMatch(summary,/Approve once/);
   const detail=renderToStaticMarkup(createElement(reviews.Review,{request}));
-  for(const s of ["Command timeout · 120 seconds","npm test\n","⇥","café &lt;a&gt;","Approve once","Reject","Use original tool"]) assert.ok(detail.includes(s),s);
+  for(const s of ["Command timeout · 120 seconds","npm test\n","⇥","caf<mark", "U+00E9", "é</mark> &lt;a&gt;","Approve once","Reject","Use original tool"]) assert.ok(detail.includes(s),s);
 });
 
 test("file review identifies replacement scope and empty or destructive writes",()=>{
@@ -62,4 +62,12 @@ test("file review identifies replacement scope and empty or destructive writes",
   assert.doesNotMatch(patch,/shell command/);
   assert.equal(JSON.parse(reviews.hookConfig("fixture",true)).hooks.PermissionRequest[0].matcher,"Bash|Edit|Write|apply_patch");
   assert.equal(JSON.parse(reviews.hookConfig("fixture")).hooks.PermissionRequest[0].matcher,"Bash");
+});
+
+test("mixed direction paths and commands mark non-ASCII text in the original order",()=>{
+  const request={id:"r",provider:"claude",session:"a",cwd:"/project/שלום",command:"cp א 1 ב 2 /tmp/x",remainingMs:13000};
+  for (const component of [reviews.ReviewLine,reviews.Review]) {
+    const html=renderToStaticMarkup(createElement(component,{request,room:true}));
+    assert.match(html,/dir="ltr" title="U\+05D0">א<\/mark> 1 <mark dir="ltr" title="U\+05D1">ב<\/mark> 2/);
+  }
 });

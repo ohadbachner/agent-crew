@@ -34,6 +34,7 @@ pub(super) struct Operation {
 }
 
 pub(super) fn parse(provider: &str, v: &Value) -> Option<Operation> {
+    let cwd = v["cwd"].as_str()?;
     let input = v["tool_input"].as_object()?;
     let tool = v["tool_name"].as_str()?;
     let only = |keys: &[&str]| input.keys().all(|k| keys.contains(&k.as_str()));
@@ -70,12 +71,15 @@ pub(super) fn parse(provider: &str, v: &Value) -> Option<Operation> {
                 return None;
             }
             if tool == "apply_patch" {
+                if !project_patch(cwd, &op.command) {
+                    return None;
+                }
                 op.kind = "patch";
             }
         }
         ("claude", "Edit" | "Write") => {
             let path = input.get("file_path")?.as_str()?;
-            if !folder(path) {
+            if !folder(path) || !project_file(cwd, path) {
                 return None;
             }
             op.path = Some(path.into());
@@ -97,4 +101,87 @@ pub(super) fn parse(provider: &str, v: &Value) -> Option<Operation> {
         _ => return None,
     }
     Some(op)
+}
+
+// This is a narrow UI eligibility check, never a filesystem permission. The
+// original provider still owns enforcement and any final state changes.
+fn project_file(cwd: &str, path: &str) -> bool {
+    use std::{os::unix::fs::MetadataExt, path::Path};
+    let base = Path::new(cwd);
+    let target = Path::new(path);
+    if !readable(path, false)
+        || path.contains('\\')
+        || path.trim() != path
+        || path.len() > 1024
+        || path.split('/').any(|s| s.starts_with('.'))
+    {
+        return false;
+    }
+    let relative = if target.is_absolute() {
+        let Ok(rel) = target.strip_prefix(base) else {
+            return false;
+        };
+        rel
+    } else {
+        target
+    };
+    if relative.as_os_str().is_empty() || base == Path::new("/") || !base.is_dir() {
+        return false;
+    }
+    let mut current = base.to_owned();
+    for component in relative.iter() {
+        let lower = component.to_string_lossy().to_ascii_lowercase();
+        if lower.starts_with('.')
+            || matches!(
+                lower.as_str(),
+                "agents.md"
+                    | "claude.md"
+                    | "settings.json"
+                    | "settings.local.json"
+                    | "hooks.json"
+                    | "config.toml"
+                    | "launchagents"
+                    | "launchdaemons"
+                    | "authorized_keys"
+                    | "sudoers"
+                    | "credentials"
+            )
+        {
+            return false;
+        }
+        current.push(component);
+        match current.symlink_metadata() {
+            Ok(m) if m.is_dir() || (m.is_file() && m.nlink() == 1) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn project_patch(cwd: &str, patch: &str) -> bool {
+    let mut count = 0;
+    let mut lines = patch.lines();
+    if lines.next() != Some("*** Begin Patch") || lines.next_back() != Some("*** End Patch") {
+        return false;
+    }
+    for line in lines {
+        if line.trim_start().starts_with("***") {
+            let Some(path) = [
+                "*** Update File: ",
+                "*** Delete File: ",
+                "*** Add File: ",
+                "*** Move to: ",
+            ]
+            .iter()
+            .find_map(|prefix| line.strip_prefix(prefix)) else {
+                return false;
+            };
+            if !project_file(cwd, path) {
+                return false;
+            }
+            count += 1;
+        }
+    }
+    count > 0
 }

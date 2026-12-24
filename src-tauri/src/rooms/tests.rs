@@ -1968,13 +1968,13 @@ fn reconnect_button_only_requests_checks_from_missing_chats_and_never_resumes() 
 fn only_the_selected_worker_can_export_to_the_window_for_a_collected_task() {
     use std::os::unix::fs::{symlink, PermissionsExt};
     let root = Folder::new();
-    let (mut rooms, mut codex, claude) = paired();
-    codex.session.cwd = root.0.to_str().unwrap().into();
-    rooms.0[0].members[0].chat = codex.clone();
+    let (paired, codex, claude) = paired();
+    let mut rooms = Rooms::open(root.file());
+    rooms.0 = paired.0;
     let id = rooms.0[0].id.clone();
     let (_, ns) = rooms.human(&id, start_action("codex")).unwrap();
     let task = ns[0].entry;
-    let dir = format!(".agent-crew/pictures/{id}/codex/{task}");
+    let dir = format!("exports/{id}/codex/{task}");
     std::fs::create_dir_all(root.0.join(&dir)).unwrap();
     let filename = format!("{dir}/result.png");
     let file = root.0.join(&filename);
@@ -1982,7 +1982,7 @@ fn only_the_selected_worker_can_export_to_the_window_for_a_collected_task() {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     let export = Action {
         reply_to: Some(task),
-        file: Some(filename.clone()),
+        file: Some("picture:result.png".into()),
         ..action("update")
     };
     assert!(rooms
@@ -2001,11 +2001,17 @@ fn only_the_selected_worker_can_export_to_the_window_for_a_collected_task() {
         "bad.link.png",
     ] {
         let bad = Action {
-            file: Some(format!("{dir}/{name}")),
+            file: Some(format!("picture:{name}")),
             ..export.clone()
         };
         assert!(rooms.process(&codex, "b".into(), bad).is_err());
     }
+    let progress = Action {
+        reply_to: Some(task),
+        ..action("update")
+    };
+    rooms.process(&codex, "progress".into(), progress).unwrap();
+    assert!(rooms.0[0].entries.last().unwrap().image.is_none());
     let (response, notices) = rooms
         .process(&codex, "send".into(), export.clone())
         .unwrap();
@@ -2021,6 +2027,23 @@ fn only_the_selected_worker_can_export_to_the_window_for_a_collected_task() {
         .starts_with("data:image/png;base64,"));
     for who in ["claude", "codex", "architect"] {
         assert!(rooms.0[0].view(who, Some(entry_id)).is_err());
+    }
+    assert!(rooms
+        .process(&codex, "again".into(), export.clone())
+        .is_err());
+    rooms.0[0].remove_image(Some(entry_id)).unwrap();
+    for n in 1..=3 {
+        let mut data = b"\x89PNG\r\n\x1a\nexample".to_vec();
+        data.push(n);
+        std::fs::write(&file, data).unwrap();
+        let result = rooms.process(&codex, format!("send{n}"), export.clone());
+        assert_eq!(result.is_ok(), n <= 2);
+    }
+    assert_eq!(rooms.0[0].image_count(), 2);
+    for entry in &mut rooms.0[0].entries {
+        if let Some(image) = &mut entry.image {
+            image.remove();
+        }
     }
     let other = root.0.join("source.png");
     std::fs::hard_link(&file, &other).unwrap();

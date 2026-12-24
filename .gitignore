@@ -6,7 +6,6 @@ src-tauri/target
 src-tauri/gen
 .DS_Store
 dev/
-.agent-crew/pictures/
 
 # affectUI Pro components – paid, downloaded by `npm run setup` with your own key
 src/affect/agent-crew.tsx

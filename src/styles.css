@@ -316,6 +316,7 @@ a { color: var(--accent); cursor: pointer; }
   max-height: min(58vh,520px); padding: 7px 14px; border: 1px solid color-mix(in srgb,var(--warn) 35%,var(--line)); border-radius: 12px;
   background: color-mix(in srgb,var(--warn) 5%,var(--panel)); box-shadow: 0 4px 12px #0001;
 }
+.reviews[data-room=true] .review-head { position: sticky; top: -7px; z-index: 1; background: color-mix(in srgb,var(--warn) 5%,var(--panel)); padding-block: 6px; }
 .review-time { flex: none; font-variant-numeric: tabular-nums; }
 .review-links { display: grid; gap: 6px; margin-block: 12px; }
 .review-links > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -323,7 +324,9 @@ a { color: var(--accent); cursor: pointer; }
 .review-links > div > span:last-child { margin-inline-start: auto; color: var(--body); }
 .review-setup summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
 .review-tab { background: var(--chip); padding-inline: 2px; color: var(--accent); }
-.review-detail pre[dir] { white-space: break-spaces; font-variant-ligatures: none; unicode-bidi: isolate; }
+.review-detail pre[dir] { white-space: break-spaces; font-variant-ligatures: none; }
+.reviews :is(pre,code,mark)[dir=ltr] { unicode-bidi: isolate-override; direction: ltr; }
+.reviews mark { background: color-mix(in srgb,#f4ab19 30%,transparent); color: inherit; }
 @container (max-width: 470px) {
   .reviews[data-room=true] { padding-inline: 10px; }
   .reviews[data-room=true] .review-line { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 7px; }

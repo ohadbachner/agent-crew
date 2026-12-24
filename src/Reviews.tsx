@@ -83,6 +83,10 @@ export function Reviews({ agents = [], only, room = false }: {
   const [selected, setSelected] = useState("");
   const active = pending.find((p) => p.id === selected);
   const posting = useRef(false);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [selected]);
   useEffect(() => {
     if (selected && !active && !posting.current) {
       setSelected("");
@@ -93,7 +97,7 @@ export function Reviews({ agents = [], only, room = false }: {
   const pace = room ? null : <ApprovalNotice />;
   if (!pending.length && !notice) return pace;
   return (
-    <section className="reviews" data-room={room} aria-label={room ? "Approvals in this room" : "Live requests"}>
+    <section ref={panel} className="reviews" data-room={room} aria-label={room ? "Approvals in this room" : "Live requests"}>
       {pace}
       {notice && <div role="status">{notice} <button onClick={() => setNotice("")}>Dismiss</button></div>}
       {active ? <Review key={active.id} request={active} title={title(active)} onBack={() => setSelected("")}
@@ -107,7 +111,7 @@ export function Reviews({ agents = [], only, room = false }: {
             setSent(id);
             setSelected("");
             setNotice(decision === "original" ? "Returned to the original tool." :
-              `Sent to ${HARNESS[provider].name}. Check the session for the outcome.`);
+              `Sent your ${decision === "allow" ? "one-time approval" : "rejection"} to ${HARNESS[provider].name}.`);
           } catch (e) {
             setNotice(typeof e === "string" ? e : "Delivery unconfirmed. Check the original session.");
           } finally {
@@ -129,17 +133,28 @@ export function ReviewLine({ request: r, title, room, onOpen }: {
   const file = r.kind && r.kind !== "shell";
   return <button className="review-line" onClick={onOpen}>
     {harnessLogo(r.provider, 18)}
-    {room ? <span>{HARNESS[r.provider].name} {file ? "wants to change" : "wants to run"} <code dir="ltr">{r.path || r.command}</code></span> :
+    {room ? <span>{HARNESS[r.provider].name} {file ? "wants to change" : "wants to run"} <code dir="ltr">{literal(r.path || r.command)}</code></span> :
       <span>{HARNESS[r.provider].name} · {title || r.cwd.split("/").pop() || r.cwd} · {r.session.slice(-6)}</span>}
     <b>{file ? "Review changes" : "Review command"}</b>
     {room && <small className="review-time">{Math.ceil(r.remainingMs / 1000)}s</small>}
   </button>;
 }
 
+// Keep the character order of the actual operation, including in mixed
+// right-to-left commands. Distinguish lookalikes without rewriting the input.
+function literal(value: string) {
+  if (!/[^\x20-\x7e\n]/.test(value)) return value;
+  return value.split(/(\t|[^\x00-\x7f]+)/u).map((part,i)=>{
+    if (part === "\t") return <span key={i} className="review-tab" aria-label="Tab">⇥</span>;
+    if (/[^\x00-\x7f]/.test(part)) {
+      const chars=Array.from(part,c=>"U+"+c.codePointAt(0)!.toString(16).toUpperCase().padStart(4,"0"));
+      return <mark key={i} dir="ltr" title={chars.join(" ")}>{part}</mark>;
+    }
+    return part;
+  });
+}
 function ExactText({ value }: { value: string }) {
-  if (!value.length) return <em>Empty text</em>;
-  return <pre dir="ltr">{value.split("\t").map((part,i)=>i
-    ? <span key={i}><span className="review-tab" aria-label="Tab">⇥</span>{part}</span> : part)}</pre>;
+  return value.length ? <pre dir="ltr">{literal(value)}</pre> : <em>Empty text</em>;
 }
 
 export function Review({ request: r, title, onSend, onBack }: {
@@ -167,8 +182,10 @@ export function Review({ request: r, title, onSend, onBack }: {
     </div>
     {title && <strong>{title}</strong>}
     <div className="review-identity">Session {r.session}</div>
-    <code dir="ltr">{r.cwd}</code>
-    {r.path && <><strong>File</strong><code dir="ltr">{r.path}</code></>}
+    {[r.command,r.path,r.original,r.cwd].some(s=>s && /[^\x00-\x7f]/.test(s)) &&
+      <small>Highlighted characters are outside ASCII. Hover to see their Unicode values. Text follows command order.</small>}
+    <code dir="ltr">{literal(r.cwd)}</code>
+    {r.path && <><strong>File</strong><code dir="ltr">{literal(r.path)}</code></>}
     {r.kind === "edit" ? <>
       <strong>{r.replaceAll ? "Replace every match?" : "Replace this text?"}</strong>
       <small>Original</small><ExactText value={r.original ?? ""}/>
