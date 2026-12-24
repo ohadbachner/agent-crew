@@ -29,7 +29,12 @@ use std::{
 };
 use tauri::{Manager, State, WebviewWindow};
 
-type Outbox = HashMap<String, VecDeque<Vec<Notice>>>;
+enum Job {
+    Notify(Vec<Notice>),
+    /// This chat read the room, so its older notices may be done.
+    Tidy(Chat),
+}
+type Outbox = HashMap<String, VecDeque<Job>>;
 #[derive(Clone, Default)]
 pub struct Hub(Arc<Mutex<Rooms>>, Arc<Mutex<Outbox>>);
 struct Ready;
@@ -145,14 +150,32 @@ impl Hub {
                 );
             }
         }
-        let (result, notices) = {
+        let current = request.tool == mcp::revision();
+        let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
             // A reconnected chat is saved even when its action is refused.
             let outcome = rooms.process(chat, request.call, request.action);
+            rooms.mark_tool(chat, current);
             rooms.save();
-            outcome?
+            let (result, notices) = outcome?;
+            let tidy = rooms
+                .0
+                .iter()
+                .find(|r| r.still_needed(chat).is_some())
+                .map(|r| r.id.clone());
+            (result, notices, tidy)
         };
         self.dispatch(notices);
+        if let Some(room) = tidy {
+            self.enqueue(room, Job::Tidy(chat.clone()));
+        }
+        // An outdated tool passes replies on unchanged, so the chat can tell
+        // the user why some reports are refused.
+        if !current {
+            if let Some(reply) = result.as_object_mut() {
+                reply.insert("connector".into(), json!(mcp::OUTDATED));
+            }
+        }
         Ok(result)
     }
 
@@ -196,28 +219,38 @@ impl Hub {
     fn dispatch(&self, notices: Vec<Notice>) {
         // Native inbox delivery requires exclusive access to a session. Drain
         // each room in order, without holding the state lock during I/O.
-        let Some(key) = notices.first().map(|n| n.room.clone()) else {
-            return;
-        };
+        if let Some(key) = notices.first().map(|n| n.room.clone()) {
+            self.enqueue(key, Job::Notify(notices));
+        }
+    }
+
+    fn enqueue(&self, key: String, job: Job) {
         {
             let Ok(mut outbox) = self.1.lock() else {
                 return;
             };
             if let Some(queue) = outbox.get_mut(&key) {
-                queue.push_back(notices);
+                queue.push_back(job);
                 return;
             }
-            outbox.insert(key.clone(), VecDeque::from([notices]));
+            outbox.insert(key.clone(), VecDeque::from([job]));
         }
         let hub = self.clone();
         std::thread::spawn(move || loop {
-            let notices = {
+            let job = {
                 let Ok(mut outbox) = hub.1.lock() else { return };
                 let Some(next) = outbox.get_mut(&key).and_then(VecDeque::pop_front) else {
                     outbox.remove(&key);
                     return;
                 };
                 next
+            };
+            let notices = match job {
+                Job::Notify(notices) => notices,
+                Job::Tidy(chat) => {
+                    hub.tidy(&key, &chat);
+                    continue;
+                }
             };
             let mut receipts = vec![];
             for n in notices {
@@ -226,14 +259,25 @@ impl Hub {
                         .0
                         .lock()
                         .is_ok_and(|s| s.0.iter().any(|r| r.accepts_notice(&n)));
-                let receipt = if still_open {
-                    messages::notify_open(&n.target.session, n.text).unwrap_or("unconfirmed")
+                // The chat may have read and answered this while it waited here.
+                let known = hub
+                    .0
+                    .lock()
+                    .is_ok_and(|s| s.0.iter().any(|r| r.already_knows(&n)));
+                let receipt = if known {
+                    "room"
+                } else if still_open {
+                    messages::notify_open(&n.target.session, n.text, n.mark)
+                        .unwrap_or("unconfirmed")
                 } else {
                     "room"
                 };
                 receipts.push(format!("{} · {receipt}", n.name));
                 if let Ok(mut state) = hub.0.lock() {
                     if let Some(room) = state.0.iter_mut().find(|r| r.id == n.room) {
+                        if let Some(m) = room.members.iter_mut().find(|m| m.chat == n.target) {
+                            m.queued |= receipt != "room";
+                        }
                         if let Some(entry) = room.entries.iter_mut().find(|e| e.id == n.entry) {
                             entry.delivery = receipts.join(", ");
                         }
@@ -246,6 +290,32 @@ impl Hub {
                 }
             }
         });
+    }
+}
+
+impl Hub {
+    // Runs in the same order as deliveries to this room. A message that came
+    // in after the chat last read the room keeps its notice.
+    fn tidy(&self, id: &str, chat: &Chat) {
+        let needed = self
+            .0
+            .lock()
+            .ok()
+            .and_then(|s| s.0.iter().find(|r| r.id == id)?.still_needed(chat));
+        let Some(keep) = needed else { return };
+        let waiting = !keep.is_empty();
+        // The next notice for this chat triggers another look if this fails.
+        let _ = messages::clear_open(&chat.session, keep);
+        if !waiting {
+            if let Ok(mut state) = self.0.lock() {
+                let members = state.0.iter_mut().filter(|r| r.id == id);
+                for m in members.flat_map(|r| &mut r.members) {
+                    if m.chat == *chat {
+                        m.queued = false;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -473,7 +543,7 @@ pub async fn mission_action(
         let hub = hub.inner().clone();
         return tauri::async_runtime::spawn_blocking(move || {
             hub.request_checks(&id, |session, text| {
-                messages::notify_open(session, text).is_ok()
+                messages::notify_open(session, text, "reconnect".into()).is_ok()
             })
         })
         .await

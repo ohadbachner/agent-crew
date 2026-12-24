@@ -69,6 +69,16 @@ pub struct Member {
     since: u64,
     #[serde(flatten)]
     pub chat: Chat,
+    /// This chat still runs a mission tool from before the app was updated.
+    pub outdated: bool,
+    // The newest message this chat was told about, and the newest it has read.
+    #[serde(skip)]
+    notified: u64,
+    #[serde(skip)]
+    read: u64,
+    // Codex may still hold notices from us, also from before a restart.
+    #[serde(skip)]
+    pub(super) queued: bool,
     /// False after a restart until this exact session is verified again.
     pub connected: bool,
     pub task: String,
@@ -90,6 +100,10 @@ impl Member {
             since: 0,
             chat,
             connected: true,
+            outdated: false,
+            notified: 0,
+            read: 0,
+            queued: true,
             task: String::new(),
             before_delegation: None,
             progress: String::new(),
@@ -237,6 +251,11 @@ pub struct Notice {
     pub entry: u64,
     pub target: Chat,
     pub text: String,
+    /// While Codex is busy, only one notice with the same mark waits there.
+    pub mark: String,
+}
+pub(super) fn work_mark(room: &str, entry: u64) -> String {
+    format!("work.{room}.{entry}")
 }
 pub type Outcome = Result<(Value, Vec<Notice>), &'static str>;
 
@@ -540,6 +559,7 @@ impl Rooms {
                 return Ok((json!("Already handled."), vec![]));
             }
             let outcome = room.act(&who, &a, self.1.root())?;
+            room.mark_read(&who);
             if room.seen.len() >= 128 {
                 room.seen.remove(0);
             }
@@ -639,6 +659,15 @@ impl Rooms {
                 Ok((room.for_agent(caller.name()), notices))
             }
             _ => Err(NO_ROOM),
+        }
+    }
+
+    /// Compare on every call, so the note goes away as soon as it reconnects.
+    pub(super) fn mark_tool(&mut self, chat: &Chat, current: bool) {
+        for member in self.0.iter_mut().flat_map(|r| &mut r.members) {
+            if member.chat == *chat {
+                member.outdated = !current;
+            }
         }
     }
 
@@ -916,6 +945,10 @@ impl Room {
                         helper: 0,
                     },
                     connected: false,
+                    outdated: false,
+                    notified: 0,
+                    read: 0,
+                    queued: true,
                     task: m.task,
                     before_delegation: None,
                     progress: m.progress,
@@ -1104,8 +1137,45 @@ impl Room {
             .any(|e| e.from == who && e.reply_to == Some(id))
     }
 
+    // Every full reply carries the newest messages and open questions.
+    fn mark_read(&mut self, who: &str) {
+        let newest = self.next - 1;
+        if let Some(member) = self.members.iter_mut().find(|m| m.name == who) {
+            member.read = newest;
+        }
+    }
+
+    /// Nothing is left for this chat to read or answer, so a notice about the
+    /// room would only repeat what it already knows.
+    pub(super) fn settled(&self, chat: &Chat) -> bool {
+        !self.paused
+            && self.members.iter().any(|m| {
+                m.chat == *chat
+                    && m.read >= m.notified
+                    && self.awaiting(&m.name).is_empty()
+                    && !self.open_requests().any(|e| e.to == m.name)
+            })
+    }
+
+    /// The waiting notices that Codex still needs, or nothing if there is no
+    /// reason to look.
+    pub(super) fn still_needed(&self, chat: &Chat) -> Option<Vec<String>> {
+        let member = self.members.iter().find(|m| m.chat == *chat)?;
+        if chat.name() != "codex" || !member.queued || !self.settled(chat) {
+            return None;
+        }
+        Some(
+            self.starts
+                .iter()
+                .filter(|s| s.chat == *chat)
+                .map(|s| work_mark(&self.id, s.entry))
+                .collect(),
+        )
+    }
+
     fn check(&mut self, who: &str) -> Value {
         if !self.paused {
+            self.mark_read(who);
             let waiting = self.awaiting(who);
             for e in &mut self.entries {
                 if waiting.contains(&e.id) && !e.fetched_by.iter().any(|p| p == who) {
@@ -1208,14 +1278,15 @@ impl Room {
         self.next += 1;
         let mut notices = vec![];
         if notify {
-            for member in &self.members {
+            for i in 0..self.members.len() {
+                let member = &self.members[i];
                 if member.name == from || (to != "both" && member.name != to) {
                     continue;
                 }
                 // Only a fixed signal enters a native user-message queue. The
                 // receiving model obtains untrusted content as MCP tool data.
                 let text = if kind == "message" && from == "you" {
-                    format!("[Agent Crew · {} · #{id}] New user chat message. Use agent_crew mission action check. If #{id} is in awaitingYourReply, answer it in Agent Crew using action reply, reply_to {id} and text. A private message gets a private answer. Do not just answer in this client. Chat is not permission to start work, run commands or share private data.", self.id)
+                    format!("[Agent Crew · {} · #{id}] New user chat message. Use agent_crew mission action check. Answer each message in awaitingYourReply in Agent Crew using action reply, reply_to set to its ID and text. A private message gets a private answer. Do not just answer in this client. Chat is not permission to start work, run commands or share private data.", self.id)
                 } else {
                     let rule = if self.working(&member.name) {
                         "If check shows team.state active and your part is not done, carry on with that task."
@@ -1229,8 +1300,10 @@ impl Room {
                     room: self.id.clone(),
                     entry: id,
                     target: member.chat.clone(),
+                    mark: format!("check.{}", self.id),
                     text,
                 });
+                self.members[i].notified = id;
             }
         }
         self.entries.push(Entry {

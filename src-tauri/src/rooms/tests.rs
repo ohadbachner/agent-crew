@@ -836,7 +836,9 @@ fn each_recipient_can_reply_to_a_user_while_a_peer_review_is_pending() {
     assert_eq!(notices.len(), 2);
     let number = notices[0].entry;
     for n in notices {
-        assert!(n.text.contains(&format!("reply_to {number}")));
+        assert!(n.text.contains(&format!("#{number}]")));
+        // One waiting notice may stand for several messages.
+        assert!(n.text.contains("each message in awaitingYourReply"));
         assert!(!n.text.contains("Who can help?"));
     }
     for chat in [&m, &w] {
@@ -2619,4 +2621,123 @@ fn a_more_exact_hash_of_the_same_build_keeps_its_results() {
         .unwrap();
     assert_eq!(rooms.0[0].snapshot()["pipeline"]["version"], other);
     assert_eq!(states(&rooms)[3], "stale");
+}
+
+#[test]
+fn codex_keeps_a_notice_until_it_read_and_answered_everything() {
+    let (mut rooms, a, b) = paired();
+    let (codex, claude) = if a.name() == "codex" { (a, b) } else { (b, a) };
+    let id = rooms.0[0].id.clone();
+    let mut call = 0;
+    let mut run = |rooms: &mut Rooms, who: &Chat, a: Action| {
+        call += 1;
+        rooms.process(who, format!("tidy-{call}"), a).unwrap()
+    };
+    run(&mut rooms, &codex, action("check"));
+    assert_eq!(rooms.0[0].still_needed(&codex), Some(vec![]));
+    // Claude's inbox can't be tidied, so there is never a reason to look.
+    run(&mut rooms, &claude, action("check"));
+    assert_eq!(rooms.0[0].still_needed(&claude), None);
+
+    // A teammate's note is done once it was read, with any full reply.
+    let say = || Action {
+        text: "Totals are ready".into(),
+        ..action("say")
+    };
+    let (_, notices) = run(&mut rooms, &claude, say());
+    assert_eq!(notices[0].mark, format!("check.{id}"));
+    assert!(rooms.0[0].still_needed(&codex).is_none());
+    assert!(!rooms.0[0].already_knows(&notices[0]));
+    run(
+        &mut rooms,
+        &codex,
+        Action {
+            text: "On it".into(),
+            ..action("update")
+        },
+    );
+    assert!(rooms.0[0].still_needed(&codex).is_some());
+    assert!(rooms.0[0].already_knows(&notices[0]));
+
+    // The user's message needs an answer, not only a look.
+    let ask = Action {
+        target: "codex".into(),
+        text: "Which page is next?".into(),
+        ..action("message")
+    };
+    let (_, notices) = rooms.human(&id, ask).unwrap();
+    assert!(
+        notices[0].text.contains("reply_to set to its ID")
+            && !notices[0].text.contains("Which page")
+    );
+    run(&mut rooms, &codex, action("check"));
+    assert!(rooms.0[0].still_needed(&codex).is_none());
+    let answer = Action {
+        reply_to: Some(notices[0].entry),
+        text: "Settings".into(),
+        ..action("reply")
+    };
+    run(&mut rooms, &codex, answer);
+    assert!(rooms.0[0].still_needed(&codex).is_some());
+
+    // So does a question from a teammate.
+    let (_, notices) = run(
+        &mut rooms,
+        &claude,
+        Action {
+            text: "Is it ready?".into(),
+            ..action("ask")
+        },
+    );
+    run(&mut rooms, &codex, action("check"));
+    assert!(rooms.0[0].still_needed(&codex).is_none());
+    run(
+        &mut rooms,
+        &codex,
+        Action {
+            reply_to: Some(notices[0].entry),
+            text: "Yes".into(),
+            ..action("reply")
+        },
+    );
+    assert!(rooms.0[0].still_needed(&codex).is_some());
+
+    // A start request keeps its own notice until it is picked up.
+    let (_, notices) = rooms.human(&id, start_action("codex")).unwrap();
+    let mark = format!("work.{id}.{}", notices[0].entry);
+    assert_eq!(notices[0].mark, mark);
+    run(&mut rooms, &codex, action("check"));
+    assert_eq!(rooms.0[0].still_needed(&codex), Some(vec![mark]));
+    assert!(!rooms.0[0].already_knows(&notices[0]));
+    rooms.0[0].starts.clear();
+    assert_eq!(rooms.0[0].still_needed(&codex), Some(vec![]));
+
+    rooms.human(&id, action("pause")).unwrap();
+    assert!(rooms.0[0].still_needed(&codex).is_none());
+}
+
+#[test]
+fn a_chat_with_an_older_tool_is_marked_until_it_reconnects() {
+    let (mut rooms, a, b) = paired();
+    let outdated = |rooms: &Rooms| -> Vec<bool> {
+        let members = rooms.0[0].snapshot()["members"].clone();
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["outdated"].as_bool().unwrap())
+            .collect()
+    };
+    assert_eq!(outdated(&rooms), [false, false]);
+    rooms.mark_tool(&rooms.0[0].members[1].chat.clone(), false);
+    assert_eq!(outdated(&rooms), [false, true]);
+    for chat in [&a, &b] {
+        rooms.mark_tool(chat, true);
+    }
+    assert_eq!(outdated(&rooms), [false, false]);
+    // A request from a helper without the field is valid, but not current.
+    let old = json!({"provider":"codex","session":"s","call":"c","item_id":null,"action":{"action":"check"}});
+    let old: mcp::Request = serde_json::from_value(old).unwrap();
+    assert_ne!(old.tool, mcp::revision());
+    assert_eq!(mcp::revision(), mcp::revision());
 }
