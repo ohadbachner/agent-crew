@@ -299,3 +299,10 @@
   .rm-board:has(.rm-work-area[hidden]) { display: contents; }
   .rm-now { grid-template-columns: auto 1fr; }
 }
+
+/* A single dashboard room uses its own title and actions. */
+@container mission (min-width: 726px) {
+  .rm[data-single=true] .rm-thread:not([hidden]) { height: clamp(340px, calc(100vh - 157px), 900px); }
+}
+.rm-start h2 + p { margin-top: 6px; }
+.rm-start h2 + p + p { margin-top: 3px; font-size: 13px; color:var(--muted); }

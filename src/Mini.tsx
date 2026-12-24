@@ -35,7 +35,7 @@ function ago(ms: number) {
 }
 
 export default function Mini() {
-  const [page, setPage] = useState<Page>(null);
+  const [page, setPage] = useState<Page>("rooms");
   const [roomId, setRoomId] = useState<string | null>(null);
   const [expandFailed, setExpandFailed] = useState(false);
   const prefs = usePreferences();
@@ -141,19 +141,22 @@ export default function Mini() {
   return (
     <div className="mini">
       <header className="mini__bar" data-tauri-drag-region>
-        <SegmentedControl<Mode>
+        <SegmentedControl<Mode | "rooms">
           size="sm"
           aria-label="Side panel view"
-          value={mode}
+          value={page === "rooms" ? "rooms" : mode}
           onChange={next => {
-            setPage(null);
+            if (sending) return;
+            show(next === "rooms" ? "rooms" : null);
+            if (next === "rooms") return;
             setMode(next);
             void usage?.({ event: "mac_view_selected", surface: "panel", view: next });
           }}
           options={[
-            { value: "board", label: "Board" },
+            { value: "rooms", label: "Rooms" },
+            { value: "board", label: "Map" },
             { value: "graph", label: "Graph" },
-            { value: "list", label: "List" },
+            { value: "list", label: "Agents" },
           ]}
         />
         <span className="mini__spacer" data-tauri-drag-region />
@@ -206,7 +209,7 @@ export default function Mini() {
             openAgent();
             if (!isMock) void emit("show-overlaps").catch(() => {});
           }}>
-            <Badge tone="danger" dot live size="sm">Same code · {overlaps.length}</Badge>
+            <Badge tone="danger" dot live size="sm">Conflicts · {overlaps.length}</Badge>
             <span>
               {overlaps[0].kind === "files"
                 ? `${overlaps[0].files[0].path} · ${overlaps[0].files[0].editors.map((side) => plain(side[0].title)).join(" & ")}`
@@ -237,9 +240,9 @@ export default function Mini() {
           />
         )}
         {agents && (
-          <section className="missions" aria-label="All missions">
+          <section className="missions" aria-label="All agents">
             <div className="mission-heading">
-              <h3>Missions <span>{flatten(agents).length}</span></h3>
+              <h3>Agents <span>{flatten(agents).length}</span></h3>
               {!isMock && <button disabled={sending} aria-expanded={finding}
                 onClick={() => { setRecipient(null); setFinding(!finding); }}>Find session</button>}
             </div>

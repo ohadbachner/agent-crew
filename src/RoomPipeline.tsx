@@ -21,7 +21,7 @@ function Mark({state}: {state: Step["state"]}) {
 
 export function RoomPipeline({room, openEntry}: {room: Room; openEntry: (id:number) => void}) {
   const [selected, select] = useState<Step["step"]>();
-  const {steps, summary, focus} = pipelineView(room);
+  const {steps, summary, focus, reconnect} = pipelineView(room);
   const shown = steps.find(s => s.step === selected);
   const report = room.pipeline;
   const image = report && room.entries.slice().reverse().find(e => e.kind === "update" && e.to === "both"
@@ -32,6 +32,7 @@ export function RoomPipeline({room, openEntry}: {room: Room; openEntry: (id:numb
       <span role="status" data-state={focus.state}>{summary}</span>
       {report && <small>Task #{report.task}{report.version && <> · <code title={report.version}>{report.version.slice(0,8)}</code></>}</small>}
     </header>
+    {reconnect && <p role="status" data-state="stale">{reconnect}</p>}
     <ol>
       {steps.map(s => <li key={s.step} data-state={s.state}>
         <button type="button" onClick={()=>select(s.step === selected ? undefined : s.step)}
@@ -51,6 +52,8 @@ export function RoomPipeline({room, openEntry}: {room: Room; openEntry: (id:numb
       {shown.step === "preview" && image && <button type="button" className="personal-link"
         onClick={()=>openEntry(image.id)}>View task image in chat</button>}
       {shown.state === "waiting" && <p>No one has reported this step for this task yet.</p>}
+      {shown.state === "waiting" && report && focus.state === "waiting" &&
+        <p>Recent activity shows work as it happens. Pipeline steps need a separate report. After an app update, reconnect the Agent Crew tool in any chat still using the older version.</p>}
     </div>}
   </section>;
 }
