@@ -348,7 +348,7 @@ async fn invoke(name: &str, args: Value, login: Option<&str>) -> Result<Value, S
         let (status, _, v) = rpc(&token, sid.as_deref(), body).await?;
         if status == 401 || status == 404 || status == 400 {
             *SESSION.lock().unwrap() = None;
-            if attempt == 0 && !matches!(name,"create_issue" | "save_issue" | "update_issue") {
+            if attempt == 0 && !matches!(name,"create_issue" | "save_issue" | "update_issue" | "CreateIssue" | "UpdateIssue") {
                 continue;
             }
             return Err(if status == 401 { "not-connected".into() } else { format!("Linear MCP error {status}") });

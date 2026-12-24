@@ -272,6 +272,7 @@ fn issue_handle(i: &Value) -> Option<&str> {
     i["id"]
         .as_str()
         .filter(|s| uuid(s))
+        .or_else(|| i["uuid"].as_str().filter(|s| uuid(s)))
         .or_else(|| issue_key(i))
 }
 fn field<'a>(i: &'a Value, kind: &str) -> Option<&'a str> {
@@ -374,7 +375,12 @@ fn writer(tools: &Value, creating: bool) -> Option<&'static str> {
     } else {
         "update_issue"
     };
-    ["save_issue", legacy].into_iter().find(|name| {
+    let current = if creating {
+        "CreateIssue"
+    } else {
+        "UpdateIssue"
+    };
+    ["save_issue", legacy, current].into_iter().find(|name| {
         tools["tools"]
             .as_array()
             .is_some_and(|list| list.iter().any(|t| t["name"] == **name))
@@ -469,7 +475,7 @@ async fn sync<F: std::future::Future<Output = Result<Value, String>>>(
         if body != j.sent && j.pending.as_ref() != Some(&body) {
             return Err(CHANGED);
         }
-        json!({"id":uuid,"description":j.body})
+        json!({"id":done.id,"description":j.body})
     } else {
         json!({"team":t.team,"project":t.project,"title":j.title,"description":j.body})
     };
@@ -478,6 +484,17 @@ async fn sync<F: std::future::Future<Output = Result<Value, String>>>(
         .map_err(|_| UNAVAILABLE)?;
     let tool = writer(&tools, current_id.is_none())
         .ok_or("Allow Linear writes in Settings and reconnect this project.")?;
+    // The current Linear MCP API accepts typed references. Legacy reads
+    // may return a human-readable id and a separate uuid.
+    let args = match tool {
+        "CreateIssue" => json!({"team":{"id":t.team},"project":{"id":t.project},
+            "title":j.title,"description":j.body}),
+        "UpdateIssue" => {
+            let id = args["id"].as_str().filter(|s| uuid(s)).ok_or(VERIFY)?;
+            json!({"issue":{"id":id},"description":j.body})
+        }
+        _ => args,
+    };
     {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
         let state = live(&mut rooms, id, t, j).ok_or(OFFLINE)?;
@@ -701,6 +718,48 @@ mod tests {
         done.body.push_str(" again");
         assert_eq!(run(&done).err(), Some(CHANGED));
         assert_eq!(writes.borrow().len(), 2);
+    }
+
+    #[test]
+    fn typed_writes_and_legacy_reads_use_one_verified_issue() {
+        let (hub, id, t) = setup();
+        let db = std::cell::RefCell::new(Value::Null);
+        let backend = |name: &str, args: Value| {
+            let reply = match name {
+                "tools/list" => json!({"tools":[{"name":"CreateIssue"},{"name":"UpdateIssue"}]}),
+                "list_issues" => json!({"issues":[]}),
+                "get_issue" => {
+                    assert_eq!(args["id"], ISSUE);
+                    db.borrow().clone()
+                }
+                "CreateIssue" => {
+                    assert!(db.borrow().is_null());
+                    assert_eq!(args["team"], json!({"id":TEAM}));
+                    assert_eq!(args["project"], json!({"id":PROJECT}));
+                    *db.borrow_mut() = json!({"id":"ENG-2","uuid":ISSUE,"title":args["title"],
+                        "teamId":TEAM,"projectId":PROJECT,"description":args["description"]});
+                    json!({"issue":{"id":ISSUE,"identifier":"ENG-2"}})
+                }
+                "UpdateIssue" => {
+                    assert_eq!(
+                        args,
+                        json!({"issue":{"id":ISSUE},"description":args["description"]})
+                    );
+                    db.borrow_mut()["description"] = args["description"].clone();
+                    json!({"issue":{"id":ISSUE}})
+                }
+                _ => panic!("unexpected tool"),
+            };
+            std::future::ready(Ok(reply))
+        };
+        let run = |job: &Job| tauri::async_runtime::block_on(sync(&hub, &id, &t, job, &backend));
+        let mut done = run(&t.jobs[0]).unwrap();
+        assert_eq!(done.id.as_deref(), Some(ISSUE));
+        assert_eq!(done.identifier.as_deref(), Some("ENG-2"));
+        done.body.push_str(" Updated");
+        hub.0.lock().unwrap().0[0].tracking.as_mut().unwrap().jobs[0] = done.clone();
+        assert!(!run(&done).unwrap().due());
+        assert_eq!(db.borrow()["description"], done.body);
     }
 
     #[test]
