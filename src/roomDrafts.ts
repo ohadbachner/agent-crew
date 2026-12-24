@@ -1,0 +1,50 @@
+import { useSyncExternalStore } from "react";
+
+// A window keeps unsent text in memory. Changing room or recipient never
+// redirects text, and a late acknowledgement clears only the submitted draft.
+type Draft = { text: string };
+type Buffers<T extends string> = { target: T; values: Partial<Record<T, Draft>> };
+
+export function createDrafts<T extends string>() {
+  const rooms = new Map<string, Buffers<T>>();
+  const listeners = new Set<() => void>();
+  function changed() { listeners.forEach(f => f()); }
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }
+  function read(id: string) { return rooms.get(id); }
+  function edit(id: string, target: T, text?: string) {
+    const values = { ...read(id)?.values } as Buffers<T>["values"];
+    if (text !== undefined) {
+      if (text) values[target] = { text };
+      else delete values[target];
+    }
+    rooms.set(id, { target, values });
+    changed();
+  }
+  function sent(id: string, target: T, submitted: Draft) {
+    const current = read(id);
+    if (current?.values[target] !== submitted) return;
+    const values = { ...current.values };
+    delete values[target];
+    rooms.set(id, { target: current.target, values });
+    changed();
+  }
+  function retain(active: Set<string>) {
+    for (const id of rooms.keys()) if (!active.has(id)) rooms.delete(id);
+  }
+  function useDraft(id: string, initial: T) {
+    const state = useSyncExternalStore(subscribe, () => read(id), () => undefined);
+    const target = state?.target ?? initial;
+    const draft = state?.values[target];
+    return {
+      target, text: draft?.text ?? "",
+      choose: (next: T) => edit(id, next),
+      change: (text: string) => edit(id, target, text),
+      clear: () => { if (draft) sent(id, target, draft); },
+      hasText: (next: T) => !!state?.values[next],
+    };
+  }
+  return { read, edit, sent, retain, useDraft };
+}

@@ -1,4 +1,4 @@
-//! Messages are user-initiated and independent of the short-lived permission inbox.
+//! Panel messages and bounded room notices are independent of the short-lived permission inbox.
 use crate::{approvals, privacy::redact, procs};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::WebviewWindow;
 
-mod history;
+pub(crate) mod history;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -25,9 +25,9 @@ const NO_CLI: &str = "Install the provider’s native CLI to continue this sessi
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct Session {
-    provider: String,
-    id: String,
-    cwd: String,
+    pub(crate) provider: String,
+    pub(crate) id: String,
+    pub(crate) cwd: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +75,15 @@ fn owned(path: &Path) -> Result<fs::Metadata> {
     Ok(m)
 }
 
+fn matches_inbox(info: &Value, session: &Session, pid: u32) -> bool {
+    // Desktop can explicitly record an empty folder. In that case rely on
+    // the verified live owner and current transcript, never a caller's path.
+    info["sessionId"] == session.id
+        && info["pid"] == pid
+        && info["peerProtocol"] == 1
+        && (info["cwd"] == "" || info["cwd"] == session.cwd)
+}
+
 fn live_claude(session: &Session, home: &Path, pid: u32, text: &str) -> Result<&'static str> {
     let record = home.join(".claude/sessions").join(format!("{pid}.json"));
     let meta = owned(&record)?;
@@ -83,12 +92,18 @@ fn live_claude(session: &Session, home: &Path, pid: u32, text: &str) -> Result<&
     }
     let info: Value = serde_json::from_slice(&fs::read(record).map_err(|_| UNAVAILABLE)?)
         .map_err(|_| UNAVAILABLE)?;
-    if info["sessionId"] != session.id
-        || info["pid"] != pid
-        || info["peerProtocol"] != 1
-        || info["cwd"] != session.cwd
-    {
+    if !matches_inbox(&info, session, pid) {
         return Err(STALE);
+    }
+    if info["cwd"] == "" {
+        history::verify(home, session)?;
+        if procs::running_claude_sessions()
+            .get(&session.id)
+            .and_then(|s| s.pid)
+            != Some(pid)
+        {
+            return Err(STALE);
+        }
     }
     let path = Path::new(info["messagingSocketPath"].as_str().ok_or(UNAVAILABLE)?);
     if !path.is_absolute()
@@ -189,4 +204,24 @@ pub(crate) async fn send_message(
     })
     .await
     .map_err(|_| UNKNOWN)?
+}
+
+/// Room notifications are only for a still-open session. Never take the
+/// Resume route, even if a session closed while the host was preparing a turn.
+pub(crate) fn notify_open(s: &Session, text: String) -> Result<&'static str> {
+    validate(&text)?;
+    let _claim = Sending::claim(s)?;
+    let home = dirs::home_dir().ok_or(UNAVAILABLE)?;
+    history::verify(&home, s)?;
+    match route(s, &home)? {
+        (Route::Inbox, Some(pid)) => {
+            live_claude(s, &home, pid, &text)?;
+            Ok("inbox")
+        }
+        (Route::Queue, _) => {
+            worker::submit(s.clone(), home, Route::Queue, text)?;
+            Ok("queued")
+        }
+        _ => Err(UNAVAILABLE),
+    }
 }

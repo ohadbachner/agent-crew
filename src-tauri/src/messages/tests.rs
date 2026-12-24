@@ -137,3 +137,64 @@ fn text_is_plain_data_and_cannot_be_a_permission_response() {
     assert!(message.get("decision").is_none());
     assert_eq!(message.to_string().lines().count(), 1);
 }
+
+#[test]
+fn desktop_root_transcript_uses_latest_independent_folder_and_rejects_duplicates() {
+    let f = Fixture::new();
+    let s = f.session("claude");
+    let path = f.log("claude", "");
+    let previous =
+        json!({"sessionId":ID,"type":"user","cwd":"/old","message":{"content":"Original task"}});
+    let current = json!({"sessionId":ID,"type":"assistant","cwd":s.cwd});
+    let other = json!({"sessionId":"other","cwd":"/other"});
+    let child = json!({"sessionId":ID,"isSidechain":true,"cwd":"/child"});
+    fs::write(
+        &path,
+        format!(
+            "{previous}\n{}\n{current}\n{other}\n{child}\n",
+            "x".repeat(300_000)
+        ),
+    )
+    .unwrap();
+    history::verify(&f.0, &s).unwrap();
+    assert!(history::verify(
+        &f.0,
+        &Session {
+            cwd: "/old".into(),
+            ..s.clone()
+        }
+    )
+    .is_err());
+    let extra = f.log("claude", "other");
+    fs::copy(&path, &extra).unwrap();
+    assert_eq!(history::verify(&f.0, &s), Err(STALE));
+    fs::remove_file(extra).unwrap();
+    fs::write(
+        &path,
+        format!(
+            "{previous}\n{}\n",
+            json!({"sessionId":ID,"cwd":"../unsafe"})
+        ),
+    )
+    .unwrap();
+    assert_eq!(history::verify(&f.0, &s), Err(STALE));
+}
+
+#[test]
+fn desktop_inbox_allows_explicitly_empty_folder_only_with_matching_identity() {
+    let f = Fixture::new();
+    let s = f.session("claude");
+    let record = json!({"sessionId":ID,"pid":5,"peerProtocol":1,"cwd":""});
+    assert!(matches_inbox(&record, &s, 5));
+    for (key, value) in [
+        ("cwd", json!("/wrong")),
+        ("cwd", Value::Null),
+        ("pid", json!(6)),
+        ("sessionId", json!("different")),
+        ("peerProtocol", json!(0)),
+    ] {
+        let mut invalid = record.clone();
+        invalid[key] = value;
+        assert!(!matches_inbox(&invalid, &s, 5));
+    }
+}

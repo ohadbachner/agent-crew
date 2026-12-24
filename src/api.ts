@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import type { Project } from "./types";
 
 /**
@@ -8,6 +9,22 @@ import type { Project } from "./types";
  */
 export const isMock = import.meta.env.DEV && !isTauri() && new URLSearchParams(location.search).has("mock");
 export const isLive = isTauri() || isMock;
+
+// Only the room ID crosses windows. A null ID opens the new-room form.
+const SHOW_ROOM = "show-room";
+export type RoomRequest = { id: string | null };
+
+export async function openRoomInDashboard(id: string | null) {
+  if (!isMock) await emitTo("main", SHOW_ROOM, id);
+  await call("open_main", { agent: null });
+}
+
+export function listenForRoomRequests(show: (request: RoomRequest) => void) {
+  return listen<unknown>(SHOW_ROOM, ({ payload }) => {
+    // Create a fresh request even if the panel reopens the same room.
+    if (payload === null || (typeof payload === "string" && payload.trim())) show({ id: payload });
+  }, { target: "main" });
+}
 
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isMock) return invoke<T>(cmd, args);

@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-fn files(dir: &Path, depth: usize, visit: &mut impl FnMut(&Path)) {
+fn files(dir: &Path, depth: usize, include_root: bool, visit: &mut impl FnMut(&Path)) {
     let Ok(meta) = dir.symlink_metadata() else {
         return;
     };
@@ -21,8 +21,8 @@ fn files(dir: &Path, depth: usize, visit: &mut impl FnMut(&Path)) {
             continue;
         };
         if depth > 0 && kind.is_dir() {
-            files(&entry.path(), depth - 1, visit);
-        } else if depth == 0 && kind.is_file() {
+            files(&entry.path(), depth - 1, false, visit);
+        } else if (depth == 0 || include_root) && kind.is_file() {
             visit(&entry.path());
         }
     }
@@ -49,7 +49,9 @@ pub fn visit(home: &Path, provider: &str, mut callback: impl FnMut(&Path, &str))
     {
         return;
     }
-    files(&root, depth, &mut |path| {
+    // Claude Desktop also writes independent transcripts directly under
+    // projects/. Never descend further into session or subagent folders.
+    files(&root, depth, provider == "claude", &mut |path| {
         let Some(name) = path
             .file_name()
             .and_then(|n| n.to_str())

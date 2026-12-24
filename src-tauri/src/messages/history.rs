@@ -2,7 +2,7 @@
 //! time filter. Re-read the exact matching header before sending.
 use super::*;
 use crate::model::clip;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,13 +13,53 @@ pub(crate) struct Candidate {
     updated_at: i64,
 }
 
-fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
+// Claude can change workspaces during a session. Read backwards, including
+// after a large tool result. A truncated tail without a current folder is
+// inconclusive, never a reason to fall back to the initial project.
+fn claude_folder(path: &Path, id: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Location<'a> {
+        session_id: &'a str,
+        is_sidechain: Option<bool>,
+        cwd: String,
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    for limit in [32 * 1024, 2 * 1024 * 1024] {
+        let offset = size.saturating_sub(limit);
+        file.seek(SeekFrom::Start(offset)).ok()?;
+        let mut buf = Vec::new();
+        (&mut file).take(size - offset).read_to_end(&mut buf).ok()?;
+        let mut lines = buf.split(|b| *b == b'\n');
+        if offset != 0 {
+            lines.next();
+        }
+        for line in lines.rev() {
+            if let Ok(location) = serde_json::from_slice::<Location>(line) {
+                if location.session_id == id && location.is_sidechain != Some(true) {
+                    return Some(location.cwd);
+                }
+            }
+        }
+        if offset == 0 {
+            break;
+        }
+    }
+    None
+}
+
+pub(crate) fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
     if !owned(path).ok()?.is_file() {
         return None;
     }
     let file = fs::File::open(path).ok()?;
     let mut title = None;
-    let mut cwd = None;
+    let mut cwd = if provider == "claude" {
+        Some(claude_folder(path, id)?)
+    } else {
+        None
+    };
     // A short prefix is sufficient for the provider header and first prompt.
     // Do not load whole conversations or return raw logs to the webview.
     for line in BufReader::new(file.take(256 * 1024))
@@ -32,9 +72,6 @@ fn candidate(path: &Path, provider: &str, id: &str) -> Option<Candidate> {
         let prompt = if provider == "claude" {
             if v["sessionId"] != id || v["isSidechain"] == true {
                 continue;
-            }
-            if let Some(dir) = v["cwd"].as_str() {
-                cwd.get_or_insert_with(|| dir.to_string());
             }
             if v["type"] == "user" && v["isMeta"] != true {
                 let content = &v["message"]["content"];

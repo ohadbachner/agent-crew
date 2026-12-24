@@ -9,10 +9,15 @@ import { BREAK_KEY, QUICK_KEY } from "./Pace";
 import { ReviewSetup } from "./Reviews";
 import { UpdateControls } from "./Updater";
 
-export type Page = "settings" | "report" | "updates" | null;
+export type Page = "rooms" | "settings" | "report" | "updates" | null;
 
 export function PageButtons({ page, onPage }: { page: Page; onPage: (page: Page) => void }) {
   return <div className="page-buttons">
+    <button className="report-link" aria-pressed={page === "rooms"} onClick={() => onPage(page === "rooms" ? null : "rooms")}>
+      <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" aria-hidden="true">
+        <path d="m9 15 6-6M11 6l2.5-2.5a5 5 0 0 1 7 7L18 13M13 18l-2.5 2.5a5 5 0 0 1-7-7L6 11" />
+      </svg>Rooms
+    </button>
     <button className="report-link" aria-pressed={page === "report"} onClick={() => onPage(page === "report" ? null : "report")}>
       <svg viewBox="0 0 20 20" width="16" height="16" stroke="currentColor" strokeWidth="1.55" fill="none" aria-hidden="true">
         <rect x="2.5" y="4" width="15" height="13.5" rx="3"/><path d="M6 2v4m8-4v4M3 8h14M6 11h5m-5 3h8"/>

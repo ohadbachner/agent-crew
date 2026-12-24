@@ -1,3 +1,4 @@
+import { Rooms } from "./Rooms";
 import { PageButtons, Rename, Settings, type Page } from "./Settings";
 import { DailyReport } from "./DailyReport";
 import { BreakNotice, usePromptActivity } from "./Pace";
@@ -17,7 +18,7 @@ import { Skeleton } from "./affect/skeleton";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { ToolCallCard, ToolCallGroup } from "./affect/tool-call-card";
 import { Tooltip } from "./affect/tooltip";
-import { call, isLive, isMock, pollCrew, readCrew } from "./api";
+import { call, isLive, isMock, listenForRoomRequests, pollCrew, readCrew, type RoomRequest } from "./api";
 import { clearIssueCache, useIssue, useIssueMap } from "./linear";
 import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
@@ -55,7 +56,10 @@ function ago(ms: number) {
 const VIEW_KEY = "agentCrew.view";
 
 export default function App() {
-  const [page, setPage] = useState<Page>(null);
+  const [{ page, requestedRoom }, navigate] = useState<{ page: Page; requestedRoom?: RoomRequest }>(() => ({
+    page: new URLSearchParams(location.search).has("rooms") ? "rooms" : null,
+  }));
+  const setPage = (page: Page) => navigate({ page });
   const prefs = usePreferences();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
@@ -101,10 +105,14 @@ export default function App() {
   useEffect(() => localStorage.setItem(FILTER_KEY, filter), [filter]);
   useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
 
-  // The side panel asks the main window to show one agent
+  // The side panel can open an agent, a specific room or the overlaps view.
   useEffect(() => {
     if (!isLive || isMock) return;
     const off = listen<string>("select-agent", (e) => { setPage(null); setSelected(e.payload); });
+    const offRoom = listenForRoomRequests(requestedRoom => {
+      setSelected(null);
+      navigate({ page: "rooms", requestedRoom });
+    });
     const offOverlaps = listen("show-overlaps", () => {
       setSelected(null);
       setPage(null);
@@ -112,6 +120,7 @@ export default function App() {
     });
     return () => {
       void off.then((f) => f());
+      void offRoom.then((f) => f());
       void offOverlaps.then((f) => f());
     };
   }, []);
@@ -244,7 +253,8 @@ export default function App() {
         {error && <div className="banner">{error}</div>}
 
         {page ? <main className="crew personal-page" key={page}>
-          {page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
+          {page === "rooms" ? <Rooms agents={all} requestedRoom={requestedRoom} close={() => setPage(null)} /> :
+          page === "settings" ? <Settings onClose={() => setPage(null)} onUpdates={() => setPage("updates")} /> :
             page === "updates" ? <WhatsNew onClose={() => setPage(null)} /> : <DailyReport onClose={() => setPage(null)} />}
         </main> : <main className="crew" data-view={view}>
           {!projects && <LoadingGrid />}

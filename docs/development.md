@@ -32,7 +32,9 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-With both native CLIs installed, `npm run test:providers` tests approval and rejection in temporary profiles against a local model fixture. Also test the packaged panel with disposable sessions. Check sending during a turn, after at least 45 seconds of inactivity, and after closing each tool. Verify that the intended session receives the message once.
+With both native Mac CLIs installed, `npm run test:providers` builds the debug binary and tests approval, rejection and both mission-room directions in temporary profiles against a local model fixture. The tests exercise direct and wrapped Codex calls, a flat Claude transcript with a blank registry folder and a project change, and both inbox and queue receipts through a question, reply and review request. The Rust tests cover assignment permissions, read-only Architect access, invite replacement, cancellation and file handoffs. The headless test host is available only in debug builds. For the installed app, verify **Rooms** on both the dashboard and side panel. Start the executable with `--rooms` to open the conversation and report the most recent visible entry number on standard error. It never prints message text or invitation codes. Check that a file handoff requires the current overlap and that pause disables sending.
+
+Also test the packaged panel with disposable sessions. Check sending during a turn, after at least 45 seconds of inactivity, and after closing each tool. Verify that the intended session receives the message once.
 
 For a masked diagnostic snapshot, run `src-tauri/target/debug/agent-crew --dump 24`. [Review the privacy notes](guide.md#privacy) before sharing the output. To preview the UI with synthetic data, put a snapshot in `dev/mock-crew.json`, run `npm run dev`, and open `http://localhost:1420/?mock` or `http://localhost:1420/?mock&mini`. Only the development server serves the masked snapshot. Production builds exclude `dev/`.
 

@@ -1,4 +1,4 @@
-//! Reads Claude Code session logs: ~/.claude/projects/<project>/<session>.jsonl
+//! Reads Claude Code session logs: ~/.claude/projects/[<project>/]<session>.jsonl
 //! plus subagents in <session>/subagents/agent-*.jsonl (+ .meta.json).
 
 use crate::model::{clip, parse_ts, project_of, summarize_input, Agent, ParseState};
@@ -16,49 +16,38 @@ pub fn scan(
     running: &HashMap<String, LiveSession>,
 ) -> Vec<Agent> {
     let Some(home) = dirs::home_dir() else { return vec![] };
-    let root = home.join(".claude/projects");
-    let projects = std::fs::read_dir(&root).into_iter().flatten();
-
     let mut out = Vec::new();
-    for p in projects.flatten() {
-        let Ok(files) = std::fs::read_dir(p.path()) else { continue };
-        for f in files.flatten() {
-            let path = f.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let Some(mtime) = tail::mtime_ms(&path) else { continue };
-            let session_dir = path.with_extension("");
-            let children = subagents(store, &session_dir, since_ms, now);
-            if mtime < since_ms && children.is_empty() {
-                continue;
-            }
-            let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-            let st = refresh(store, &path, mtime, |st, v| apply(st, v));
-            let mut agent = st.agent.clone();
-            agent.issue_ids = st.issue_ids();
-            agent.id = id.clone();
-            agent.source = "claude".into();
-            agent.kind = "session".into();
-
-            if agent.title.is_empty() {
-                agent.title = read_custom_title(&session_dir)
-                    .or_else(|| st.first_prompt.clone())
-                    .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
-                    .unwrap_or_else(|| crate::privacy::redact(&id).chars().take(8).collect());
-            }
-            st.activity.report(&mut agent, now, mtime, false);
-            attach_children(&mut agent, children, mtime < since_ms);
-            let live = running.get(&id);
-            if mtime >= since_ms || live.and_then(|s| s.working_since).is_some_and(|t| t >= since_ms) {
-                apply_live_status(&mut agent, live, now);
-            }
-            if let Some(cwd) = &agent.cwd {
-                agent.project = project_of(cwd);
-            }
-            out.push(agent);
+    crate::session_files::visit(&home, "claude", |path, id| {
+        let Some(mtime) = tail::mtime_ms(path) else { return };
+        let session_dir = path.with_extension("");
+        let children = subagents(store, &session_dir, since_ms, now);
+        if mtime < since_ms && children.is_empty() {
+            return;
         }
-    }
+        let st = refresh(store, path, mtime, |st, v| apply(st, v));
+        let mut agent = st.agent.clone();
+        agent.issue_ids = st.issue_ids();
+        agent.id = id.to_owned();
+        agent.source = "claude".into();
+        agent.kind = "session".into();
+
+        if agent.title.is_empty() {
+            agent.title = read_custom_title(&session_dir)
+                .or_else(|| st.first_prompt.clone())
+                .or_else(|| agent.last_prompt.as_deref().map(|p| clip(p, 60)))
+                .unwrap_or_else(|| crate::privacy::redact(id).chars().take(8).collect());
+        }
+        st.activity.report(&mut agent, now, mtime, false);
+        attach_children(&mut agent, children, mtime < since_ms);
+        let live = running.get(id);
+        if mtime >= since_ms || live.and_then(|s| s.working_since).is_some_and(|t| t >= since_ms) {
+            apply_live_status(&mut agent, live, now);
+        }
+        if let Some(cwd) = &agent.cwd {
+            agent.project = project_of(cwd);
+        }
+        out.push(agent);
+    });
     // A new turn can start before its first log write. Do not pull a
     // previous turn's files or issue references into the selected window.
     for (id, live) in running {
