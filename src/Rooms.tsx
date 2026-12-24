@@ -191,7 +191,7 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
     <div className="rm-work-body">
       {headline ? <h3 className={expanded ? "" : "rm-progress"}>{headline}</h3> :
         !excerpt && !m.done && <p className="rm-empty">{shared || pickup ? "Waiting for an update" : "No task assigned"}</p>}
-      {excerpt && date && (!inActivity || expanded) && <div className="rm-report">
+      {excerpt && date && (!inActivity || excerpt.kind !== "update" || expanded) && <div className="rm-report">
         <small>{label} · <time title={date.toLocaleString()}>{date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></small>
         <p className={expanded ? "" : "rm-progress"}>{excerpt.text}</p>
       </div>}

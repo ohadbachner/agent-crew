@@ -68,6 +68,19 @@ test("shared progress remains visible without local logs and opens its own updat
   assert.doesNotMatch(activity({...room,paused:true}),/Running UI tests|Checking both clients/);
 });
 
+test("a review reply leaves the last shared progress in activity and the review on the chat card", () => {
+  const room = fixture();
+  room.entries.push(update("claude","Verifying the package",1),
+    {...update("codex","Check it",2),kind:"review",to:"claude"},
+    {...update("claude","Rechecked the fix",3),kind:"reply",to:"codex",reply_to:2});
+  const html = activity(room);
+  assert.match(html,/Verifying the package/);
+  assert.doesNotMatch(html,/Rechecked the fix/);
+  const summary = renderToStaticMarkup(createElement(rooms.Mission,{room,agents:[]})).split('class="rm-thread')[0];
+  assert.match(summary,/Last review reply/);
+  assert.match(summary,/Rechecked the fix/);
+});
+
 test("do not attribute pre-join activity or an earlier assignment to today's session", () => {
   const room = fixture(3);
   room.members[2].since = 5;

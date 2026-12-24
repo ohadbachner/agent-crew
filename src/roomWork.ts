@@ -121,7 +121,7 @@ export function recentSteps(room: Room, agents: Agent[], now = Date.now()) {
 // from the latest local action, which may be several minutes newer.
 export function recentReport(room: Room, member: Member, now: number) {
   if (room.paused || member.connected === false) return;
-  const report = workReport(room, member)?.entry;
+  const report = workReport(room, member, "updates")?.entry;
   if (report?.kind === "update" && report.at <= now && report.at >= now - 60 * 60_000) return report;
 }
 
@@ -143,13 +143,14 @@ export function activityByChat(room: Room, agents: Agent[], now = Date.now()) {
 
 // Prefer a recent work report to an old one. Only a verified peer exchange
 // can supply a reply here. Never promote a direct message or a private answer.
-export function workReport(room: Room, member: Member): { label: string; entry: Entry } | undefined {
+export function workReport(room: Room, member: Member, scope: "all" | "updates" = "all"): { label: string; entry: Entry } | undefined {
   const assigned = assignment(room, member)?.id ?? (member.since ?? 1) - 1;
   for (let i = room.entries.length - 1; i >= 0; i--) {
     const entry = room.entries[i];
     if (entry.id <= assigned) break;
     if (entry.from !== seat(member)) continue;
     if (entry.kind === "update" && entry.to === "both") return { label: "Last update", entry };
+    if (scope === "updates") continue;
     if (entry.kind !== "reply" || !room.members.some(m => seat(m) === entry.to && seat(m) !== seat(member))) continue;
     const request = room.entries.find(e => e.id === entry.reply_to && e.id >= assigned && e.from === entry.to && e.to === seat(member));
     if (request?.kind === "review") return { label: "Last review reply", entry };
