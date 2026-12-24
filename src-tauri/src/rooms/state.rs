@@ -947,7 +947,7 @@ impl Room {
             since: self.next,
             ..Member::new(caller.clone())
         });
-        let text = format!("{} joined as {name}.", label(name));
+        let text = format!("{} joined.", label(name));
         self.add("crew", "joined", &text, "both", false);
         Ok((self.for_agent(name), vec![]))
     }
