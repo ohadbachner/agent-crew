@@ -595,6 +595,21 @@ impl Rooms {
                 .find(|m| &m.chat == caller)
                 .map(|m| m.name.clone())
                 .ok_or(UNVERIFIED)?;
+            if a.action == "leave" && room.chat_only {
+                // A chat-only crew belongs to the local owner even when its
+                // last primary chat leaves. Keep the links and shared history.
+                room.members.retain(|m| m.name != who);
+                room.forget_part(&who);
+                room.manager = "you".into();
+                room.add(
+                    "crew",
+                    "left",
+                    &format!("{} left.", label(&who)),
+                    "both",
+                    false,
+                );
+                return Ok((json!("Left the crew."), vec![]));
+            }
             if a.action == "leave" && HELPERS.contains(&who.as_str()) {
                 room.remove_helper(&who, "left")?;
                 return Ok((json!("Left the crew."), vec![]));

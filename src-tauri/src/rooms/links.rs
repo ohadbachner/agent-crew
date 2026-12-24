@@ -255,12 +255,13 @@ impl Room {
                             && q.kind == "message"
                             && q.to == "both"
                             && q.app.is_none()
+                            && q.image.is_none()
                     })
             })
             .take(12)
             .map(|r| {
-                json!({"id": r.id, "replyTo": r.reply_to,
-            "from":r.app.map_or_else(||json!(r.from),|app|json!(app)), "text":r.text})
+                let from = r.app.map_or_else(|| json!(r.from), |app| json!(app));
+                json!({"id": r.id, "replyTo": r.reply_to, "from":from, "text":r.text})
             })
             .collect();
         replies.reverse();
@@ -1020,7 +1021,9 @@ pub(super) mod tests {
                     reply_to: Some(question),
                     ..window("reply", "", "Hello from a chat")
                 };
-                rooms.process(chat, format!("reply-{}",chat.name()), reply).unwrap();
+                rooms
+                    .process(chat, format!("reply-{}", chat.name()), reply)
+                    .unwrap();
             }
             for (i, (app, _, key)) in apps.iter().enumerate() {
                 let request = |call| Request {
@@ -1037,10 +1040,14 @@ pub(super) mod tests {
                 process(&mut rooms, request(answer(question, "Hello from an app"))).unwrap();
                 assert!(process(&mut rooms, request(answer(question, "Twice"))).is_err());
             }
-            let mut parts: Vec<_> = providers.iter()
-                .map(|name|json!({"name":name,"task":"Check chat","since":0})).collect();
+            let mut parts: Vec<_> = providers
+                .iter()
+                .map(|name| json!({"name":name,"task":"Check chat","since":0}))
+                .collect();
             for link in rooms.0[0].link_view().as_array().unwrap() {
-                parts.push(json!({"name":link["app"],"task":"Check chat","since":link["sinceEntry"]}));
+                parts.push(
+                    json!({"name":link["app"],"task":"Check chat","since":link["sinceEntry"]}),
+                );
             }
             let mut plan = window("save_subcrew", "", "");
             plan.subcrew=Some(serde_json::from_value(json!({"id":0,"revision":0,"goal":"Exercise every seat","name":"Conversation","parts":parts,"done":false})).unwrap());
@@ -1310,8 +1317,55 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn solo_chat_leaving_keeps_the_owners_crew_and_links() {
+        let (_, codex, _) = paired();
+        let mut rooms = Rooms::default();
+        let id = rooms
+            .create_roster(
+                "Shared plans".into(),
+                "codex".into(),
+                None,
+                &["codex".into()],
+                vec!["devin".into()],
+            )
+            .unwrap();
+        let code = rooms.0[0].snapshot()["setup"]["codex"]
+            .as_str()
+            .unwrap()
+            .into();
+        rooms
+            .process(
+                &codex,
+                "join".into(),
+                Action {
+                    code,
+                    ..window("join", "", "")
+                },
+            )
+            .unwrap();
+        let code = rooms.0[0].link_view()[0]["code"].as_str().unwrap().into();
+        process(&mut rooms, req(App::Devin, Call::Join { code })).unwrap();
+        rooms.human(&id, window("link_chat", "devin", "")).unwrap();
+        rooms
+            .human(&id, window("message", "both", "Keep this"))
+            .unwrap();
+        rooms
+            .process(&codex, "leave".into(), window("leave", "", ""))
+            .unwrap();
+        assert!(rooms
+            .process(&codex, "check".into(), window("check", "", ""))
+            .is_err());
+        let view = process(&mut rooms, req(App::Devin, Call::Check {})).unwrap();
+        assert_eq!(view["chat"]["awaitingYourReply"][0]["text"], "Keep this");
+        let restored = Room::restore(rooms.0[0].saved().unwrap()).unwrap();
+        assert!(restored.members.is_empty() && restored.chat_only && restored.paused);
+        assert_eq!(restored.links.len(), 1);
+        assert_eq!(restored.id, id);
+    }
+
+    #[test]
     fn a_screenshot_is_never_sent_to_a_linked_app() {
-        let (mut rooms, _, _) = paired();
+        let (mut rooms, codex, _) = paired();
         let code = issue(&mut rooms, "devin");
         process(&mut rooms, req(App::Devin, Call::Join { code })).unwrap();
         rooms.0[0].set_link_chat("devin", true).unwrap();
@@ -1329,6 +1383,19 @@ pub(super) mod tests {
             state["chat"]["awaitingYourReply"],
             json!([{"id":entry,"text":"Look","addressedToYou":false,"hiddenScreenshot":true}])
         );
+        rooms
+            .process(
+                &codex,
+                "describe".into(),
+                Action {
+                    reply_to: Some(entry),
+                    ..window("reply", "", "HIDDEN IMAGE DESCRIPTION")
+                },
+            )
+            .unwrap();
+        let view = process(&mut rooms, req(App::Devin, Call::Check {})).unwrap();
+        assert_eq!(view["chat"]["sharedReplies"], json!([]));
+        assert!(!view.to_string().contains("HIDDEN IMAGE DESCRIPTION"));
     }
 
     #[test]
