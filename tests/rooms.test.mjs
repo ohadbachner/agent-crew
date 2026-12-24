@@ -499,7 +499,7 @@ test("linked apps join the chat only after the user turns it on", async () => {
   assert.equal(waitingFor(answered,"devin"),1);
   assert.match(show(answered),/<strong>Devin<\/strong>.+The login test/s);
   assert.equal(ui.newActivity(answered,4),1);
-  // A linked app is never a work target, and its messages never become tasks.
+  // An older connector lacks task pickup. Its messages stay chat.
   assert.equal(chatIntent(on,"devin","start work on totals"),undefined);
   assert.match(chatIntent(on,"both","/work @devin test").problem,/isn’t in this crew/);
   assert.notEqual(chatIntent({...on,entries:on.entries.slice(0,3)},"both","start work").source?.id,3);
@@ -519,7 +519,7 @@ test("New crew shows all nine apps and separates configuration from invitations"
   assert.doesNotMatch(html,/Join Agent Crew|mission_link|mcpServers/);
 });
 
-test("a chat-only crew has a real audience and subcrews without work or approval controls", async () => {
+test("legacy chat connectors keep their audience and subcrews without unsupported task controls", async () => {
   const {chatIntent}=await server.ssrLoadModule("/src/roomChatWork.ts");
   const {workRows}=await server.ssrLoadModule("/src/workspace.ts");
   const room = {...fixture(),chat_only:true,manager:"you",members:[],conflicts:[],pending:null,entries:[],
@@ -555,4 +555,80 @@ test("the internal crew split reserves usable space for both panes", async () =>
     assert.ok(chatWidth(w,1).value>chatWidth(w).value);
   }
   assert.equal(chatWidth(1200,0.4).value,480);
+});
+
+function linkedWorkCrew() {
+  return {...fixture(),chat_only:true,manager:"you",members:[],conflicts:[],pending:null,entries:[],
+    links:["devin","antigravity"].map(app=>({app,status:"linked",chatSince:null,sinceEntry:1,lastSeen:2,
+      work:{revision:app+"-live",listening:false,current:null}}))};
+}
+
+test("Devin and Antigravity can start individually or together without primary seats or shared chat",async()=>{
+  const room=linkedWorkCrew();
+  const {StartWork}=await server.ssrLoadModule("/src/RoomStart.tsx");
+  const {linkedTargets,startAction}=await server.ssrLoadModule("/src/linkedWork.ts");
+  const targets=linkedTargets(room);
+  assert.deepEqual(targets,[["devin","devin-live"],["antigravity","antigravity-live"]]);
+  const html=show(room,[]);
+  assert.match(html,/New task for Devin/);
+  assert.match(html,/New task for Antigravity/);
+  assert.doesNotMatch(html,/Approvals|Connect your two chats|<option value="devin"/);
+  const dialog=linked=>renderToStaticMarkup(createElement(StartWork,{room,initial:{target:"",linked,text:"Check totals"}}));
+  assert.match(dialog(targets),/Start 2 agents/);
+  assert.doesNotMatch(dialog(targets),/Codex|Claude|Both chats/);
+  assert.match(dialog([targets[0]]),/Start Devin/);
+  assert.match(dialog([targets[1]]),/Start Antigravity/);
+  assert.deepEqual(startAction("",targets,"Check totals"),{action:"start_link_work",target:"",linked_targets:targets,text:"Check totals"});
+  room.links[0].work.revision="replacement";
+  assert.match(dialog(targets),/changed or disconnected/);
+});
+
+test("linked starts from chat show the intended recipients, preserve private drafts and reject stale connections",async()=>{
+  const {chatIntent,startProblem}=await server.ssrLoadModule("/src/roomChatWork.ts");
+  const room=linkedWorkCrew();
+  assert.equal(chatIntent(room,"both","Can you start work?"),undefined);
+  assert.equal(chatIntent(room,"both","start work").source,undefined);
+  assert.deepEqual(chatIntent(room,"both","start work on totals").linked.map(t=>t[0]),["devin","antigravity"]);
+  const plan=chatIntent(room,"both","/work @devin Verify totals");
+  assert.equal(plan.target,"");
+  assert.deepEqual(plan.linked,[["devin","devin-live"]]);
+  assert.equal(startProblem(room,plan,false),undefined);
+  assert.match(startProblem(room,plan,true),/screenshot/);
+  const mixed={...fixture(),links:room.links};
+  assert.equal(chatIntent(mixed,"codex","/work @devin private"),undefined);
+  assert.equal(chatIntent(mixed,"both","start work on tests").linked,undefined);
+  const named=chatIntent(mixed,"both","Start working with Devin and Antigravity on checking totals");
+  assert.deepEqual(named.linked.map(([name])=>name),["devin","antigravity"]);
+  assert.equal(named.text,"checking totals");
+  assert.equal(named.target,"");
+  assert.equal(chatIntent(mixed,"both","Start work with Devin and unknown on testing"),undefined);
+  mixed.links[0].chatSince=2;
+  assert.equal(chatIntent(mixed,"devin","Start work on tests").linked[0][0],"devin");
+  assert.match(chatIntent(mixed,"devin","/work @antigravity tests").problem,/recipient/);
+  room.links[0].work.current={id:11,text:"Other",picked:false};
+  assert.match(startProblem(room,plan,false),/already has/);
+  room.links[0].work.revision="new connection";
+  assert.match(startProblem(room,plan,false),/changed/);
+});
+
+test("linked tasks show independent receipts and dashboard status through completion",async()=>{
+  const room=linkedWorkCrew();
+  const {workRows}=await server.ssrLoadModule("/src/workspace.ts");
+  const row=()=>workRows([room],[],"all").find(r=>r.name==="Devin");
+  const task={id:9,text:"Review receipts",picked:false};
+  room.links[0].work.current=task;
+  room.entries=[{...task,from:"you",app:"devin",to:"both",kind:"linked_work",at:Date.now(),delivery:"pending"}];
+  assert.match(show(room,[]),/Awaiting pickup/);
+  assert.match(show(room,[]),/Cancel start/);
+  assert.equal(row().title,task.text);
+  assert.equal(row().state,"idle");
+  task.picked=true;
+  room.entries[0].delivery="picked";
+  assert.match(show(room,[]),/Picked up/);
+  assert.match(show(room,[]),/Close task/);
+  assert.equal(row().state,"active");
+  room.entries[0].delivery="finished";
+  room.links[0].work.current=null;
+  assert.equal(row().state,"done");
+  assert.match(show(room,[]),/Finished/);
 });

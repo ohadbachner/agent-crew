@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "./affect/button";
 import { apps, type App } from "./LinkedApps";
-import { names, seat, type Seat } from "./roomTeam";
+import { isApp, names, seat, type Seat } from "./roomTeam";
 import type { Room } from "./Rooms";
 import { redact } from "./privacy";
 import "./subcrews.css";
@@ -9,7 +9,7 @@ import "./subcrews.css";
 type Part = { name: Seat | App; since: number; task: string };
 export type Subcrew = { id: number; revision: number; name: string; goal: string; parts: Part[]; done: boolean };
 export type GroupEdit = {action: "save_subcrew" | "remove_subcrew"; subcrew: Subcrew};
-type Props = {room: Room; post: (edit: GroupEdit) => Promise<boolean>; disabled: boolean};
+type Props = {newTask?:(app:App,text:string)=>void;room: Room; post: (edit: GroupEdit) => Promise<boolean>; disabled: boolean};
 const label = (key: Part["name"]) => ({...names,...apps})[key];
 const empty: Subcrew = {id:0,revision:0,name:"",goal:"",done:false,parts:[]};
 
@@ -35,7 +35,7 @@ export function planProblem(room: Room, draft: Subcrew) {
   return "";
 }
 
-export function Subcrews({room,post,disabled}: Props) {
+export function Subcrews({room,post,disabled,newTask}: Props) {
   const groups=room.subcrews ?? [];
   const [draft,edit]=useState<Subcrew>();
   const [removing,remove]=useState<Subcrew>();
@@ -75,7 +75,7 @@ export function Subcrews({room,post,disabled}: Props) {
           </div>;
         })}
       </fieldset>
-      <small>{room.chat_only ? "Share these responsibilities here. Start work in each agent’s own app." : "Use Start work for paired chats. Give linked agents their instructions in their own apps."}</small>
+      <small>After saving, choose a task separately for each agent you want to start.</small>
       {problem && <p role="alert">{problem}</p>}
       <div className="rm-actions">
         <Button size="sm" type="submit" disabled={blocked || !!problem || !draft.name.trim() || !draft.goal.trim() || draft.parts.some(p=>!p.task.trim())}>{draft.id?"Save plan":"Create subcrew"}</Button>
@@ -86,7 +86,10 @@ export function Subcrews({room,post,disabled}: Props) {
       <header><strong>{g.name}</strong><span className="rm-state" data-tone={g.done?"ok":"neutral"}>{g.done?"Completed":"Planned"}</span></header>
       <div>{g.goal}</div>
       {!g.parts.length ? <small>No members yet</small> : <dl>{g.parts.map(p=><div key={p.name}>
-        <dt>{label(p.name)}</dt><dd>{p.task}</dd>
+        <dt>{label(p.name)}</dt><dd>{p.task}
+          {!draft && !g.done && newTask && isApp(p.name) && room.links?.some(l=>l.app===p.name && l.sinceEntry===p.since && l.status==="linked" && l.work?.revision && !l.work.current) &&
+            <button className="personal-link" disabled={blocked} onClick={()=>{if(isApp(p.name)) newTask(p.name,p.task)}}>Start with {label(p.name)}…</button>}
+        </dd>
       </div>)}</dl>}
       {!draft && <div className="rm-actions">
         {removing?.id===g.id ? <>

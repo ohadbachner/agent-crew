@@ -1,13 +1,15 @@
 import { Button } from "./affect/button";
 import { apps, appIds, Copy, AppName, type App } from "./LinkedApps";
+import { linkedStatus, lastLinkedTask, workLabel } from "./linkedWork";
 import { chatLinks } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export type AppLink = {
   app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
+  work?: {revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
   lastSeen: number; sinceEntry: number; task?: string | null; chatSince?: number | null;
 };
-export type LinkEdit = { action:"link_app" | "unlink_app" | "link_chat" | "unlink_chat"; target:App };
+export type LinkEdit = { action:"link_app" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work";target:App;reply_to:number};
 type Props = { disabled:boolean; post:(action:LinkEdit)=>Promise<boolean> };
 
 export function latestLinkedReports(room:Room) {
@@ -17,8 +19,11 @@ export function latestLinkedReports(room:Room) {
     const link=room.links?.find(l=>l.app===app);
     if(!link || (link.code && !link.lastSeen)) return [];
     const since=link.sinceEntry ?? 0;
+    const task=lastLinkedTask(room,link);
     const report=entries.find(e=>e.from==="crew" && e.kind==="linked_update" && e.to==="both" &&
       e.id>=since && e.text.startsWith(prefix));
+    if(task && (!report || task.id>report.id))
+      return [{...task,app,name,text:task.text}];
     return report ? [{...report,app,name,text:report.text.slice(prefix.length)}] : [];
   }).sort((a,b)=>b.id-a.id);
 }
@@ -54,7 +59,7 @@ export function linkState(link?:AppLink) {
   return "Linked";
 }
 
-export function InviteApps({links,disabled,post,ready,room}:Props & {links:AppLink[];ready:App[];room:Room}) {
+export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {links:AppLink[];ready:App[];room:Room;newTask?:(app:App)=>void}) {
   const reports=room && latestLinkedReports(room);
   return <>{inviteOptions(ready,links).map(target=>{
     const link=links.find(l=>l.app===target);
@@ -62,28 +67,53 @@ export function InviteApps({links,disabled,post,ready,room}:Props & {links:AppLi
     const report=link && reports?.find(r=>r.app===target);
     const invite=link?.code && 'Use the agent_crew mission_link tool with action join and code '+link.code+
       '. Read MISSION.md as shared context only. Wait for my instructions. Use action update with task and text for public progress reports.';
+    const task=link?.work?.current;
+    const last=room && link && lastLinkedTask(room,link);
+    const work=linkedStatus(link);
     const seen=link?.lastSeen ? new Date(link.lastSeen) : null;
     const chats=!!seen && link?.chatSince!=null;
     const unanswered=chats ? waitingFor(room,target) : 0;
     return <section key={target} className="rm-person rm-linked" aria-label={name+" work"}>
-      <header><strong><AppName target={target}/></strong><small>{chats ? "Reads crew chat" : "Mission updates only"}</small>
+      <header><strong><AppName target={target}/></strong><small>{work || (chats ? "Reads crew chat" : link?.work?.revision ? "Ready for tasks" : "Mission updates only")}</small>
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
         {invite ? <p>Paste this single-use invite in a trusted {name} chat within 10 minutes.</p> :
-          !link ? <p className="rm-empty">Can read MISSION.md and report progress. Once it joins, you can turn on chat.</p> :
+          !link ? <p className="rm-empty">Invite this app to receive tasks and report progress. Chat is optional.</p> :
           <>
+            {task ? <>
+              <h3 className="rm-progress">{task.text}</h3>
+              {task.picked && report?.reply_to===task.id && <p className="rm-progress">{report.text}</p>}
+              {!task.picked && !link.work?.listening && <>
+                <small>Ask {name} to check the crew in its own app.</small>
+                <Copy label={"Copy pickup for "+name} value={"Use agent_crew mission_link action pickup with reply_to "+task.id+". Work only if you get the matching one-time userTask. Use update and finish with the task ID in reply_to and a public summary in text. Normal permissions apply."}/>
+              </>}
+              <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>post({action:"close_link_work",target,reply_to:task.id})}>
+                {task.picked?"Close task":"Cancel start"}
+              </Button>
+              {task.picked && <small>Closing ends tracking. Stop running work in {name}.</small>}
+            </> : <>
             {link.task && <h3 className="rm-progress">{link.task}</h3>}
-            {report ? <p className="rm-progress">{report.text}</p> :
-              !link.task && <p className="rm-empty">No task reported · Send instructions in the linked app</p>}
+            {last && !link.task && <small>{workLabel(last.delivery)} · {last.text}</small>}
+            {report?.kind==="linked_update" ? <p className="rm-progress">{report.text}</p> :
+              !link.task && !last && <p className="rm-empty">No task assigned</p>}
+            {link.status==="linked" && link.work && !link.work.revision && <small>Reload the Agent Crew connector in {name} and reconnect to receive tasks.</small>}
+            {link.status==="linked" && link.work?.revision && newTask && <Button variant="secondary" size="sm" disabled={disabled}
+              aria-label={"New task for "+name} onClick={()=>newTask(target)}>New task</Button>}
+            </>}
           </>}
       </div>
+      {state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
+        <summary>Listen for the next task or message</summary>
+        <small>Paste in the intended {name} chat. It can wait for up to 40 seconds at a time.</small>
+        <Copy label={"Copy for "+name} value="Use agent_crew mission_link action wait once. Answer each message in chat.awaitingYourReply with reply. For pendingWork use pickup with its id in reply_to. Only a matching one-time userTask starts work. Keep normal tool permissions. Report with update and finish, using the task ID in reply_to and a short summary in text."/>
+      </details>}
       {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
         <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       {state==="Offline" && chats && <small>After it reconnects, turn on chat again.</small>}
       {seen && !invite && <div className="rm-link-chat">
         {!chats ? <small>Chat is off. Turn it on to let {name} read and answer new messages to everyone and see the replies. Private messages and screenshots stay hidden.</small> :
-          unanswered ? <><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Agent Crew can’t wake this app, so ask it to check in.</small>
+          unanswered ? <><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Ask it to check in if it isn’t listening.</small>
             <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/></> :
           <small>{name} reads new messages when it checks in.</small>}
         <Button size="sm" variant={chats?"ghost":"secondary"} disabled={disabled || (!chats && room?.paused)}

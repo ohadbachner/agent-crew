@@ -1,5 +1,6 @@
 import type { Room } from "./Rooms";
 import type { Agent } from "./types";
+import { lastLinkedTask, linkedStatus } from "./linkedWork";
 import { apps } from "./appNames";
 import { names, seat } from "./roomTeam";
 import { activityByChat, assignment, localChat, nowLine, workStatus } from "./roomWork";
@@ -76,13 +77,19 @@ export function workRows(rooms: Room[], agents: Agent[], filter: Filter, now = D
         title:room.goal,state:"waiting",status:room.chat_only ? room.setup ? "Invite " + names[room.manager] : "Connect chat" : "Invite both chats",at:0});
     }
     for (const link of room.links ?? []) {
-      const state = room.paused || link.status==="linked" ? "idle" : "waiting";
+      const current=link.work?.current;
+      const last=lastLinkedTask(room,link);
+      const done=last?.delivery==="finished" && !link.task && !current;
+      const title=current?.text || link.task || (done && last.text) || room.goal;
+      const state = room.paused ? "idle" : link.status!=="linked" ? "waiting" :
+        current?.picked ? "active" : done ? "done" : "idle";
       if (!matches(state,filter,true)) continue;
       const status = room.paused ? "Sharing paused" : link.status==="invited" ? "Invitation ready" :
-        link.status==="offline" ? "Reconnect" : link.chatSince ? "Chat on" : "Mission updates only";
-      result.push({...base,key:JSON.stringify([room.id,link.app]),taskKey:JSON.stringify([room.id,link.task || room.goal]),
+        link.status==="offline" ? "Reconnect" : done ? "Finished" :
+          linkedStatus(link) || (link.chatSince ? "Chat on" : link.work?.revision ? "Ready for tasks" : "Mission updates only");
+      result.push({...base,key:JSON.stringify([room.id,link.app]),taskKey:JSON.stringify([room.id,title]),
         folder:project || room.id,project:project ? projectName(project) : "No project folder",name:apps[link.app],
-        title:link.task || room.goal,state,status,at:link.lastSeen});
+        title,state,status,at:link.lastSeen});
     }
     const activity = activityByChat(room,all,now);
     const { focus, report } = pipelineView(room);

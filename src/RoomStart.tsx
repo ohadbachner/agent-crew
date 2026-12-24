@@ -9,7 +9,8 @@ import "./room-start.css";
 
 import { names, providerOf, seat, type Target } from "./roomTeam";
 
-import { AppName, type App } from "./LinkedApps";
+import { linkedProblem, linkedStatus, linkedTargets, type LinkedTarget, type WorkChoice } from "./linkedWork";
+import { AppName, apps, type App } from "./LinkedApps";
 import { inviteOptions, linkState, latestLinkedReports } from "./RoomLinks";
 
 export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; ready?:App[]}) {
@@ -29,7 +30,7 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
     })}
     {room.links && inviteOptions(ready,room.links).map(target=>{
       const link=room.links?.find(l=>l.app===target), state=linkState(link);
-      const label=(state==="Linked" && (link?.task || reports.find(r=>r.app===target)?.text)) || state;
+      const label=(state==="Linked" && (linkedStatus(link) || link?.task || reports.find(r=>r.app===target)?.text)) || state;
       return <div key={target} className="rm-now-line" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>
         <AppName target={target} size={16}/><span title={label}>{label}</span>
       </div>;
@@ -39,18 +40,24 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
 }
 
 export function StartWork({room, initial, busy, error, close, start}: {
-  room: Room; initial: {target: Target; text: string}; busy: boolean; error: string;
-  close: () => void; start: (target: Target, text: string) => Promise<void>;
+  room: Room; initial: {target: Target | ""; linked?:LinkedTarget[]; text: string}; busy: boolean; error: string;
+  close: () => void; start: (choice: WorkChoice, text: string) => Promise<void>;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
   const [target, choose] = useState(initial.target);
+  const [linked, setLinked] = useState<LinkedTarget[]>(initial.linked ?? []);
+  const options = linkedTargets(room);
+  const problem = linkedProblem(room,linked);
   const [text, change] = useState(initial.text);
   const clean = text.trim();
   const invalid = invalidTask(clean);
-  const titles = {...names, both: room.members.length > 2 ? "All chats" : "Both chats"};
+  const titles = {...names, both: options.length ? room.members.length > 2 ? "All paired chats" : "Codex + Claude Code" : room.members.length > 2 ? "All chats" : "Both chats"};
   const selected = room.members.filter(m => target === "both" || seat(m) === target);
   const waiting = room.pendingStarts?.some(s => target === "both" || seat(s) === target);
-  const blocked = room.paused || room.members.length < 2 || room.members.some(m => m.connected === false);
+  const participants=[...selected.map(m=>titles[seat(m)]+" · "+m.id.slice(-6)),...linked.map(([app])=>apps[app])];
+  const blocked = room.paused || (!!target && (room.members.length < 2 || room.members.some(m => m.connected === false)));
+  const label = linked.length ? participants.length===1 ? "Start "+participants[0] : "Start "+participants.length+" agents" :
+    target==="both" ? room.members.length > 2 ? "Start all chats" : "Start both chats" : target ? "Start "+titles[target] : "Start task";
   useEffect(() => {
     const dialog = modal.current!;
     dialog.showModal();
@@ -59,27 +66,37 @@ export function StartWork({room, initial, busy, error, close, start}: {
   }, []);
   return <dialog ref={modal} className="rm-start-work" aria-label="Start work" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
     <h2>Start work</h2>
-    <small>{room.goal} · {room.members[0].cwd}</small>
+    <small>{room.goal}{room.members[0]?.cwd && " · "+room.members[0].cwd}</small>
     <fieldset disabled={busy}>
       <legend>Who should start?</legend>
-      <div>{(["both", ...room.members.map(seat)] as Target[]).map(p =>
-        <button type="button" key={p} aria-label={titles[p]} aria-pressed={target===p} onClick={()=>choose(p)}>
+      <div>{!room.chat_only && (["both", ...room.members.map(seat)] as Target[]).map(p =>
+        <button type="button" key={p} aria-label={titles[p]} aria-pressed={target===p} onClick={()=>choose(p===target && options.length ? "" : p)}>
           {p==="both" ? <>{harnessLogo("codex",15)}{harnessLogo("claude",15)}</> : harnessLogo(providerOf(p),17)}{titles[p]}
-        </button>)}</div>
+        </button>)}
+        {options.map(([app,revision])=>{
+          const picked=linked.some(([a])=>a===app);
+          const busyApp=room.links?.find(l=>l.app===app)?.work?.current;
+          return <button key={app} type="button" disabled={!!busyApp && !picked} aria-pressed={picked} aria-label={apps[app]}
+            onClick={()=>setLinked(picked ? linked.filter(([a])=>a!==app) : [...linked,[app,revision]])}>
+            <AppName target={app} size={17}/>{busyApp && " · Busy"}
+          </button>;
+        })}</div>
+        {!!options.length && <small>Select one or more agents. Click again to deselect.</small>}
     </fieldset>
-    <label>What should {target==="both" ? "they" : titles[target]} do?
+    <label>What should {participants.length===1 ? participants[0].split(" · ")[0] : "they"} do?
       <textarea disabled={busy} value={text} onChange={e=>change(e.target.value)} rows={3}
-        placeholder="For example, Codex builds the settings page and Claude reviews the changes."/>
+        placeholder="For example, check the checkout totals and report any differences."/>
     </label>
-    <small>Shared with the crew. Only {selected.map(m=>titles[seat(m)]+" · "+m.id.slice(-6)).join(", ")} will receive the start request. Normal tool permissions apply.</small>
+    <small aria-live="polite">{participants.length ? "Shared with the crew. Sending to "+participants.join(", ")+". Normal permissions apply." : "Choose at least one agent."}</small>
+    {!!linked.length && <small>Linked apps pick up tasks at check-in. Any chat sharing the connection can collect the task. Check the project in each app.</small>}
     {invalid && <p role="alert">Use one line of up to 1,000 bytes without credentials.</p>}
-    {blocked ? <p role="alert">Reconnect all chats and resume sharing first.</p> :
+    {problem ? <p role="alert">{problem}</p> : blocked ? <p role="alert">Reconnect all chats and resume sharing first.</p> :
       waiting ? <p role="alert">A selected chat has a pending start. Wait for pickup or cancel it first.</p> :
       error && <p role="alert">{error}</p>}
     <div className="rm-actions">
       <Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
-      <Button disabled={busy || blocked || waiting || invalid || !clean} onClick={()=>start(target,clean)}>
-        {target==="both" ? room.members.length > 2 ? "Start all chats" : "Start both chats" : "Start " + titles[target]}
+      <Button key={label} disabled={busy || blocked || waiting || invalid || !clean || !!problem || !participants.length} onClick={()=>start({target,linked_targets:linked},clean)}>
+        {label}
       </Button>
     </div>
   </dialog>;

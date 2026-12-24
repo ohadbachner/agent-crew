@@ -20,7 +20,7 @@
   padding: 22px; box-shadow: 0 18px 55px #0002;
 }
 .rm-start-work::backdrop { background: #10141865; }
-.rm-start-work[open] { display: grid; gap: 12px; }
+.rm-start-work[open] { display: grid; height: fit-content; align-content: start; gap: 15px; }
 .rm-start-work > small:first-of-type { margin-top: -8px; }
 .rm-start-work fieldset { padding: 0; margin: 4px 0 0; border: none; }
 .rm-start-work legend, .rm-start-work label { font-size: 13px; font-weight: 570; padding: 0; }
@@ -36,6 +36,8 @@
 }
 .rm-start-work textarea:focus-visible { outline: 2px solid var(--ok); }
 .rm-start-work [role=alert] { color: var(--warn); font-size: 13px; }
+.rm-start-work .rm-actions > button { min-width: max-content; }
+.rm-start-work fieldset > small { display:block; margin-top:8px; }
 .rm-start-work .rm-actions { justify-content: end; margin-top: 5px; }
 .rm-from-message { margin-top: 6px; font-size: 12px; }
 @container (max-width: 850px) {
@@ -54,4 +56,10 @@
 
 @container mission (min-width: 590px) and (max-width: 1100px) {
   .rm-now-list[data-four=true] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+
+@media (max-width: 340px) {
+  .rm-start-work[open] { gap: 10px; padding:12px; }
+  .rm-start-work .rm-actions { position:sticky; bottom:-12px; padding:8px 0; background:var(--panel); }
+  .rm-start-work .rm-actions > button { padding-inline:8px; }
 }

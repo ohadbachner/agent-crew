@@ -197,14 +197,39 @@ approval_mode = "approve"
   const ask=async (call,args)=>JSON.parse((await call(args)).content[0].text);
   assert.equal((await ask(devin,{action:"check"})).chat,undefined);
   await tell("devin-chat");
+  const incoming = ask(devin,{action:"wait"});
+  await new Promise(resolve=>setTimeout(resolve,150));
   await tell("devin-message");
-  const [message]=(await ask(devin,{action:"check"})).chat.awaitingYourReply;
+  const [message]=(await incoming).chat.awaitingYourReply;
   assert.equal(message.text,"Did checkout pass?");
   const answer={action:"reply",reply_to:message.id,text:"Yes, all of it"};
   assert.equal((await other(answer)).isError,true);
   assert.deepEqual((await ask(devin,answer)).chat.awaitingYourReply,[]);
   assert.equal((await devin(answer)).isError,true);
   assert.equal((await ask(other,{action:"check"})).chat,undefined);
+  // Two linked processes wait without blocking each other or the owner.
+  const inboxes=[other,devin].map(call=>ask(call,{action:"wait"}));
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert.deepEqual(await tell("linked-start"),{});
+  const offers=await Promise.all(inboxes);
+  assert.equal((await ask(links[2],{action:"check"})).pendingWork,undefined);
+  const ids=offers.map(v=>v.pendingWork.id);
+  assert.notEqual(ids[0],ids[1]);
+  for(const [i,call] of [other,devin].entries()) {
+    assert.equal(offers[i].userTask,undefined);
+    assert.equal((await call({action:"pickup",reply_to:ids[1-i]})).isError,true);
+    const pickup={action:"pickup",reply_to:ids[i]};
+    const result=await ask(call,pickup);
+    assert.equal(result.userTask.for,["antigravity","devin"][i]);
+    assert.equal(result.userTask.text,"Check the receipt totals");
+    assert.equal(result.mission,undefined);
+    assert.equal((await call(pickup)).isError,true);
+    assert.equal((await call({action:"update",reply_to:ids[i],text:"Checking receipts"})).isError,false);
+    assert.equal((await ask(call,{action:"finish",reply_to:ids[i],text:"Totals verified"})).finished,ids[i]);
+  }
+  assert.deepEqual(JSON.parse(saved()).rooms[0].entries.filter(e=>e.kind==="linked_work").map(e=>e.delivery),["finished","finished"]);
+  const waiting=other({action:"wait"});
   await tell("pause-fixture");
+  assert.equal((await waiting).isError,true);
   for(const call of links) assert.equal((await call({action:"check"})).isError,true);
 });

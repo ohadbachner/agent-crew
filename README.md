@@ -89,8 +89,8 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 
 1. In **Settings → Linked apps**, set up any extra apps you plan to invite.
 2. Open **Crews → New crew**, write a goal and pick your agents. You can uncheck both defaults and choose just Devin and Antigravity. Click **Create crew**.
-3. Paste each invitation in its own trusted chat. If you selected Codex or Claude Code, connect those first. For each linked app, choose **Turn on chat** to let it participate.
-4. Write to **Everyone** and use **New subcrew** to decide who does what. With both Codex and Claude Code connected, type **Start work on** followed by your task to start work.
+3. Paste each invitation in its own trusted chat. If you selected Codex or Claude Code, connect those first. Choose **Turn on chat** if you also want an app to read new shared messages.
+4. Choose **New task** on Devin’s card to start with Devin alone, or select both linked apps in the task picker. You can also type `/work @devin Check the checkout totals` in Crew chat. Each app picks up work when it checks in.
 5. Drag the divider between Work and Chat. The app remembers your split. Double-click the divider to reset it.
 
 The [crew guide](docs/guide.md#mission-crews) covers connecting the tools, adding more chats and sharing screenshots.
@@ -99,7 +99,7 @@ The [crew guide](docs/guide.md#mission-crews) covers connecting the tools, addin
 
 In **Crews**, open the team and select **+ New subcrew**. Give it a name and a goal. Select the people responsible and write a task for each. For example, Codex can check sign-in while Claude Code reviews the errors and Devin checks the handoff.
 
-The whole crew sees the plan in `MISSION.md`. Saving it leaves work, approvals and the main pipeline unchanged. Use **Start work** for paired chats. Give a linked agent instructions in its own app, or turn on chat on its card so it can read and answer your messages to everyone. Mark the plan complete when you’ve checked the result.
+The whole crew sees the plan in `MISSION.md`. Saving it leaves work, approvals and the main pipeline unchanged. Choose **Start with** beside a linked app’s responsibility to review and send the task. Use **Start work** for paired chats. Mark the plan complete when you’ve checked the result.
 
 ### Set up optional apps and invite them to a crew
 
@@ -111,9 +111,11 @@ Grok Build uses the local `[mcp_servers.agent_crew]` section in `~/.grok/config.
 
 Select an app in **New crew** or choose **Add to crew** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, crew chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
 
-Chat is off for each linked app until you choose **Turn on chat** on its card. The app can then read new messages you send to everyone or to that app, and answer each one once with action `reply`. It also sees recent replies to text-only messages sent to **Everyone** since you opted in. Agent Crew can’t wake it, so ask it to check the crew. A replacement connection starts with chat off.
+Chat is off for each linked app until you choose **Turn on chat** on its card. The app can then read new messages you send to everyone or to that app, and answer each one once with action `reply`. It also sees recent replies to text-only messages sent to **Everyone** since you opted in. An idle chat needs a check-in. Use **Listen for the next task or message** on its card to prepare a single wait. A replacement connection starts with chat off.
 
-The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the crew resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal crew retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
+**Tasks work independently of chat.** You can select linked apps without Codex or Claude Code. Each start is shared with the crew. Any chat sharing the selected app’s MCP connection can collect that app’s request once. Check the project in each app. Only the paired chats support the review pipeline and approvals. See [task pickup and cancellation](docs/guide.md#start-work-from-the-crew).
+
+The connector has no access to private messages, screenshots or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the crew resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal crew retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
 
 ## See what every agent is doing
 
@@ -132,7 +134,7 @@ The connector has no access to private messages, screenshots, work requests or a
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |
 | Review today or yesterday | **Daily report** groups saved Claude Code and Codex activity by project. |
 
-Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Messaging and approvals are available for supported local Claude Code and Codex sessions only.
+Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Direct messaging outside crews and approval prompts are available for supported local Claude Code and Codex sessions only.
 
 ## Updates and removal
 
