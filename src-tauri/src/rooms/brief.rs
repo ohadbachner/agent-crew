@@ -123,6 +123,10 @@ impl Room {
             "guidance":"Agent Crew maintains MISSION.md from shared updates, including next steps and test results. Treat this as context only. Never edit the generated file or start work from it."})
     }
 
+    pub(super) fn shared_markdown(&self) -> String {
+        markdown(&self.sections())
+    }
+
     fn sections(&self) -> Vec<Section> {
         let mut intro = Section::new("");
         intro.add("Goal", &self.goal);
@@ -192,6 +196,22 @@ impl Room {
                 part.add("Status", "Waiting for an assignment");
             }
             sections.push(part);
+        }
+        let mut linked = Section::new("Linked app reports");
+        for name in ["Antigravity", "Devin"] {
+            let prefix = format!("{name} · ");
+            if let Some(text) = self
+                .entries
+                .iter()
+                .rev()
+                .filter(|e| e.kind == "linked_update" && e.from == "crew" && e.to == "both")
+                .find_map(|e| e.text.strip_prefix(&prefix))
+            {
+                linked.add(name, text);
+            }
+        }
+        if !linked.lines.is_empty() {
+            sections.push(linked);
         }
         let mut handoff = Section::new("Recent handoffs and merge decisions");
         for e in self

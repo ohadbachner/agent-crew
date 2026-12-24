@@ -94,6 +94,14 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 
 The [room guide](docs/guide.md#mission-rooms) covers connecting the tools, adding more chats and sharing screenshots.
 
+### Link Antigravity or Devin Local
+
+In a paired room, open **Linked apps**. Choose **Set up** for [Antigravity](https://antigravity.google/docs/mcp/) or [Devin Local in Devin Desktop](https://docs.devin.ai/desktop/devin-local/customizations). This adds the Agent Crew MCP tool to an empty user configuration. If you already have servers, the panel shows the entry to add alongside them. Refresh MCP servers in the other app.
+
+Choose **Invite**, then paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Reports appear in Recent activity, room chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
+
+The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Disconnect an app in **Linked apps** or pause the room to revoke access. A link expires after an hour of inactivity and ends when Agent Crew restarts. If the other app restarts its MCP process, issue a new invite. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
+
 ## See what every agent is doing
 
 1. Start a session in your coding tool. Agent Crew reads local activity automatically, even without a room. If it looks empty, select **All** and widen the time window.

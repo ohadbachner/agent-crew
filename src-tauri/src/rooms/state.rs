@@ -226,6 +226,8 @@ pub struct Room {
     #[serde(skip)]
     pub(super) pipeline: Option<Pipeline>,
     #[serde(skip)]
+    pub(super) links: Vec<super::links::Link>,
+    #[serde(skip)]
     helper_invite: Option<(String, Instant)>,
     #[serde(skip)]
     pub(super) starts: Vec<super::work::Start>,
@@ -419,6 +421,7 @@ impl Rooms {
             requests: vec![],
             team: None,
             pipeline: None,
+            links: Vec::new(),
             helper_invite: None,
             starts: vec![],
             merges: vec![],
@@ -431,6 +434,7 @@ impl Rooms {
 
     pub fn expire(&mut self) {
         for room in &mut self.0 {
+            room.links.retain(super::links::Link::valid);
             room.expire_starts();
             room.expire_merges();
             if room
@@ -693,11 +697,14 @@ impl Rooms {
         match a.action.as_str() {
             "pause" => {
                 room.paused = true;
+                room.links.clear();
                 room.starts.clear();
                 room.cancel_merges();
                 room.clear_architect_invite();
                 room.helper_invite = None;
             }
+            "link_app" => room.edit_link(&a.target, true)?,
+            "unlink_app" => room.edit_link(&a.target, false)?,
             "invite_helper" if !room.paused => {
                 if room.members.len() >= 2 + HELPERS.len() {
                     return Err("A room holds up to three more Claude Code chats.");
@@ -830,6 +837,7 @@ impl Room {
         let name = label(&member.name);
         self.helper_invite = None;
         self.paused = true;
+        self.links.clear();
         self.starts.clear();
         self.cancel_merges();
         self.clear_architect_invite();
@@ -978,6 +986,7 @@ impl Room {
                 .pipeline
                 .or_else(|| Pipeline::resume(saved.team.as_ref())),
             team: saved.team,
+            links: Vec::new(),
             helper_invite: None,
             starts: vec![],
             merges: vec![],

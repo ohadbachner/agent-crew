@@ -153,4 +153,44 @@ approval_mode = "approve"
   assert.deepEqual(stored.members.map(m => m.name), ["codex", "claude", "claude-2"]);
   assert.ok(stored.team.parts.every(p => p.done));
   assert.deepEqual(stored.pipeline.evidence.map(e => [e.step, e.by]), [["build", "codex"], ["test", "claude"]]);
+
+  // Exercise the installed stdio protocol against the same temporary room.
+  // No external app, model, account or global config participates.
+  function companion(name) {
+    const child=spawn(app, ["--mission-link", name], {cwd:home,env});
+    children.push(child);
+    const replies=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+    let id=0;
+    return async (method, params={}) => {
+      child.stdin.write(JSON.stringify({jsonrpc:"2.0",id:++id,method,params})+"\n");
+      const msg=JSON.parse((await replies.next()).value);
+      assert.equal(msg.id,id);
+      return msg.result;
+    };
+  }
+  const links=[];
+  for(const name of ["antigravity","devin"]) {
+    const send=companion(name);
+    const call=args=>send("tools/call",{name:"mission_link",arguments:args});
+    const {code}=await tell(name);
+    assert.ok(code && !saved().includes(code));
+    assert.equal((await send("initialize",{protocolVersion:"2025-06-18"})).protocolVersion,"2025-06-18");
+    assert.deepEqual((await send("tools/list")).tools.map(t=>t.name),["mission_link"]);
+    assert.equal((await call({action:"check"})).isError,true);
+    const joined=await call({action:"join",code});
+    assert.equal(joined.isError,false,JSON.stringify(joined));
+    assert.match(joined.content[0].text,/Test discounts/);
+    assert.doesNotMatch(joined.content[0].text,/userTask|session|helperInvite/);
+    assert.equal((await call({action:"update",text:name+" checked checkout"})).isError,false);
+    links.push(call);
+  }
+  const file=readFileSync(join(home, "Library/Application Support/com.sizo.agentcrew/rooms/missions",room,"MISSION.md"),"utf8");
+  for(const call of links) {
+    const {mission}=JSON.parse((await call({action:"check"})).content[0].text);
+    assert.ok(file.includes(mission));
+    assert.match(mission,/antigravity checked checkout/);
+    assert.match(mission,/devin checked checkout/);
+  }
+  await tell("pause-fixture");
+  for(const call of links) assert.equal((await call({action:"check"})).isError,true);
 });

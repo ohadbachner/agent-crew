@@ -372,3 +372,22 @@ test("milestones fit in a single room update and use one line each", async () =>
     assert.ok(roadmapError(invalid),invalid);
   }
 });
+
+test("linked apps are optional and only their shared reports appear in Recent activity", () => {
+  const room = {...fixture(),links:[],entries:[
+    {id:1,from:"crew",to:"both",kind:"linked_update",at:Date.now()-3600001,text:"Devin · out of date"},
+    {id:2,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Devin · public report"},
+    {id:3,from:"you",to:"codex",kind:"message",at:Date.now(),text:"Antigravity · private note"},
+    {id:4,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Antigravity · tested the build"},
+    {id:5,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Antigravity · latest build"},
+  ].map(e=>({...e,delivery:"room"}))};
+  const html=show(room);
+  assert.match(html,/Linked apps/);
+  assert.match(html,/Antigravity &amp; Devin/);
+  const latest=html.match(/<ol aria-label="Latest from linked apps">(.+?)<\/ol>/s)[1];
+  assert.match(latest,/public report/);
+  assert.match(latest,/latest build/);
+  assert.doesNotMatch(latest,/private note|tested the build|out of date/);
+  assert.match(show({...room,links:[{app:"devin",code:null,seconds:100}]}),/1 linked/);
+  assert.equal(ui.newActivity(room,3),2);
+});

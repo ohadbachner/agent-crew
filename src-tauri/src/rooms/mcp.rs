@@ -90,7 +90,7 @@ fn exchange(req: &Request) -> Result<Value, ConnectionError> {
     transfer(socket, req).map_err(|_| ConnectionError::Unconfirmed)
 }
 
-fn transfer(mut socket: UnixStream, req: &Request) -> io::Result<Value> {
+pub(super) fn transfer(mut socket: UnixStream, req: &impl Serialize) -> io::Result<Value> {
     socket.set_write_timeout(Some(TIMEOUT))?;
     socket.set_read_timeout(Some(TIMEOUT))?;
     writeln!(socket, "{}", serde_json::to_string(req)?)?;
@@ -107,7 +107,7 @@ fn transfer(mut socket: UnixStream, req: &Request) -> io::Result<Value> {
 }
 
 // An image travels as its own content item, so the model sees a picture.
-fn content(mut response: Value) -> Value {
+pub(super) fn content(mut response: Value) -> Value {
     if let Some(error) = response["error"].as_str() {
         return json!([{"type":"text","text":error}]);
     }
@@ -160,7 +160,7 @@ pub(super) fn revision() -> String {
     format!("{:x}", Sha256::digest(schema.to_string()))[..16].into()
 }
 
-fn handle(msg: &Value) -> Value {
+pub(super) fn handle(msg: &Value) -> Value {
     let id = &msg["id"];
     let result = match msg["method"].as_str().unwrap_or("") {
         "initialize" => {
@@ -196,6 +196,10 @@ fn handle(msg: &Value) -> Value {
 }
 
 pub fn stdio() -> io::Result<()> {
+    run(handle)
+}
+
+pub(super) fn run(handle: impl Fn(&Value) -> Value) -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     loop {
