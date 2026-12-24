@@ -40,7 +40,11 @@ export function chatIntent(room: Room, recipient: Target | undefined, draft: str
   if (recipient !== "both") return;
   const line = draft.trim();
   const slash = /^\/work(?: +(.+))?$/i.exec(line);
-  const spoken = !question.test(line) && start.exec(line);
+  // "With Claude" is unambiguous only in a paired room. Never include
+  // additional helpers in a request that explicitly named one partner.
+  const sentence = room.members.length === 2
+    ? line.replace(/^(start work) with (?:claude(?: code)?|codex) on /i, "$1 on ") : line;
+  const spoken = !question.test(line) && start.exec(sentence);
   if (!slash && !spoken) return;
 
   const plan: StartDraft = { roster: roster(room), target: "both", text: "" };

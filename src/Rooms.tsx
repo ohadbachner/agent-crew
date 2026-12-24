@@ -5,12 +5,14 @@ import { Button } from "./affect/button";
 import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
 import { chatIntent, startProblem, type ChatIntent } from "./roomChatWork";
-import { connectionLabel, localChat, recentSteps, sharedAssignment, workReport } from "./roomWork";
+import { activityByChat, connectionLabel, localChat, sharedAssignment, workReport } from "./roomWork";
 import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
 import { ReviewSetup, Reviews, type Request } from "./Reviews";
 import type { Agent } from "./types";
 import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
+import { RoomPipeline } from "./RoomPipeline";
+import type { Pipeline } from "./pipelineView";
 
 import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target } from "./roomTeam";
 type Chat = { provider: Provider; id: string; cwd: string };
@@ -21,6 +23,7 @@ export type Room = {
   architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
   paused: boolean; pending: number | null;
   requests?: number[];
+  pipeline?: Pipeline | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
   pendingStarts?: {entry:number; provider:Provider; name?:Seat; secondsLeft:number}[];
@@ -153,7 +156,7 @@ function Link() {
 
 type WorkProps = { room: Room; post: Post; disabled: boolean };
 
-function Person({ member: m, agents, room, post, disabled, shared }: WorkProps & { member: Member; agents: Agent[]; shared: boolean }) {
+function Person({ member: m, agents, room, post, disabled, shared, inActivity }: WorkProps & { member: Member; agents: Agent[]; shared: boolean; inActivity: boolean }) {
   const key = seat(m);
   const agent = localChat(m, agents);
   const latest = agent?.files.at(-1);
@@ -188,7 +191,7 @@ function Person({ member: m, agents, room, post, disabled, shared }: WorkProps &
     <div className="rm-work-body">
       {headline ? <h3 className={expanded ? "" : "rm-progress"}>{headline}</h3> :
         !excerpt && !m.done && <p className="rm-empty">{shared || pickup ? "Waiting for an update" : "No task assigned"}</p>}
-      {excerpt && date && <div className="rm-report">
+      {excerpt && date && (!inActivity || expanded) && <div className="rm-report">
         <small>{label} · <time title={date.toLocaleString()}>{date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time></small>
         <p className={expanded ? "" : "rm-progress"}>{excerpt.text}</p>
       </div>}
@@ -319,16 +322,32 @@ function TeamControls({room, post, disabled}: WorkProps) {
   </>;
 }
 
-function Activity({room, agents}: {room: Room; agents: Agent[]}) {
-  const steps = recentSteps(room, agents);
-  if (!steps.length) return null;
+function Activity({rows, showReport}: {rows: ReturnType<typeof activityByChat>; showReport: (id:number) => void}) {
+  const [expanded, expand] = useState(false);
+  const history = rows.flatMap(row => row.earlier).sort((a,b) => b.at - a.at);
+  const time = (at: number) => <time dateTime={new Date(at).toISOString()}>
+    {new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}
+  </time>;
   return <section className="rm-steps" aria-label="Recent activity">
-    <header><h3>Recent activity</h3><small>On this Mac · Last hour</small></header>
-    <ol>{steps.map(({provider, label, at}, i) => <li key={i}>
-      <time>{new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}</time>
-      <strong>{harnessLogo(providerOf(provider),15)}{names[provider]}</strong>
+    <header><h3>Recent activity</h3><small>Last hour</small>
+      {!!history.length && <button type="button" className="personal-link" aria-expanded={expanded}
+        onClick={()=>expand(!expanded)}>{expanded ? "Show latest" : "Show history"}</button>}
+    </header>
+    <ol aria-label="Latest by chat">{rows.map(({provider, label, at, report}) => <li key={provider}>
+      <strong>{harnessLogo(providerOf(provider),17)}{names[provider]}</strong>
       <span>{label}</span>
+      {at !== undefined && time(at)}
+      {report && <button type="button" className="rm-latest"
+        title={"Show update from " + new Date(report.at).toLocaleTimeString() + " in room chat"}
+        onClick={()=>showReport(report.id)}><span className="rm-progress">{report.text}</span>
+        <svg width="14" height="14" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 3h12v8H8l-4 3v-3H2z"/></svg></button>}
     </li>)}</ol>
+    {expanded && history.length > 0 && <ol aria-label="Earlier actions">{history.map(({provider,label,at},i)=>
+      <li key={i} data-history="true">
+        <strong>{harnessLogo(providerOf(provider),15)}{names[provider]}</strong>
+        <span>{label}</span>{time(at)}
+      </li>)}</ol>}
   </section>;
 }
 
@@ -338,12 +357,15 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
   const connected = !room.paused && room.members.every(m => m.connected !== false);
   const requests = openRequests(room);
   const shared = sharedAssignment(room);
+  const rows = activityByChat(room, agents);
   return <>
+    <RoomPipeline key={room.pipeline?.task ?? "empty"} room={room} openEntry={showRequest}/>
+    <Activity rows={rows} showReport={showRequest}/>
     {shared && <SharedTask key={shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
-      {room.members.map(m => <Person key={draftKey(room, seat(m))} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
+      {room.members.map((m,i) => <Person key={draftKey(room, seat(m))} inActivity={!!rows[i].report} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
     </div>
     <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
@@ -369,7 +391,6 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
       <small>{requests.length ? "Close the request before switching roles." : "Switching roles keeps each chat’s task and returns assignments to you."}</small>
     </div>}
     </section>
-    <Activity room={room} agents={agents}/>
   </>;
 }
 
@@ -585,7 +606,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   function openChat(id?: number) {
     hideChat(undefined);
     setSearch(null);
-    showHistory(false);
+    showHistory(!!id && !visibleEntries(room,false,"").some(e=>e.id === id));
     following.current = !id;
     requestAnimationFrame(() => {
       const row = id ? timeline.current?.querySelector<HTMLElement>(`[data-entry="${id}"]`) : null;
@@ -604,7 +625,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
   };
   return <article className="rm-active" ref={shell} data-last={lastId ?? 0}>
     <div className="rm-title">
-      <div><div className="rm-heading">Mission</div><h2 aria-live="polite">{room.goal}</h2>
+      <div><h2 aria-live="polite">{room.goal}</h2>
         <small>{room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
       </div>
       <div className="rm-actions">
@@ -684,7 +705,7 @@ export function Mission({ room, agents, send, command }: {room: Room; agents: Ag
         {!room.entries.length && !search?.trim() && <p className="rm-note">Ask a question or type “Start work on…” followed by a task.</p>}
         {!recent.length && search?.trim() && <p className="rm-note">No messages match your search.</p>}
         {recent.map(e=><div key={e.id} className="rm-entry" data-entry={e.id} data-pending={requestIds(room).includes(e.id)}
-          tabIndex={requestIds(room).includes(e.id) ? -1 : undefined}
+          tabIndex={requestIds(room).includes(e.id) || e.kind === "update" ? -1 : undefined}
           ref={node => {
             if (e.id === lastId) latest.current = node;
           }}>

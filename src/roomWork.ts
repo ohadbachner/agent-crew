@@ -39,8 +39,14 @@ function observedAction(name: string) {
       return "Editing files";
     case "Read": case "Grep": case "Glob": case "read_file":
       return "Inspecting files";
-    case "Bash": case "exec_command": case "shell_command":
+    case "Bash": case "exec_command": case "shell_command": case "write_stdin":
       return "Using the terminal";
+    case "exec": case "functions.exec": case "js":
+      return "Running a step";
+    case "view_image":
+      return "Inspecting an image";
+    case "web__run": case "WebSearch": case "WebFetch":
+      return "Checking a source";
     case "mcp__agent_crew__mission":
       return "Checking the room";
   }
@@ -74,18 +80,59 @@ export function sharedAssignment(room: Room) {
 export function recentSteps(room: Room, agents: Agent[], now = Date.now()) {
   if (room.paused) return [];
   return room.members.flatMap(member => {
+    if (member.connected === false) return [];
     const agent = localChat(member, agents);
-    const since = Math.max(assignment(room, member)?.at ?? 0, now - 60 * 60_000);
-    const rows: { provider: Seat; label: string; at: number }[] = [];
+    const task = assignment(room, member);
+    const joinId = member.since;
+    const joined = joinId ? room.entries.find(e => e.id >= joinId)?.at : undefined;
+    const since = Math.max(task?.at ?? 0, joined ?? 0, now - 60 * 60_000);
+    const provider = seat(member);
+    const observations: { provider: Seat; label: string; at: number }[] = [];
     for (const event of agent?.events ?? []) {
       const label = observedAction(event.name);
-      if (!label || !(event.ts >= since && event.ts <= now)) continue;
-      const last = rows.at(-1);
-      if (last?.label === label && event.ts - last.at < 60_000) last.at = event.ts;
-      else rows.push({ provider: seat(member), label, at: event.ts });
+      if (label && event.ts >= since && event.ts <= now) observations.push({ provider, label, at:event.ts });
     }
-    return rows;
-  }).sort((a,b) => b.at - a.at).slice(0, 6);
+    // Use shared events even when a tool isn't recognized or this Mac
+    // has no local logs for that chat. Never surface direct messages.
+    const after = task?.id ?? (member.since ?? 1) - 1;
+    for (const entry of room.entries) {
+      if (entry.from !== provider || entry.to !== "both" || entry.kind !== "update" ||
+          entry.id <= after || !(entry.at >= since && entry.at <= now)) continue;
+      observations.push({ provider, at:entry.at, label:"Reported progress" });
+    }
+    const rows: typeof observations = [];
+    for (const row of observations.sort((a,b) => a.at - b.at)) {
+      if (rows.at(-1)?.label === row.label) rows.pop();
+      rows.push(row);
+    }
+    // Limit each chat independently. A busy teammate cannot push out
+    // someone else's most recent step.
+    return rows.slice(-6);
+  }).sort((a,b) => b.at - a.at);
+}
+
+// A progress note is a deliberate, shared report. Keep its time distinct
+// from the latest local action, which may be several minutes newer.
+export function recentReport(room: Room, member: Member, now: number) {
+  if (room.paused || member.connected === false) return;
+  const report = workReport(room, member)?.entry;
+  if (report?.kind === "update" && report.at <= now && report.at >= now - 60 * 60_000) return report;
+}
+
+export function activityByChat(room: Room, agents: Agent[], now = Date.now()) {
+  const steps = recentSteps(room, agents, now);
+  return room.members.map(member => {
+    const provider = seat(member);
+    const history = steps.filter(s => s.provider === provider);
+    const current = nowLine(room, member, agents, now);
+    const fallback = member.connected === false ? "Disconnected" : current.label.split(" · ", 1)[0];
+    const latest = member.connected === false || room.paused ? undefined : history[0];
+    return {
+      provider, at: latest?.at, report: recentReport(room, member, now),
+      label: latest?.label ?? (fallback === "Activity unavailable" || fallback === "Last update" ? "No recent steps recorded" : fallback),
+      earlier: latest ? history.slice(1) : [],
+    };
+  });
 }
 
 // Prefer a recent work report to an old one. Only a verified peer exchange
