@@ -4,12 +4,13 @@ import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-let server, ui;
+let server, ui, work;
 before(async () => {
   globalThis.location = { search: "?mock" };
   server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false },
     esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true } });
   ui = await server.ssrLoadModule("/src/Rooms.tsx");
+  work = await server.ssrLoadModule("/src/roomWork.ts");
 });
 after(async () => { delete globalThis.location; await server?.close(); });
 
@@ -23,8 +24,7 @@ function fixture() {
     pending: 7 };
 }
 
-function show(room) {
-  const agents = [{ id: "worker", source: "claude", cwd: "/project", files: ["src/expiry.ts"] }];
+function show(room, agents = [{ id: "worker", source: "claude", cwd: "/project", files: ["src/expiry.ts"] }]) {
   return renderToStaticMarkup(createElement(ui.Mission, { room, agents, send: async () => {} }));
 }
 
@@ -121,10 +121,13 @@ test("a restored room names the missing chat and cannot resume without it", () =
   assert.doesNotMatch(ready, /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume/);
 });
 
-test("diagram follows the last speaker, assignments stay with the user and the Architect seat starts empty", () => {
+test("work view replaces counts and the shared task picker, assignments stay with the user", () => {
   const room = fixture();
   const html = show(room);
-  for (const label of ["Claude Code → Codex · Review requested", "You assign work", "Waiting for your assignment",
+  assert.doesNotMatch(html, /rm-flow|Assign to|Roles and assignments/);
+  assert.match(show({...room,conflicts:[]}), /Claude Code requested a review from Codex/);
+  for (const label of ["Choose who edits the shared files", "You assign work", "Review for Claude Code",
+    "Assign task for Codex", "Change task for Claude Code",
     "Close request", "Open seat", "Read only", "Invite a chat"]) assert.ok(html.includes(label),label);
   const invited = show({ ...room, architect_code: "ACACACACACAC" });
   assert.match(invited,/Join Agent Crew ACACACACACAC/);
@@ -214,4 +217,73 @@ test("drafts are isolated by room and recipient and late delivery cannot erase a
   assert.equal(drafts.read("b").values.claude.text, "Other room");
   drafts.retain(new Set(["b"]));
   assert.equal(drafts.read("a"), undefined);
+});
+
+test("a chat's local work needs its exact session and never includes raw prompts or tool text", () => {
+  const room = fixture();
+  const m = room.members[0];
+  const a = { source:m.provider, id:m.id, cwd:m.cwd, status:"active", files:[],
+    events:[{name:"apply_patch",ts:Date.now(),summary:"SECRET argument"}],
+    lastActivity:"SECRET transcript",lastPrompt:"SECRET prompt",title:"SECRET title",error:"SECRET details" };
+  const html = show(room, [a]);
+  assert.match(html, /Editing files/);
+  assert.doesNotMatch(html, /SECRET/);
+  for (const other of [{id:"other"}, {source:"claude"}, {cwd:"/other"}]) {
+    assert.equal(work.localChat(m,[{...a,...other}]), undefined);
+  }
+  assert.equal(work.localChat(m,[a,a]), undefined);
+  assert.equal(work.localChat(m,[{...a,status:"done",statusReason:"Outside the selected window"}]), undefined);
+  assert.doesNotMatch(show({...room, members:[{...m,connected:false},room.members[1]]},[a]), /Editing files/);
+  assert.equal(work.workStatus(m, {...a, status:"done"}).label,"Turn finished");
+  assert.equal(work.workStatus(m, {...a, status:"waiting",statusReason:"Waiting for permission"}).label,"Needs permission");
+  assert.equal(work.workStatus(m, {...a, status:"failed"}).label,"Turn failed");
+  assert.equal(work.workStatus(m, {...a, status:"idle",running:true}).label,"Idle");
+  assert.equal(work.workStatus(m,a,Date.now()+31_000).label,"Working");
+  assert.equal(work.workStatus(m,{...a, lastInputAt:Date.now()+1}).label,"Working");
+  assert.equal(work.workStatus(m, {...a, events:[{name:"SECRET",ts:Date.now()}]}).label,"Working");
+});
+
+test("a new assignment supersedes earlier reports and private messages never become work reports", () => {
+  const room = {...fixture(), pending:null, conflicts:[]};
+  const m = room.members[0];
+  const update = {id:6,kind:"update",from:"codex",to:"both",text:"First pass",delivery:"room",at:1};
+  room.entries.unshift(update);
+  const reply = {id:8,kind:"reply",from:"codex",to:"claude",reply_to:7,text:"Rechecked the fix",delivery:"room",at:2};
+  room.entries.push(reply, {...reply,id:9,to:"you",text:"PRIVATE"}, {...reply,id:10,to:"both",text:"PUBLIC CHAT"});
+  assert.equal(work.workReport(room,m).entry,reply);
+  const summary = show(room).split("rm-thread")[0];
+  assert.match(summary,/Last review reply/);
+  assert.doesNotMatch(summary,/First pass|PRIVATE|PUBLIC CHAT/);
+  room.entries.push({...reply,id:11,from:"you",kind:"task",to:"codex",text:"New work"});
+  m.task="New work";
+  room.entries.push({...reply,id:12,text:"Reply to previous assignment"});
+  assert.equal(work.workReport(room,m),undefined);
+  assert.match(show(room),/Change task for Codex/);
+  room.entries.push({...update,id:13,text:"Checking the new task"});
+  assert.equal(work.workReport(room,m).entry.id,13);
+});
+
+test("show the outstanding request even after chat activity, and clear it on closure", () => {
+  const room = {...fixture(), conflicts:[]};
+  room.entries.push(...Array.from({length:12},(_,i)=>({id:i+8,kind:"say",from:"codex",to:"claude",text:"Other work"})));
+  assert.equal(work.connectionLabel(room),"Claude Code requested a review from Codex");
+  room.entries[0].kind="ask";
+  assert.equal(work.connectionLabel(room),"Claude Code asked Codex a question");
+  assert.match(work.connectionLabel({...room,paused:true}),/paused/);
+  assert.match(work.connectionLabel({...room,conflicts:["src/cart.ts"]}),/Choose/);
+  room.pending=null;
+  assert.equal(work.connectionLabel(room),"Chats paired");
+});
+
+test("a review still links to the open request while each side keeps its own progress", () => {
+  const room = {...fixture(),conflicts:[]};
+  room.members[0].task = "Implement pricing";
+  room.entries.unshift({id:6,kind:"update",at:0,from:"codex",to:"both",text:"Pricing tests ready",delivery:"room"});
+  const html = show(room);
+  const workView = html.split('aria-label="Work by chat"')[1].split('class="rm-thread"')[0];
+  assert.match(workView, /Pricing tests ready/);
+  assert.match(workView, /Claude Code requested a review from Codex/);
+  assert.match(workView, /View request/);
+  assert.doesNotMatch(workView, /Refunds/);
+  assert.doesNotMatch(show({...room,pending:null}), /View request/);
 });

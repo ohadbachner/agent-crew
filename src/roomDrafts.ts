@@ -34,9 +34,10 @@ export function createDrafts<T extends string>() {
   function retain(active: Set<string>) {
     for (const id of rooms.keys()) if (!active.has(id)) rooms.delete(id);
   }
-  function useDraft(id: string, initial: T) {
+  function useDraft(id: string, initial: T, mode: "select" | "fixed" = "select") {
     const state = useSyncExternalStore(subscribe, () => read(id), () => undefined);
-    const target = state?.target ?? initial;
+    // Two task editors can be open together. Neither follows the other one's focus.
+    const target = mode === "fixed" ? initial : state?.target ?? initial;
     const draft = state?.values[target];
     return {
       target, text: draft?.text ?? "",
