@@ -705,7 +705,7 @@ impl Rooms {
         match a.action.as_str() {
             "pause" => {
                 room.paused = true;
-                room.links.clear();
+                room.suspend_links();
                 room.starts.clear();
                 room.cancel_merges();
                 room.clear_architect_invite();
@@ -847,7 +847,7 @@ impl Room {
         let name = label(&member.name);
         self.helper_invite = None;
         self.paused = true;
-        self.links.clear();
+        self.suspend_links();
         self.starts.clear();
         self.cancel_merges();
         self.clear_architect_invite();
@@ -863,6 +863,7 @@ impl Room {
 
     pub(super) fn saved(&self) -> Option<SavedRoom> {
         (self.members.len() >= 2).then(|| SavedRoom {
+            seats: self.saved_links(),
             plan: self.plan.clone(),
             id: self.id.clone(),
             goal: self.goal.clone(),
@@ -998,7 +999,7 @@ impl Room {
             requests: vec![],
             pipeline,
             team: saved.team,
-            links: Vec::new(),
+            links: super::links::Link::restore(saved.seats, saved.next),
             helper_invite: None,
             starts: vec![],
             merges: vec![],

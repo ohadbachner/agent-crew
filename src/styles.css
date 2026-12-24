@@ -505,3 +505,4 @@ a { color: var(--accent); cursor: pointer; }
   user-select: text; overflow-wrap: anywhere;
 }
 .mini .linked-choice { flex-direction: column; align-items: flex-end; gap: 5px; }
+.linked-core summary { font-weight: 600; padding: 14px 0; cursor: pointer; }

@@ -390,7 +390,7 @@ test("linked apps are optional and only their shared reports appear in Recent ac
   assert.match(latest,/public report/);
   assert.match(latest,/latest build/);
   assert.doesNotMatch(latest,/private note|tested the build|out of date/);
-  assert.match(show({...room,links:[{app:"devin",code:null,seconds:100}]}),/1 linked/);
+  assert.match(show({...room,links:[{app:"devin",code:null,status:"linked"}]}),/Devin work/);
   assert.equal(ui.newActivity(room,3),2);
 });
 
@@ -404,9 +404,34 @@ test("settings offer all six app connectors while rooms only invite configured a
   const render = (ready,links=[]) => renderToStaticMarkup(createElement(InviteApps,{ready,links,disabled:false,post:async()=>true}));
   assert.equal(render([]),"");
   const panel = render(["antigravity","devin"]);
-  assert.match(panel,/Antigravity &amp; Devin/);
+  assert.match(panel,/Add Antigravity to room/);
+  assert.match(panel,/Add Devin to room/);
+  assert.match(catalog,/Codex and Claude Code/);
+  const offline=render(["devin"],[{app:"devin",status:"offline",task:"Test the handoff",lastSeen:123}]);
+  assert.match(offline,/Reconnect Devin/);
+  assert.match(offline,/Test the handoff/);
+  assert.match(offline,/Remove Devin/);
+  const linked=render(["antigravity"],[{app:"antigravity",status:"linked",lastSeen:123}]);
+  assert.match(linked,/Last seen/);
+  assert.doesNotMatch(linked+panel+offline,/min left|idle|expires|Invite apps|MCP/);
+  assert.match(render([], [{app:"devin",status:"invited",code:"once"}]),/Copy for Devin/);
   assert.doesNotMatch(panel,/Set up|Cursor|Copilot|Gemini|Claude Desktop/);
   // Removing a config outside the app must leave existing links revocable.
   assert.deepEqual(inviteOptions(["devin"],[{app:"gemini",code:null,seconds:60}]),["devin","gemini"]);
   assert.match(render([], [{app:"desktop",code:null,seconds:60}]),/Claude Desktop/);
+});
+
+
+test("the Now line and team keep long-lived contributors and isolate replacement connections", () => {
+  const links=[{app:"devin",status:"linked",task:"Verify restores",sinceEntry:3},{app:"antigravity",status:"linked",sinceEntry:2}];
+  const room={...fixture(),links,entries:[
+    {id:1,from:"crew",to:"both",kind:"linked_update",delivery:"room",at:1,text:"Devin · prior connection"},
+    {id:2,from:"crew",to:"both",kind:"linked_update",delivery:"room",at:2,text:"Antigravity · tested layouts"},
+  ]};
+  const html=show(room);
+  const now=html.match(/aria-label="Now"(.+?)<\/section>/s)[1];
+  assert.match(now,/Devin.+Verify restores/s);
+  assert.match(now,/Antigravity.+tested layouts/s);
+  assert.doesNotMatch(now,/prior connection/);
+  assert.doesNotMatch(html,/min left if idle|Invite apps|First time\? Connect/);
 });

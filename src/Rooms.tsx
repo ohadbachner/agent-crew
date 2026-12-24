@@ -16,8 +16,8 @@ import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
 import { RoomPipeline } from "./RoomPipeline";
-import { Copy, apps } from "./LinkedApps";
-import { RoomLinks, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
+import { Copy, apps, useReadyApps, type App } from "./LinkedApps";
+import { InviteApps, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
 
@@ -63,22 +63,12 @@ const receipts: Record<string, string> = {
   unconfirmed: "Notice unconfirmed",
 };
 
-export function instructions(command: string) {
-  const path = "'" + command.replaceAll("'", "'\\''") + "' --mission-mcp";
-  return "claude mcp add --scope user agent_crew -- " + path + "\ncodex mcp add agent_crew -- " + path;
-}
-
-function SetupHelp({ command }: { command: string }) {
-  return <details className="rm-help"><summary>First time? Connect both tools</summary>
-    <p>With Agent Crew open, run these commands once in Terminal. Open fresh chats or reload the tools. Keep normal permission prompts enabled.</p>
-    <pre>{instructions(command)}</pre><Copy value={instructions(command)} label="Copy commands" />
-  </details>;
-}
+export { instructions } from "./LinkedApps";
 
 type Create = (goal: string, manager: Provider, plan:Plan) => Promise<void>;
 const providers = ["codex", "claude"] as const;
 
-export function Start({ command, create, cancel, storageWarning }: { command: string; create: Create; cancel?: () => void; storageWarning?: string | null }) {
+export function Start({ create, cancel, storageWarning }: { create: Create; cancel?: () => void; storageWarning?: string | null }) {
   const [manager, choose] = useState<Provider>("codex");
   const [goal, change] = useState("");
   const [plan,design]=useState(defaultPlan);
@@ -116,12 +106,12 @@ export function Start({ command, create, cancel, storageWarning }: { command: st
       {cancel && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>}
     </div>
     {error && <div className="rm-alert" role="alert">{error}</div>}
-    <SetupHelp command={command}/>
+    <small>First time here? Connect your apps in Settings.</small>
     <p className="rm-note">{!storageWarning && "Agent Crew saves paired rooms on this Mac until you disconnect or the room is unused for 7 days. "}Each provider can process shared content and use quota.</p>
   </form>;
 }
 
-function Invitations({ room, command }: {room: Room; command?: string}) {
+function Invitations({ room }: {room: Room}) {
   const remaining = room.setup?.expiresInSeconds ?? room.invitation?.expiresInSeconds;
   const first = room.members[0];
   const other = first?.provider === "codex" ? "claude" : "codex";
@@ -145,7 +135,6 @@ function Invitations({ room, command }: {room: Room; command?: string}) {
       </div>;
     })}</div>
     <small>{remaining != null && <>Single use · {Math.max(1, Math.ceil(remaining / 60))} min left · </>}Each chat can join one room.</small>
-    {command && <SetupHelp command={command}/>}
   </section>;
 }
 
@@ -361,7 +350,7 @@ function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestL
   </section>;
 }
 
-function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { agents: Agent[]; showRequest: (id: number) => void }) {
+function TeamWork({ room, ready, agents, post, disabled, showRequest }: WorkProps & { ready:App[]; agents: Agent[]; showRequest: (id: number) => void }) {
   const worker = room.members[1].provider;
   const [roles, setRoles] = useState(false);
   const connected = !room.paused && room.members.every(m => m.connected !== false);
@@ -371,13 +360,13 @@ function TeamWork({ room, agents, post, disabled, showRequest }: WorkProps & { a
   return <>
     <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>
     {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
-    {room.links && <RoomLinks links={room.links} disabled={disabled} post={post}/>}
     <Activity rows={rows} linked={latestLinkedReports(room)} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
       {room.members.map((m,i) => <Person key={draftKey(room, seat(m))} inActivity={!!rows[i].report} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
+      {room.links && <InviteApps room={room} links={room.links} ready={ready} disabled={disabled} post={post}/>}
     </div>
     <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
@@ -475,7 +464,8 @@ export function visibleEntries(room: Room, history: boolean, query: string) {
     room.pendingStarts?.some(s => s.entry === e.id));
 }
 
-export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()=>void; room: Room; agents: Agent[]; send: Send; command?: string}) {
+export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; room: Room; agents: Agent[]; send: Send}) {
+  const ready=useReadyApps();
   const recipients: Target[] = ["both", ...room.members.map(seat)];
   const draft = messages.useDraft(room.id, "both");
   const selected = recipients.find(p => draftKey(room, p) === draft.target);
@@ -654,7 +644,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
       <Button size="sm" disabled={busy} onClick={() => post({ action: "disconnect" })}>Disconnect now</Button>
     </div>}
     {error && !starting && <div role="alert" className="rm-alert">{error}</div>}
-    {waiting ? <Invitations room={room} command={command} /> : <>
+    {waiting ? <Invitations room={room} /> : <>
       {missing.length > 0 ? <div className="rm-alert" role="status">
         <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => names[seat(m)]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Once all chats check in, choose Resume.</p></div>
         <Button size="sm" disabled={busy || requested} onClick={async()=>{
@@ -665,7 +655,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
       <div className="rm-columns" data-chat={chatOpen}>
       <div className="rm-board">
       <div className="rm-current">
-        <Now room={room} agents={agents}/>
+        <Now ready={ready} room={room} agents={agents}/>
         <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>
         {!room.paused && <RoomMerges scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}
@@ -689,7 +679,7 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={seat(m)} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
           onClick={() => post({ action:"handoff", target:seat(m), file })}>{names[seat(m)]}</Button>)}</div>
       </div>)}
-      <TeamWork room={room} agents={agents} post={post} disabled={disabled} showRequest={openChat}/>
+      <TeamWork ready={ready} room={room} agents={agents} post={post} disabled={disabled} showRequest={openChat}/>
       <details className="rm-seats">
         <summary>{room.architect ? "Architect connected" : room.architect_code ? "Architect invitation" : "Read-only Architect"}</summary>
         <Architect room={room} post={post} disabled={disabled}/>
@@ -972,7 +962,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking rooms…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open}/>}
-        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} command={data.command} send={async action => {
+        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} agents={Date.now() - scannedAt < 15_000 ? agents : []} send={async action => {
           const current = {id: selected.id, audience: recipientSessions(selected)};
           if (action.action === "decide_merge") {
             const { request, sha, approve } = action;
@@ -985,7 +975,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
             if (previousRoom(dashboard) === selected.id) rememberRoom("",dashboard);
             select(previous => previous === selected.id ? "" : previous);
           }
-        }}/> : (!missing || !data.rooms.length) && <Start command={data.command} create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
+        }}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
       </div>}
   </div>;
 }

@@ -100,11 +100,26 @@ function Connection({target}:{target:App}) {
   </div>;
 }
 
+export function instructions(command: string) {
+  const path = "'" + command.replaceAll("'", "'\\''") + "' --mission-mcp";
+  return "claude mcp add --scope user agent_crew -- " + path + "\ncodex mcp add agent_crew -- " + path;
+}
+
 export function LinkedApps() {
+  const [command,setCommand]=useState("");
+  useEffect(()=>{ void call<{command:string}>("mission_rooms").then(r=>setCommand(r.command)).catch(()=>{}); },[]);
   return <>
     <h3>Linked apps</h3>
-    <p className="linked-intro">Set up a local app once. Choose who joins each mission in Rooms. Only invited apps can read the shared MISSION.md and post progress.</p>
+    <p className="linked-intro">Set up once, then choose who joins each room. Chats sharing an invited connection can read MISSION.md and report progress until removed. Pause suspends access.</p>
     <div className="pref-group" aria-label="Optional app connections">
+      <details className="linked-option linked-core">
+        <summary>Codex and Claude Code</summary>
+        <div className="linked-options">
+          <p>Run these commands once in Terminal, then reload the tools in each chat. Keep permission prompts enabled.</p>
+          {command ? <><pre>{instructions(command)}</pre><Copy value={instructions(command)} label="Copy commands"/></> :
+            <small>Open the installed Agent Crew app to see the commands.</small>}
+        </div>
+      </details>
       {appIds.map(target=><Connection key={target} target={target}/>)}
     </div>
   </>;

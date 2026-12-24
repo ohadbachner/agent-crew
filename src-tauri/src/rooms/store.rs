@@ -56,6 +56,8 @@ impl SavedMember {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SavedRoom {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<super::links::Seat>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<super::plan::Plan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
