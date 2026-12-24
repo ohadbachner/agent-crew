@@ -5,6 +5,7 @@ mod codex_call;
 mod images;
 pub mod link_setup;
 mod links;
+pub mod tracking;
 mod mcp;
 pub use links::stdio as link_stdio;
 mod merge_github;
@@ -390,6 +391,7 @@ pub fn listen(app: &tauri::AppHandle) {
     if links::listen(hub.clone()).is_ok() {
         app.manage(LinkReady);
     }
+    tracking::start(hub.clone());
     app.manage(Ready);
     std::thread::spawn(move || serve(hub, listener, lock));
 }
@@ -547,6 +549,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
         .map(|room| {
             let mut row = room.snapshot();
             if room.members.len() >= 2 {
+                row["tracking"] = tracking::view(room);
                 if linking {
                     row["links"] = room.link_view();
                 }

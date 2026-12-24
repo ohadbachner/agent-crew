@@ -210,6 +210,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, open_main, set_tray_status,
+            rooms::tracking::linear_tracking, rooms::tracking::track_room,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             rooms::merge_review::mission_merge_review,
             approvals::pending_approvals, approvals::answer_approval, approvals::review_count,

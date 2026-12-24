@@ -232,6 +232,8 @@ pub struct Room {
     #[serde(skip)]
     pub(super) links: Vec<super::links::Link>,
     #[serde(skip)]
+    pub(super) tracking: Option<super::tracking::Tracker>,
+    #[serde(skip)]
     helper_invite: Option<(String, Instant)>,
     #[serde(skip)]
     pub(super) starts: Vec<super::work::Start>,
@@ -322,7 +324,7 @@ fn invitation_details(a: &Action, caller: &Chat) -> Result<String, &'static str>
     validate_invite(&a.text, manager)?;
     Ok(manager.to_owned())
 }
-fn hour() -> i64 {
+pub(super) fn hour() -> i64 {
     chrono::Utc::now().timestamp() / 3600
 }
 fn new_code() -> String {
@@ -426,6 +428,7 @@ impl Rooms {
             requests: vec![],
             team: None,
             pipeline: None,
+            tracking: None,
             links: Vec::new(),
             helper_invite: None,
             starts: vec![],
@@ -863,6 +866,7 @@ impl Room {
 
     pub(super) fn saved(&self) -> Option<SavedRoom> {
         (self.members.len() >= 2).then(|| SavedRoom {
+            tracking: self.tracking.clone(),
             seats: self.saved_links(),
             plan: self.plan.clone(),
             id: self.id.clone(),
@@ -999,6 +1003,7 @@ impl Room {
             requests: vec![],
             pipeline,
             team: saved.team,
+            tracking: saved.tracking,
             links: super::links::Link::restore(saved.seats, saved.next),
             helper_invite: None,
             starts: vec![],

@@ -16,6 +16,7 @@ import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
 import { RoomPipeline } from "./RoomPipeline";
+import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, apps, useReadyApps, type App } from "./LinkedApps";
 import { InviteApps, latestLinkedReports, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
@@ -35,6 +36,7 @@ export type Room = {
   pipeline?: Pipeline | null;
   brief?: Brief;
   links?: AppLink[];
+  tracking?: Tracking | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
   helperInvite?: { code: string; expiresInSeconds: number } | null;
   pendingStarts?: {entry:number; provider:Provider; name?:Seat; secondsLeft:number}[];
@@ -358,9 +360,10 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest }: WorkProp
   const shared = room.pipeline?.state && (room.pipeline.state!=="active" || room.pipeline.source==="named") ? undefined : sharedAssignment(room);
   const rows = activityByChat(room, agents);
   return <>
+    {room.tracking && <TrackerStatus tracking={room.tracking}/>}
     <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>
     {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
-    <Activity rows={rows} linked={latestLinkedReports(room)} showReport={showRequest}/>
+    <Activity rows={rows} linked={latestLinkedReports(room).filter(r=>r.at>Date.now()-3600000)} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">

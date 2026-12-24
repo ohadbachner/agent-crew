@@ -20,11 +20,11 @@ const hints = {
   cursor:"Cursor editor", gemini:"Gemini in the terminal",
 };
 const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce"};
-export function AppName({target}:{target:App}) {
+export function AppName({target,size=24}:{target:App;size?:number}) {
   const name=apps[target], icon=installedNames[target];
-  const fallback=<Tile letter={name[0]} bg={colors[target]} size={22}/>;
+  const fallback=<Tile letter={name[0]} bg={colors[target]} size={Math.min(size,22)}/>;
   return <span className="linked-name">
-    {icon ? <AppIcon app={icon} alt="" size={24} fallback={fallback}/> : fallback}
+    {icon ? <AppIcon app={icon} alt="" size={size} fallback={fallback}/> : fallback}
     {name}
   </span>;
 }

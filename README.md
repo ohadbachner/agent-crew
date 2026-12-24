@@ -102,7 +102,7 @@ Supported local connections include [Antigravity](https://antigravity.google/doc
 
 In a paired room, choose **Add to room** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, room chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
 
-The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the room resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. Last seen is the most recent contact, so an unexpected process crash can leave a stale status. The normal room retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
+The connector has no access to private messages, screenshots, work requests or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the room resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal room retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
 
 ## See what every agent is doing
 
@@ -137,10 +137,18 @@ To uninstall, remove any Agent Crew hooks and [mission tools](docs/guide.md#miss
 
 Optional Mac usage sharing is **off by default**. Settings → Privacy lets you share launches and view choices with PostHog. The [website](https://agentcrew.space/#privacy) counts visits and install actions without analytics cookies. Neither sends your session content to PostHog.
 
-Monitoring and reports use local session logs. Update checks contact GitHub. If you connect Linear, the app looks up issues and branches. Messages and decisions go to your selected tool, which may share them with its model provider. [Data sources and masking limits](docs/guide.md#privacy)
+Monitoring and reports use local session logs. Update checks contact GitHub. The dashboard Linear connection looks up issues and branches. Optional Linear tracking writes task summaries to projects you select in Settings. Messages and decisions go to your selected tool, which may share them with its model provider. [Data sources and masking limits](docs/guide.md#privacy)
 
 ## Development
 
 Agent Crew uses Tauri, Rust, React, and [affectUI](https://www.affectui.com). See the [developer guide](docs/development.md) to build from source, run tests, or prepare a release.
 
 [MIT](LICENSE). The repository includes free fallback views. The paid affectUI Pro source is excluded.
+
+### Track room work in Linear
+
+1. Open **Settings → Linear tracking** and sign in with write access. A regular dashboard sign-in stays read-only.
+2. Under the paired room, enter the key of an issue in the destination project. Choose **Find project**, check its name and select **Track in …**. The reference issue stays unchanged.
+3. Pick up work or name a pipeline task. Agent Crew creates one tracker issue for the task and updates the description as people join, report stages, review a build or finish. Check sync status above the pipeline. Use **Stop tracking** in Settings to end future updates. Existing Linear issues remain.
+
+Use shareable task names. Linear receives task labels, participant names and roles, stage results, revision and available pull request links. Linked agents supply their own public task labels. The tracker leaves assignees and workflow states to your team. A manual edit to the generated issue can halt sync. Pausing the room stops new writes. An in-flight request may complete. If you switch accounts, stop tracking and select the project again.

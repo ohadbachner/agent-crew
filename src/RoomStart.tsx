@@ -31,7 +31,7 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
       const link=room.links?.find(l=>l.app===target), state=linkState(link);
       const label=(state==="Linked" && (link?.task || reports.find(r=>r.app===target)?.text)) || state;
       return <div key={target} className="rm-now-line" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>
-        <AppName target={target}/><span title={label}>{label}</span>
+        <AppName target={target} size={16}/><span title={label}>{label}</span>
       </div>;
     })}
     </div>

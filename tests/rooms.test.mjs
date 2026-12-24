@@ -377,7 +377,7 @@ test("milestones fit in a single room update and use one line each", async () =>
 });
 
 test("linked apps are optional and only their shared reports appear in Recent activity", () => {
-  const room = {...fixture(),links:[],entries:[
+  const room = {...fixture(),links:[{app:"devin",status:"linked"},{app:"antigravity",status:"linked"}],entries:[
     {id:1,from:"crew",to:"both",kind:"linked_update",at:Date.now()-3600001,text:"Devin · out of date"},
     {id:2,from:"crew",to:"both",kind:"linked_update",at:Date.now(),text:"Devin · public report"},
     {id:3,from:"you",to:"codex",kind:"message",at:Date.now(),text:"Antigravity · private note"},
@@ -433,5 +433,17 @@ test("the Now line and team keep long-lived contributors and isolate replacement
   assert.match(now,/Devin.+Verify restores/s);
   assert.match(now,/Antigravity.+tested layouts/s);
   assert.doesNotMatch(now,/prior connection/);
+  assert.doesNotMatch(html,/Latest from linked apps/);
+  const removed=show({...room,links:[],entries:room.entries.map(e=>({...e,at:Date.now()}))});
+  assert.doesNotMatch(removed,/Latest from linked apps/);
   assert.doesNotMatch(html,/min left if idle|Invite apps|First time\? Connect/);
+});
+
+test("Linear setup stays in Settings while rooms display tracker status", async () => {
+  const {LinearTracking}=await server.ssrLoadModule("/src/LinearTracking.tsx");
+  const setup=renderToStaticMarkup(createElement(LinearTracking));
+  assert.match(setup,/Connect Linear for tracking/);
+  const html=show({...fixture(),tracking:{project:"Product",issue:"ENG-2",state:"Synced"}});
+  assert.match(html,/ENG-2.+Synced/s);
+  assert.doesNotMatch(html,/Connect Linear|Find project|Stop tracking|Copy commands/);
 });

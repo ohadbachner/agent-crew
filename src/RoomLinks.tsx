@@ -13,7 +13,9 @@ export function latestLinkedReports(room:Room) {
   const entries=[...room.entries].reverse();
   return appIds.flatMap(app=>{
     const name=apps[app], prefix=name+" · ";
-    const since=room.links?.find(l=>l.app===app)?.sinceEntry ?? 0;
+    const link=room.links?.find(l=>l.app===app);
+    if(!link || (link.code && !link.lastSeen)) return [];
+    const since=link.sinceEntry ?? 0;
     const report=entries.find(e=>e.from==="crew" && e.kind==="linked_update" && e.to==="both" &&
       e.id>=since && e.text.startsWith(prefix));
     return report ? [{...report,app,name,text:report.text.slice(prefix.length)}] : [];
@@ -46,7 +48,7 @@ export function InviteApps({links,disabled,post,ready,room}:Props & {links:AppLi
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
-        {invite ? <p>Paste this single-use invite in a trusted {name} chat.</p> :
+        {invite ? <p>Paste this single-use invite in a trusted {name} chat within 10 minutes.</p> :
           !link ? <p className="rm-empty">Chats on this connection can read MISSION.md and share updates.</p> :
           <>
             {link.task && <h3 className="rm-progress">{link.task}</h3>}

@@ -261,7 +261,7 @@ export default function App() {
 
         {page ? <main className="crew personal-page" key={page}>
           {page === "rooms" ? <Rooms agents={all} scannedAt={error ? 0 : scannedAt} requestedRoom={requestedRoom} close={() => setPage(null)} dashboard /> :
-          page === "settings" ? <Settings onClose={() => setPage(home)} onUpdates={() => setPage("updates")} /> :
+          page === "settings" ? <Settings onLinear={()=>setLinear(true)} onClose={() => setPage(home)} onUpdates={() => setPage("updates")} /> :
             page === "updates" ? <WhatsNew onClose={() => setPage(home)} /> : <DailyReport onClose={() => setPage(home)} />}
         </main> : <main key={view} className="crew" data-view={view}>
           {!projects && !error && <LoadingGrid />}

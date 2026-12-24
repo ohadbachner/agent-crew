@@ -201,15 +201,18 @@ impl Room {
         for app in super::links::App::ALL {
             let name = app.name();
             let prefix = format!("{name} · ");
-            let seat = self
+            let Some(seat) = self
                 .links
                 .iter()
                 .find(|l| l.seat.app == app)
-                .map(|l| &l.seat);
-            if let Some(task) = seat.and_then(|s| s.task.as_deref()) {
+                .map(|l| &l.seat)
+            else {
+                continue;
+            };
+            if let Some(task) = seat.task.as_deref() {
                 linked.add(&format!("{name} task"), task);
             }
-            let since = seat.map_or(0, |s| s.since_entry);
+            let since = seat.since_entry;
             if let Some(text) = self
                 .entries
                 .iter()

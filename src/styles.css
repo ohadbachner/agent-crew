@@ -506,3 +506,8 @@ a { color: var(--accent); cursor: pointer; }
 }
 .mini .linked-choice { flex-direction: column; align-items: flex-end; gap: 5px; }
 .linked-core summary { font-weight: 600; padding: 14px 0; cursor: pointer; }
+.linear-tracker { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.linear-tracker b { font-weight: 600; color: var(--body); }
+.tracking-room { display: grid; gap: 9px; padding: 12px 0; font-size: 13px; }
+.tracking-room input { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; width: 135px; background: var(--panel); color: var(--ink); font: inherit; }
+.tracking-room [role=alert] { color: var(--warn); }
