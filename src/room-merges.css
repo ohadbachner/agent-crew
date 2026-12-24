@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(285px,100%),1fr));
   gap: 8px;
-  max-height: 48vh;
+  max-height: min(65vh, max(310px, 48vh));
   overflow: auto;
   overscroll-behavior: contain;
   border-radius: 12px;

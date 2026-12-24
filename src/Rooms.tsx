@@ -12,6 +12,7 @@ import type { Agent } from "./types";
 import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
+import { reviewContext } from "./ReviewPeople";
 import { RoomPipeline } from "./RoomPipeline";
 import type { Pipeline } from "./pipelineView";
 
@@ -660,7 +661,8 @@ export function Mission({ room, agents, send, command, onCreate }: {onCreate?:()
         <Now room={room} agents={agents}/>
         <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>
-        {!room.paused && <RoomMerges requests={room.mergeRequests} disabled={disabled} post={post}/>}
+        {!room.paused && <RoomMerges scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}
+          context={room.mergeRequests?.length ? reviewContext(room) : undefined} disabled={disabled} post={post}/>}
       </div>
       {approvals && <ReviewSetup onClose={()=>showApprovals(false)}/>}
       {starting && <StartWork room={room} initial={starting} busy={busy} error={error}

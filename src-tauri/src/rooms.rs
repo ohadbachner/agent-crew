@@ -4,6 +4,7 @@ mod codex_call;
 mod images;
 mod mcp;
 mod merge_github;
+pub mod merge_review;
 pub mod merges;
 mod pipeline;
 mod state;

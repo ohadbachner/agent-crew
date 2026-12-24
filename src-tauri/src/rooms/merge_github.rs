@@ -78,7 +78,7 @@ impl Pull {
             number: n,
         })
     }
-    fn api(&self) -> String {
+    pub(super) fn api(&self) -> String {
         format!("repos/{}/pulls/{}", self.repo, self.number)
     }
     fn verify_remote(&self, remote: &str) -> Result<()> {
@@ -101,6 +101,10 @@ impl Pull {
 // Restrict both executables and the working directory. Never inherit repo
 // hooks, CLI options, shell commands or tokens from a provider's environment.
 fn run(bin: &str, args: &[&str]) -> Option<String> {
+    run_up_to(bin, args, 32768)
+}
+
+fn run_up_to(bin: &str, args: &[&str], max: u64) -> Option<String> {
     let mut child = Command::new(bin)
         .args(args)
         .current_dir("/")
@@ -121,8 +125,8 @@ fn run(bin: &str, args: &[&str]) -> Option<String> {
     let stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut s = String::new();
-        stdout.take(32769).read_to_string(&mut s).ok()?;
-        (s.len() <= 32768).then_some(s)
+        stdout.take(max + 1).read_to_string(&mut s).ok()?;
+        (s.len() as u64 <= max).then_some(s)
     });
     let started = Instant::now();
     loop {
@@ -150,12 +154,17 @@ fn run(bin: &str, args: &[&str]) -> Option<String> {
 }
 
 fn gh(args: &[&str]) -> Option<String> {
+    gh_up_to(args, 32768)
+}
+
+pub(super) fn gh_up_to(args: &[&str], max: u64) -> Option<String> {
     let bin = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
         .into_iter()
         .find(|s| Path::new(s).is_file())?;
-    run(
+    run_up_to(
         bin,
         &[&["api", "--hostname", "github.com"][..], args].concat(),
+        max,
     )
 }
 
