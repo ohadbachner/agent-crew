@@ -3,13 +3,12 @@ import { call } from "./api";
 import { Button } from "./affect/button";
 import "./room-images.css";
 
-type Provider = "claude" | "codex";
-export type RoomImage = { kind: string; opened_by: Provider[] };
+import { names, type Seat } from "./roomTeam";
+export type RoomImage = { kind: string; opened_by: Seat[] };
 type Attachment = { url: string; data: string };
 
 const MAX_BYTES = 1_500_000;
 const MAX_SIDE = 2000;
-const names = { claude: "Claude Code", codex: "Codex" };
 
 export function fit(width: number, height: number, max = MAX_SIDE) {
   const scale = Math.min(1, max / Math.max(width, height));
