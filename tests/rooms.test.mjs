@@ -465,3 +465,94 @@ test("subcrew plans show goals and responsibilities while protecting membership 
   for(const text of ["Subcrews","Launch","Verify checkout","Planned","Grok Build","Check receipts","Mark complete"])assert.ok(html.includes(text),text);
   assert.match(show({...room,subcrews:[{...plan,done:true}]}),/Reopen/);
 });
+
+test("linked apps join the chat only after the user turns it on", async () => {
+  const {linkedReceipts,waitingFor}=await server.ssrLoadModule("/src/RoomLinks.tsx");
+  const {chatIntent}=await server.ssrLoadModule("/src/roomChatWork.ts");
+  const {draftKey,draftKeys,recipientSessions}=await server.ssrLoadModule("/src/roomTeam.ts");
+  const base={at:Date.now(),delivery:"room",kind:"message",from:"you",to:"both"};
+  const room={...fixture(),links:[{app:"devin",code:null,status:"linked",lastSeen:9,sinceEntry:1}],entries:[
+    {...base,id:1,text:"Earlier"},
+    {...base,id:2,text:"How are you?",fetched_by:["devin"]},
+    {...base,id:3,text:"Which test failed?",app:"devin"},
+    {...base,id:4,text:"PRIVATE",to:"codex"},
+  ]};
+  const off=show(room);
+  assert.match(off,/Turn on chat for Devin/);
+  assert.match(off,/Let Devin read and answer this chat/);
+  assert.match(off,/Linked apps see MISSION.md only/);
+  assert.doesNotMatch(off,/<option value="devin"|Waiting for Devin/);
+  const on={...room,links:[{...room.links[0],chatSince:2}]};
+  const labels=id=>linkedReceipts(on,on.entries.find(e=>e.id===id)).map(r=>r.label);
+  assert.deepEqual([1,2,3,4].map(labels),[[],["Checked"],["Waiting for Devin to check in"],[]]);
+  assert.equal(waitingFor(on,"devin"),2);
+  const html=show(on);
+  assert.match(html,/<option value="devin"/);
+  assert.match(html,/Turn off chat for Devin/);
+  assert.doesNotMatch(html,/Let Devin read|>Both</);
+  assert.match(html,/2 messages are waiting for Devin/);
+  assert.match(html,/Visible to paired chats and Devin/);
+  const row=html.match(/data-entry="3".+?data-entry="4"/s)[0];
+  assert.match(row,/→ Devin/);
+  assert.doesNotMatch(row,/Private|Start work from this message|Codex ·/);
+  const answered={...on,entries:[...on.entries,{...base,id:5,from:"crew",kind:"linked_reply",app:"devin",reply_to:3,text:"The login test"}]};
+  assert.equal(waitingFor(answered,"devin"),1);
+  assert.match(show(answered),/<strong>Devin<\/strong>.+The login test/s);
+  assert.equal(ui.newActivity(answered,4),1);
+  // A linked app is never a work target, and its messages never become tasks.
+  assert.equal(chatIntent(on,"devin","start work on totals"),undefined);
+  assert.match(chatIntent(on,"both","/work @devin test").problem,/isn’t in this crew/);
+  assert.notEqual(chatIntent({...on,entries:on.entries.slice(0,3)},"both","start work").source?.id,3);
+  assert.ok(draftKeys(on).has(draftKey(on,"devin")));
+  // Turning chat on again, for example in another window, retires the old draft.
+  assert.ok(!draftKeys({...on,links:[{...on.links[0],chatSince:6}]}).has(draftKey(on,"devin")));
+  assert.deepEqual(recipientSessions({...on,chatAudience:[["devin","2"]]}).at(-1),["devin","2"]);
+  assert.ok(!draftKeys(room).has(draftKey(room,"devin")));
+});
+
+test("New crew shows all nine apps and separates configuration from invitations", () => {
+  const html = renderToStaticMarkup(createElement(ui.Start,{create:async()=>{}}));
+  for(const name of ["Codex","Claude Code","Devin","Antigravity","Cursor","Grok Build","Claude Desktop","Gemini CLI","GitHub Copilot"])
+    assert.ok(html.includes(name), name);
+  assert.match(html,/2 selected/);
+  assert.match(html,/Settings → Linked apps/);
+  assert.doesNotMatch(html,/Join Agent Crew|mission_link|mcpServers/);
+});
+
+test("a chat-only crew has a real audience and subcrews without work or approval controls", async () => {
+  const {chatIntent}=await server.ssrLoadModule("/src/roomChatWork.ts");
+  const {workRows}=await server.ssrLoadModule("/src/workspace.ts");
+  const room = {...fixture(),chat_only:true,manager:"you",members:[],conflicts:[],pending:null,entries:[],
+    links:["devin","antigravity"].map(app=>({app,status:"linked",chatSince:1,sinceEntry:1,lastSeen:2}))};
+  const display = () => renderToStaticMarkup(createElement(ui.Mission,{room,agents:[],send:async()=>{}}));
+  assert.equal(ui.roomStatus(room).label,"Chat only");
+  assert.equal(chatIntent(room,"both","Start work on this"),undefined);
+  const html=display();
+  assert.match(html,/Visible to Devin, Antigravity/);
+  assert.match(html,/New subcrew/);
+  assert.match(html,/Resize work and chat/);
+  assert.doesNotMatch(html,/Invite both|Connect your two chats|Roles|Start work|Approvals|Attach screenshot|paired chats|Choose a task/);
+  const rows=workRows([room],[],"all");
+  assert.deepEqual(rows.map(row=>row.name).sort(),["Antigravity","Devin"]);
+  room.links.forEach(l=>l.chatSince=null);
+  assert.match(display(),/Turn on chat for a connected app/);
+  room.manager="claude";
+  room.setup={claude:"solo-code",expiresInSeconds:600};
+  assert.match(display(),/Copy for Claude Code/);
+  assert.doesNotMatch(display(),/Copy for Codex/);
+  delete room.setup;
+  room.members=[fixture().members[1]];
+  assert.match(display(),/Visible to Claude Code/);
+  assert.doesNotMatch(display(),/Choose a task|Approvals|Make .* manager/);
+});
+
+test("the internal crew split reserves usable space for both panes", async () => {
+  const {chatWidth}=await server.ssrLoadModule("/src/CrewSplit.tsx");
+  for(const w of [726,820,1000,1440,2100]) {
+    assert.equal(chatWidth(w,0).value,288);
+    assert.ok(w-chatWidth(w,1).value-20 >= 380);
+    assert.ok(chatWidth(w).value<=380);
+    assert.ok(chatWidth(w,1).value>chatWidth(w).value);
+  }
+  assert.equal(chatWidth(1200,0.4).value,480);
+});

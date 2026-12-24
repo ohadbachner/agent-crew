@@ -75,7 +75,7 @@ export function Subcrews({room,post,disabled}: Props) {
           </div>;
         })}
       </fieldset>
-      <small>Use Start work for paired chats. Give linked agents their instructions in their own apps.</small>
+      <small>{room.chat_only ? "Share these responsibilities here. Start work in each agent’s own app." : "Use Start work for paired chats. Give linked agents their instructions in their own apps."}</small>
       {problem && <p role="alert">{problem}</p>}
       <div className="rm-actions">
         <Button size="sm" type="submit" disabled={blocked || !!problem || !draft.name.trim() || !draft.goal.trim() || draft.parts.some(p=>!p.task.trim())}>{draft.id?"Save plan":"Create subcrew"}</Button>

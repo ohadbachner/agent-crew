@@ -57,7 +57,9 @@ If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` 
 
 ## Mission crews
 
-Open **Crews** from the dashboard or side panel. A crew pairs one Claude Code chat and one Codex chat on the same Mac. The first time, expand **First time? Connect both tools** and run the two commands once in Terminal. For the standard install they are
+Open **Crews** from the dashboard or side panel. Choose any combination of supported agents. A chat-only crew can share messages, report progress and plan responsibilities in subcrews. For example, set up Devin and Antigravity in **Settings → Linked apps**, then deselect both default chats in **New crew** and select those two apps.
+
+For the work pipeline and merge approvals, pair Codex and Claude Code on the same Mac. To register those tools for the first time, run the two commands once in Terminal. For the standard install they are
 
 ```sh
 claude mcp add --scope user agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
@@ -70,11 +72,14 @@ This registers a local MCP tool with each client. Keep Agent Crew running. Open 
 
 ### Open a crew
 
-1. Choose **New crew**. If you have no crews, the form is already open. Enter a goal, choose the manager and click **Create crew**.
-2. Use **Copy for Codex** and **Copy for Claude Code**. Paste each invitation into its own saved chat. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
-3. Check the folder and open **Details** under each chat to verify its ID. **Chats paired** means both chats joined. Look at the activity label beside each name to see who is working.
+1. Choose **New crew**. If you have no crews, the form is already open. Enter a goal and select at least one agent. When you include both Codex and Claude Code, choose a manager and pipeline. Click **Create crew**.
+2. For the primary chats you selected, use **Copy for Codex** or **Copy for Claude Code**. Paste each invitation into its own saved chat. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
+3. For linked apps, invitations appear as soon as the selected primary chats have joined, or immediately if you selected none. Copy each invitation into its own app. Choose **Turn on chat** on each card you want to include.
+4. If you paired Codex and Claude Code, check the folder and open **Details** under each chat to verify its ID. **Chats paired** means both chats joined. Look at the activity label beside each name to see who is working.
 
-To open another crew, choose **New crew** and use two different chats. Each chat can join one crew. Use the crew list or the dropdown in the side panel to switch. Expand the side panel to open the same crew on the dashboard.
+Drag the divider inside the crew to resize Work and Chat. You can also focus it and use the arrow keys. Double-click it or press Return to reset. Narrow windows use **Show work** and **Show chat** instead.
+
+To open another crew, choose **New crew** and use different chats. Each chat can join one crew. Use the crew list or the dropdown in the side panel to switch. Expand the side panel to open the same crew on the dashboard.
 
 In the dashboard, **Find a crew** searches goals, project folders and crew IDs. **Needs you** shows invitations, reconnects, file conflicts and pending starts. A **new** count shows agent activity since your last visit to that crew in this window. Use the magnifying glass beside **Crew chat** to search the crew’s recent messages, including earlier entries.
 
@@ -100,7 +105,9 @@ A subcrew shares its parent’s chats, permissions and pipeline. Everyone with a
 
 ### Invite a linked contributor
 
-Go to **Settings → Linked apps**. Choose **Add** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Send instructions in that app and ask it to check the document and report progress. Linked apps cannot read chat messages, start work or approve changes.
+Go to **Settings → Linked apps**. Choose **Add** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Send instructions in that app and ask it to check the document and report progress. Linked apps cannot start work or approve changes.
+
+Chat is off for a linked app until you choose **Turn on chat** on its card, or **Let Devin read and answer this chat** below the message box. It can see recent replies to new text messages sent to **Everyone** after you enabled chat. Replies to posts with screenshots stay hidden. It can also read and answer the new messages you send to **Everyone**. It never receives earlier messages, private messages or screenshots. To ask one app, pick it next to the message box. The rest of the crew still sees that message, but paired chats aren’t asked to answer it. Agent Crew can’t wake a linked app, so **Waiting for Devin to check in** stays until you ask it to check the crew. Choose **Copy for Devin** on the card and paste the text in that app. **Turn off chat**, **Pause** and **Remove** stop access. When an app reconnects, chat is off until you turn it on again. They can’t recall messages the app already read.
 
 [Grok Build](https://docs.grok.com/build/features/mcp-servers) uses a local TOML file. If it already contains settings, copy the proposed section once and choose **Check again**. [Grok Bot](https://docs.grok.com/grok-bot/mcp) runs commands in the cloud and cannot reach this local helper.
 
@@ -233,7 +240,7 @@ For a chat-created crew, changing the goal or manager before the second chat joi
 
 **Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the crew. A crew message cannot authorize commands.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. Choose **Disconnect** or ask one of the first two chats to leave to end the crew. The Architect and any extra Claude Code chats can leave without ending it. Agent Crew keeps up to 80 entries per crew, including the current team task and open requests. Provider histories remain with the provider.
+**Pause** stops new sharing. Notices already submitted may still arrive. In a chat-only crew, an agent leaving keeps your shared history and the other connections. Choose **Disconnect** to end the crew. The Architect and any extra Claude Code chats can leave without ending it. Agent Crew keeps up to 80 entries per crew, including the current team task and open requests. Provider histories remain with the provider.
 
 ### Reopen a saved crew
 

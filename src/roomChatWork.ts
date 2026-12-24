@@ -1,5 +1,5 @@
 import { redact } from "./privacy";
-import { recipientSessions, seat, type Target } from "./roomTeam";
+import { memberSessions, seat, type Recipient, type Target } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export function invalidTask(text: string) {
@@ -20,7 +20,7 @@ export type ChatIntent = StartDraft | "chat";
 
 const start = /^(?:so[, ]+)?(?:please +)?start +(?:to +work|work(?:ing)?)(?: +now)?(?:[.!]*|(?: +on(?: +|$)| *: *)(.*))$/i;
 const question = /[?？؟]/u;
-const roster = (room: Room) => JSON.stringify(recipientSessions(room));
+const roster = (room: Room) => JSON.stringify(memberSessions(room));
 
 // Reuse only the user's own shared request. Never turn an agent's proposal,
 // a private conversation or a screenshot into task instructions.
@@ -28,7 +28,7 @@ function lastRequest(room: Room) {
   for (let i = room.entries.length - 1; i >= 0; i--) {
     const e = room.entries[i];
     if (e.from !== "you") continue;
-    if (e.kind !== "message" || e.to !== "both" || e.image) return;
+    if (e.kind !== "message" || e.to !== "both" || e.image || e.app) return;
     const earlier = start.exec(e.text.trim());
     if (earlier && earlier[1] === undefined) continue;
     if (room.members.some(m => (m.since ?? 0) > e.id)) return;
@@ -36,8 +36,8 @@ function lastRequest(room: Room) {
   }
 }
 
-export function chatIntent(room: Room, recipient: Target | undefined, draft: string): StartDraft | undefined {
-  if (recipient !== "both") return;
+export function chatIntent(room: Room, recipient: Recipient | undefined, draft: string): StartDraft | undefined {
+  if (room.chat_only || recipient !== "both") return;
   const line = draft.trim();
   const slash = /^\/work(?: +(.+))?$/i.exec(line);
   // "With Claude" is unambiguous only in a paired room. Never include
