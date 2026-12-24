@@ -6,20 +6,20 @@ import { call } from "./api";
 
 export const apps = {
   antigravity:"Antigravity", devin:"Devin", copilot:"GitHub Copilot",
-  desktop:"Claude Desktop", cursor:"Cursor", gemini:"Gemini CLI",
+  desktop:"Claude Desktop", cursor:"Cursor", gemini:"Gemini CLI", grok:"Grok Build",
 };
 export type App = keyof typeof apps;
 export const appIds = Object.keys(apps) as App[];
 const installedNames = {
   antigravity:"Antigravity", devin:"Devin", copilot:"Visual Studio Code",
-  desktop:"Claude", cursor:"Cursor", gemini:null,
+  desktop:"Claude", cursor:"Cursor", gemini:null, grok:null,
 };
 const hints = {
   antigravity:"Antigravity on this Mac", devin:"Devin Local in Devin Desktop",
   copilot:"Copilot in VS Code or the CLI", desktop:"Separate from Claude Code",
-  cursor:"Cursor editor", gemini:"Gemini in the terminal",
+  cursor:"Cursor editor", gemini:"Gemini in the terminal", grok:"Grok Build on this Mac · Grok Bot runs in the cloud",
 };
-const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce"};
+const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce",grok:"#252733"};
 export function AppName({target,size=24}:{target:App;size?:number}) {
   const name=apps[target], icon=installedNames[target];
   const fallback=<Tile letter={name[0]} bg={colors[target]} size={Math.min(size,22)}/>;
@@ -28,7 +28,7 @@ export function AppName({target,size=24}:{target:App;size?:number}) {
     {name}
   </span>;
 }
-type Setup = { state:"ready" | "empty" | "manual"; path:string; sample:{mcpServers:object} };
+type Setup = { state:"ready" | "empty" | "manual"; path:string; snippet?:string|null; sample:{mcpServers:object} };
 function config(target:App, install=false) {
   return call<Setup>("mission_link_setup",{target,install});
 }
@@ -65,6 +65,7 @@ function Connection({target}:{target:App}) {
   };
   useEffect(()=>{ void configure(); },[target]);
   const ready=setup?.state==="ready";
+  const entry=setup?.snippet ?? (setup ? JSON.stringify(setup.sample.mcpServers,null,2).slice(1,-1).trim() : "");
   return <div className="linked-option">
     <div className="pref-action">
       <div>
@@ -84,13 +85,13 @@ function Connection({target}:{target:App}) {
         {ready ? <p>Configured. Refresh MCP servers in {name}, then invite it from a room. To remove the tool, delete only the agent_crew entry in this file.</p> :
         setup.state==="empty" ? <p>Set up adds the Agent Crew tool to this app’s local MCP settings. It won’t join a room or start a chat.</p> :
         <>
-          <p>Existing settings are unchanged. Add this entry inside <code>mcpServers</code>, then check again. Keep your other servers.</p>
-          <pre>{JSON.stringify(setup.sample.mcpServers,null,2).slice(1,-1).trim()}</pre>
+          <p>Existing settings are unchanged. {setup.snippet ? "Add this section once to config.toml, then check again." : <>Add this entry inside <code>mcpServers</code>, then check again.</>} Keep your other servers.</p>
+          <pre>{entry}</pre>
         </>}
       </>}
       <div className="rm-actions">
         {setup?.state==="empty" && <Button size="sm" disabled={busy} onClick={()=>configure(true)}>Set up {name}</Button>}
-        {setup?.state==="manual" && <Copy value={JSON.stringify(setup.sample.mcpServers,null,2).slice(1,-1).trim()} label="Copy entry"/>}
+        {setup?.state==="manual" && <Copy value={entry} label="Copy entry"/>}
         {setup && setup.state!=="empty" && <Button variant="secondary" size="sm" onClick={()=>{
           void revealItemInDir(setup.path).catch(()=>warn("Couldn’t reveal the file in Finder."));
         }}>Show in Finder</Button>}

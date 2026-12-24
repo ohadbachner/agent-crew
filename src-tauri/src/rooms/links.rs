@@ -23,16 +23,18 @@ pub(super) enum App {
     Desktop,
     Cursor,
     Gemini,
+    Grok,
 }
 
 impl App {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Antigravity,
         Self::Devin,
         Self::Copilot,
         Self::Desktop,
         Self::Cursor,
         Self::Gemini,
+        Self::Grok,
     ];
 
     fn parse(name: &str) -> Result<Self, &'static str> {
@@ -47,6 +49,7 @@ impl App {
             Self::Desktop => "Claude Desktop",
             Self::Cursor => "Cursor",
             Self::Gemini => "Gemini CLI",
+            Self::Grok => "Grok Build",
         }
     }
 }
