@@ -21,6 +21,7 @@ import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
 import { AutomaticApprovals } from "./AutomaticTasks";
+import { TaskAllowances } from "./TaskApproval";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
@@ -759,6 +760,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
       <div className="rm-current">
         <Now ready={ready} room={room} agents={agents}/>
         <AutomaticApprovals room={room} disabled={disabled} post={post}/>
+        <TaskAllowances room={room} disabled={disabled} post={post}/>
         {!room.chat_only && <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>}
         {!room.chat_only && !room.paused && <RoomMerges room={room} scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}

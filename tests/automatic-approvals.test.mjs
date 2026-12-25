@@ -26,7 +26,7 @@ test("stop targets only the selected automatic task and never submits a permissi
   assert.match(html, /<\/details><pre[^>]*>echo devin-2<\/pre>/);
   assert.match(html, /\/test\/devin-2/);
   assert.doesNotMatch(html, /secret-/);
-  assert.equal((renderToStaticMarkup(panel(true)).match(/ disabled=""/g) ?? []).length, 6);
+  assert.equal((renderToStaticMarkup(panel(true)).match(/ disabled=""/g) ?? []).length, 8);
   function click(node, label) {
     if (!isValidElement(node)) return;
     if (node.props.children === label) node.props.onClick();

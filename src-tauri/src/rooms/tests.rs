@@ -3222,7 +3222,15 @@ fn both_chats_can_request_separate_tests_but_neither_can_approve() {
         assert!(rooms
             .process(agent, "duplicate".into(), merge_request("test"))
             .is_err());
-        for a in ["decide_merge", "approve", "merge", "mission_decide_merge"] {
+        for a in [
+            "decide_merge",
+            "approve",
+            "merge",
+            "mission_decide_merge",
+            "allow_link_once",
+            "allow_link_task",
+            "ask_link_again",
+        ] {
             assert!(rooms.process(agent, a.into(), action(a)).is_err());
         }
     }

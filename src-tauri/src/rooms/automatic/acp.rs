@@ -238,8 +238,12 @@ impl Client<'_> {
                 if !msg["id"].is_null() {
                     if incoming == "session/request_permission" && ours && pending.is_none() {
                         let choice = Choice::parse(p)?;
-                        self.job.ask(self.hub, choice.detail.clone())?;
-                        pending = Some((msg["id"].clone(), choice));
+                        if self.job.ask(self.hub, choice.detail.clone())? {
+                            self.process
+                                .send(json!({"id":msg["id"],"result":choice.outcome(true)}))?;
+                        } else {
+                            pending = Some((msg["id"].clone(), choice));
+                        }
                     } else if incoming == "session/request_permission" {
                         // Never let another session or concurrent prompt reuse an answer.
                         self.process.send(
@@ -491,6 +495,7 @@ mod tests {
         for (id, decision, option) in [
             (41, "allow_link_once", "this-time"),
             (42, "deny_link_once", "no"),
+            (43, "allow_link_task", "this-time"),
         ] {
             ask(id, "correct");
             let start = Instant::now();
@@ -544,6 +549,14 @@ mod tests {
                 )
                 .is_err());
         }
+        // Allowed for the task: answered at once, still with a one-time choice,
+        // and never for another session.
+        ask(44, "correct");
+        let reply = read();
+        assert_eq!(reply["id"], 44);
+        assert_eq!(reply["result"]["outcome"]["optionId"], "this-time");
+        ask(45, "wrong");
+        assert_eq!(read()["result"]["outcome"]["outcome"], "cancelled");
         for (kind, session, text) in [
             ("agent_thought_chunk", "correct", "private"),
             ("agent_message_chunk", "wrong", "other"),

@@ -35,7 +35,8 @@ const NO_ROOM: &str = "No mission for this chat. Invite a teammate or join with 
 const INVALID: &str = "Check the mission, role and action, then try again.";
 const CODE_ERROR: &str =
     "That code is unavailable. Check the project, other chat and invitation expiry.";
-const MERGE_IN_FLIGHT: &str = "Wait for the merge result before deleting this crew or removing a chat.";
+const MERGE_IN_FLIGHT: &str =
+    "Wait for the merge result before deleting this crew or removing a chat.";
 const PAUSED: &str = "Sharing paused. Resume in Agent Crew.";
 const WAITING: &str = "All chats must reconnect first. Ask each waiting chat to check Agent Crew.";
 const NOT_ALLOWED: &str = "Use the manager chat to assign work or respond to a review request.";
@@ -903,6 +904,8 @@ impl Rooms {
                     | "automatic_on"
                     | "automatic_off"
                     | "allow_link_once"
+                    | "allow_link_task"
+                    | "ask_link_again"
                     | "deny_link_once"
                     | "set_plan"
                     | "set_lead"
@@ -1121,7 +1124,10 @@ impl Rooms {
             "start_link_work" => return room.start_link_work(&a),
             "close_link_work" => room.close_link_work(&a)?,
             "automatic_on" | "automatic_off" => room.automatic_mode(&a)?,
-            "allow_link_once" | "deny_link_once" => room.decide_automatic(&a)?,
+            "allow_link_once" | "allow_link_task" | "deny_link_once" => {
+                room.decide_automatic(&a)?
+            }
+            "ask_link_again" => room.ask_again(&a)?,
             "start_work" => return room.start_work(&a),
             "cancel_start" => return room.cancel_start(&a),
             "message" | "handoff" | "cancel" => return room.act("you", &a, None),

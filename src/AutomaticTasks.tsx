@@ -1,5 +1,6 @@
 import {OpenAgent} from "./DirectApps";
 import {agentName} from "./roomTeam";
+import { AllowForTask } from "./TaskApproval";
 import { useState } from "react";
 import { Button } from "./affect/button";
 import { AppName, apps, type App } from "./LinkedApps";
@@ -41,7 +42,7 @@ export function AutomaticApprovals({room,disabled,post}: Props & {room:Room}) {
     const permission=link.work?.permission, task=link.work?.current;
     if (!permission || !task?.picked || !link.automatic || room.paused) return [];
     const target=link.app;
-    const decide=(action:"allow_link_once"|"deny_link_once")=>post({
+    const decide=(action:"allow_link_once"|"allow_link_task"|"deny_link_once")=>post({
       action,target,reply_to:task.id,code:permission.token,
     });
     return [<section key={permission.token} className="rm-auto-approval" aria-label={agentName(room,target)+" approval"}>
@@ -59,6 +60,7 @@ export function AutomaticApprovals({room,disabled,post}: Props & {room:Room}) {
           onClick={()=>decide("deny_link_once")}>Deny</Button>
         <Button size="sm" disabled={disabled} aria-label={"Allow "+agentName(room,target)+" once"}
           onClick={()=>decide("allow_link_once")}>Allow once</Button>
+        <AllowForTask name={agentName(room,target)} task={task.id} disabled={disabled} allow={()=>decide("allow_link_task")}/>
       </div>
     </section>];
   });

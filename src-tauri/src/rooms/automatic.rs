@@ -121,6 +121,40 @@ impl Permission {
     }
 }
 
+// The user's approval for every action in one task. It lives in the task slot,
+// so finishing, stopping, pausing, removing the app or restarting clears it.
+// Each request is still parsed and answered on its own with a one-time choice.
+// The provider never gets a permanent permission.
+#[derive(Clone)]
+pub(super) struct Allowance {
+    task: u64,
+    count: u64,
+    recent: Vec<String>,
+}
+impl Allowance {
+    fn new(task: u64) -> Self {
+        Self {
+            task,
+            count: 0,
+            recent: vec![],
+        }
+    }
+    fn record(&mut self, detail: &str) {
+        const SHOWN: usize = 2000;
+        let mut text: String = detail.chars().take(SHOWN).collect();
+        if text.len() < detail.len() {
+            text.push_str("… (shortened)");
+        }
+        self.count += 1;
+        self.recent.insert(0, text);
+        self.recent.truncate(20);
+    }
+    /// Only for the local window. Actions never enter shared or saved history.
+    pub(super) fn visible(&self) -> Value {
+        json!({"count":self.count,"recent":self.recent})
+    }
+}
+
 impl Room {
     pub(super) fn automatic_mode(&mut self, a: &Action) -> ResultOf<()> {
         let app = App::parse(&a.target)?;
@@ -156,14 +190,52 @@ impl Room {
         if self.paused || a.reply_to.is_none() {
             return Err(STALE);
         }
-        let p = self
+        let work = self
             .links
             .iter_mut()
             .find(|l| l.is(&a.target) && l.automatic() && l.work.entry() == a.reply_to)
-            .and_then(|l| l.work.permission.as_mut())
+            .map(|l| &mut l.work)
+            .ok_or(STALE)?;
+        let p = work
+            .permission
+            .as_mut()
             .filter(|p| p.token == a.code && p.answer.is_none() && !p.expired())
             .ok_or(STALE)?;
-        p.answer = Some(a.action == "allow_link_once");
+        p.answer = Some(matches!(
+            a.action.as_str(),
+            "allow_link_once" | "allow_link_task"
+        ));
+        if a.action == "allow_link_task" {
+            let mut allowance = Allowance::new(a.reply_to.ok_or(STALE)?);
+            allowance.record(&p.detail);
+            work.allowance = Some(allowance);
+        }
+        Ok(())
+    }
+    /// Go back to asking before each action. The task keeps running.
+    pub(super) fn ask_again(&mut self, a: &Action) -> ResultOf<()> {
+        let i = self
+            .links
+            .iter()
+            .position(|l| {
+                l.is(&a.target)
+                    && a.reply_to.is_some()
+                    && l.work.entry() == a.reply_to
+                    && l.work.allowance.is_some()
+            })
+            .ok_or(STALE)?;
+        self.links[i].work.allowance = None;
+        let app = self.links[i].seat.app;
+        self.add(
+            "crew",
+            "linked_update",
+            &format!("{} · You turned task-wide approval off.", app.name()),
+            "both",
+            false,
+        );
+        let e = self.entries.last_mut().unwrap();
+        e.app = Some(app);
+        e.reply_to = a.reply_to;
         Ok(())
     }
 }
@@ -244,17 +316,22 @@ impl Job {
         rooms.save();
         Ok(claim["userTask"]["text"].as_str().ok_or(STALE)?.to_owned())
     }
-    fn ask(&self, hub: &Hub, detail: String) -> ResultOf<()> {
+    /// True when the user already allowed every action in this task.
+    fn ask(&self, hub: &Hub, detail: String) -> ResultOf<bool> {
         let mut rooms = hub.0.lock().map_err(|_| STALE)?;
         let (r, i) = self.find(&mut rooms)?;
         let slot = &mut r.links[i].work;
         if slot.pending() || slot.permission.is_some() {
             return Err(STALE);
         }
+        if let Some(allowed) = slot.allowance.as_mut().filter(|w| w.task == self.id) {
+            allowed.record(&detail);
+            return Ok(true);
+        }
         slot.permission = Some(Permission::new(detail));
         self.report(r, "Waiting for your approval in the crew.");
         rooms.save();
-        Ok(())
+        Ok(false)
     }
     fn decision(&self, hub: &Hub) -> ResultOf<Option<bool>> {
         let mut rooms = hub.0.lock().map_err(|_| STALE)?;
@@ -267,9 +344,12 @@ impl Job {
         let result = p.answer;
         if let Some(allowed) = result {
             slot.permission = None;
+            let whole = slot.allowance.is_some();
             self.report(
                 r,
-                if allowed {
+                if allowed && whole {
+                    "You allowed every action in this task."
+                } else if allowed {
                     "You allowed this action once."
                 } else {
                     "You denied this action."
@@ -420,6 +500,99 @@ mod tests {
         j.settle(&hub, Ok("Denied".into()));
         assert!(j.live(&hub).is_err());
         assert!(queue[1].live(&hub).is_ok());
+    }
+
+    fn act(hub: &Hub, j: &Job, name: &str, action: &str) -> ResultOf<()> {
+        let mut s = hub.0.lock().unwrap();
+        let i = s.0[0].links.iter().position(|l| l.is(name)).unwrap();
+        let code = s.0[0].link_view()[i]["work"]["permission"]["token"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        s.human(
+            &j.room,
+            Action {
+                action: action.into(),
+                target: name.into(),
+                reply_to: Some(j.id),
+                code,
+                ..Default::default()
+            },
+        )
+        .map(|_| ())
+    }
+
+    #[test]
+    fn a_whole_task_needs_a_live_request_covers_one_app_and_can_be_revoked() {
+        let (hub, queue) = running_jobs("/tmp".into());
+        let (devin, other) = (&queue[0], &queue[1]);
+        devin.claim(&hub).unwrap();
+        other.claim(&hub).unwrap();
+        // Never in advance, without the request the user is looking at.
+        assert!(act(&hub, devin, "devin", "allow_link_task").is_err());
+        assert!(!devin.ask(&hub, "PRIVATE FIRST".into()).unwrap());
+        act(&hub, devin, "devin", "allow_link_task").unwrap();
+        assert_eq!(devin.decision(&hub).unwrap(), Some(true));
+        for n in 0..25 {
+            assert!(devin.ask(&hub, format!("PRIVATE {n}")).unwrap());
+        }
+        assert!(devin.ask(&hub, "界".repeat(3000)).unwrap());
+        assert!(!other.ask(&hub, "other app still asks".into()).unwrap());
+        {
+            let s = hub.0.lock().unwrap();
+            let room = &s.0[0];
+            let shown = room.link_view()[0]["work"]["allowance"].clone();
+            assert_eq!(shown["count"], 27);
+            assert_eq!(shown["recent"].as_array().unwrap().len(), 20);
+            assert!(shown["recent"][0]
+                .as_str()
+                .unwrap()
+                .ends_with("(shortened)"));
+            assert_eq!(shown["recent"][1], "PRIVATE 24");
+            let saved = room.saved().unwrap();
+            assert!(!serde_json::to_string(&saved).unwrap().contains("PRIVATE"));
+            assert!(!room.shared_markdown().contains("PRIVATE"));
+            assert!(room.entries.iter().all(|e| !e.text.contains("PRIVATE")));
+            let restored = Room::restore(saved).unwrap();
+            assert!(restored.links.iter().all(|l| l.work.allowance.is_none()));
+        }
+        act(&hub, devin, "devin", "ask_link_again").unwrap();
+        assert!(act(&hub, devin, "devin", "ask_link_again").is_err());
+        assert!(!devin.ask(&hub, "asks again".into()).unwrap());
+        act(&hub, devin, "devin", "deny_link_once").unwrap();
+        assert_eq!(devin.decision(&hub).unwrap(), Some(false));
+        assert!(!devin.ask(&hub, "still asks".into()).unwrap());
+    }
+
+    #[test]
+    fn a_whole_task_approval_ends_with_the_task() {
+        for ending in [
+            "finish",
+            "pause",
+            "close_link_work",
+            "unlink_app",
+            "disconnect",
+        ] {
+            let (hub, queue) = running_jobs("/tmp".into());
+            let j = &queue[0];
+            j.claim(&hub).unwrap();
+            j.ask(&hub, "first".into()).unwrap();
+            act(&hub, j, "devin", "allow_link_task").unwrap();
+            j.decision(&hub).unwrap();
+            if ending == "finish" {
+                j.settle(&hub, Ok("Done".into()));
+            } else {
+                act(&hub, j, "devin", ending).unwrap();
+            }
+            assert!(j.ask(&hub, "late".into()).is_err(), "{ending}");
+            let s = hub.0.lock().unwrap();
+            assert!(
+                s.0.iter()
+                    .flat_map(|r| &r.links)
+                    .all(|l| l.work.allowance.is_none()),
+                "{ending}"
+            );
+        }
     }
 
     #[test]

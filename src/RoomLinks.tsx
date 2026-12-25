@@ -11,7 +11,7 @@ import type { Room } from "./Rooms";
 export type AppLink = {
   app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
   automatic?:string|null; chatConnected?:boolean;
-  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
+  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
   lastSeen: number; sinceEntry: number; cardRevision?:number; task?: string | null; chatSince?: number | null;
 };
 // A runner can keep its task history when a different optional chat joins.
@@ -23,8 +23,8 @@ export function linkCardRevision(link?:AppLink) {
 export type LinkEdit =
   | {action:"automatic_on";target:App;file:string}
   | {action:"automatic_off";target:App}
-  | {action:"allow_link_once"|"deny_link_once";target:App;reply_to:number;code:string}
-  | { action:"link_app" | "revoke_link" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work";target:App;reply_to:number};
+  | {action:"allow_link_once"|"allow_link_task"|"deny_link_once";target:App;reply_to:number;code:string}
+  | { action:"link_app" | "revoke_link" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work"|"ask_link_again";target:App;reply_to:number};
 type Props = { disabled:boolean; post:(action:LinkEdit)=>Promise<boolean> };
 
 export function latestLinkedReports(room:Room) {

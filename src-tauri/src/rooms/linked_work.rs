@@ -21,6 +21,7 @@ pub(super) struct Slot {
     chat_wait: Option<Instant>,
     task: Option<Task>,
     pub(super) permission: Option<super::automatic::Permission>,
+    pub(super) allowance: Option<super::automatic::Allowance>,
 }
 
 #[derive(Clone)]
@@ -70,6 +71,7 @@ impl Slot {
         json!({
             "revision": self.revision,
             "permission": self.permission.as_ref().and_then(|p|p.visible()),
+            "allowance": self.allowance.as_ref().map(|w|w.visible()),
             "chatListening":active && self.chat_wait.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
@@ -237,6 +239,7 @@ impl Room {
                 entry.delivery = status.into();
             }
             work.permission = None;
+            work.allowance = None;
             work.revision = None;
             work.ready();
         }
