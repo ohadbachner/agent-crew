@@ -9,43 +9,43 @@ export type Report = {command:string; connectors:Partial<Record<Client,Result>>;
 
 export const guides: Record<Client|"grokbot",{step:string; docs:string}> = {
   codex:{
-    step:"Run codex mcp list in Terminal and look for agent_crew. Return to your original Codex chat. If an older connector is still loaded, quit and reopen the desktop app once.",
+    step:"Check for agent_crew with codex mcp list in Terminal. If the old connector persists, reopen Codex once and return to the original chat.",
     docs:"https://developers.openai.com/codex/mcp/",
   },
   claude:{
-    step:"In Claude Code, type /mcp, select agent_crew and choose Reconnect. If that menu is unavailable, reopen Claude and return to your original Code chat.",
+    step:"Type /mcp → agent_crew → Reconnect. If unavailable, reopen Claude and return to the original Code chat.",
     docs:"https://code.claude.com/docs/en/mcp",
   },
   antigravity:{
-    step:"In the IDE, open the MCP Store and choose Manage MCP Servers. In the CLI, type /mcp and choose Restart for agent_crew.",
+    step:"IDE → MCP Store → Manage MCP Servers. CLI → /mcp → agent_crew → Restart.",
     docs:"https://antigravity.google/docs/mcp/",
   },
   devin:{
-    step:"Open Devin Desktop → Customize → MCPs → This computer. Refresh the list, enable agent_crew and use a Devin Local chat.",
+    step:"Devin Desktop → Customize → MCPs → This computer. Refresh, enable agent_crew and use Devin Local.",
     docs:"https://docs.devin.ai/desktop/devin-local/customizations",
   },
   copilot:{
-    step:"In GitHub Copilot CLI, type /mcp and check that agent_crew is enabled. This setup targets the CLI. VS Code has separate MCP settings.",
+    step:"In Copilot CLI, check agent_crew with /mcp. VS Code uses separate settings.",
     docs:"https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
   },
   desktop:{
-    step:"In Claude Desktop → Settings → Developer → Edit Config, check agent_crew. Fully quit and reopen Claude Desktop, then use a desktop chat.",
+    step:"Check agent_crew in Settings → Developer → Edit Config. Quit and reopen Claude Desktop.",
     docs:"https://modelcontextprotocol.io/docs/develop/connect-local-servers",
   },
   cursor:{
-    step:"In Cursor, open MCP settings and enable agent_crew. If it is missing, reload the window. Use a local Agent chat.",
+    step:"Enable agent_crew in MCP settings. Reload the window if missing. Use a local Agent chat.",
     docs:"https://cursor.com/docs/context/mcp",
   },
   gemini:{
-    step:"In Gemini CLI, run /mcp reload, then /mcp list. Look for agent_crew and its mission_link tool.",
+    step:"Run /mcp reload, then /mcp list. Check for agent_crew and mission_link.",
     docs:"https://geminicli.com/docs/cli/tutorials/mcp-setup/",
   },
   grok:{
-    step:"In Terminal, run grok mcp doctor agent_crew to check the connector. Open Grok Build in the terminal to test it.",
+    step:"Run grok mcp doctor agent_crew in Terminal. Test in Grok Build.",
     docs:"https://docs.grok.com/build/features/mcp-servers",
   },
   grokbot:{
-    step:"Install Grok Bot in Applications, sign in and select a primary Bot. In a crew, choose External draft, review your text and send it yourself. Grok Bot runs in the cloud and cannot connect to this Mac’s local server.",
+    step:"Grok Bot runs in the cloud and can’t use local MCP. Install it in Applications, sign in and pick a primary Bot. Review and send drafts yourself.",
     docs:"https://docs.grok.com/grok-bot/mcp",
   },
 };

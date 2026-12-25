@@ -106,49 +106,49 @@ function Connection({target,report,refresh,unavailable}:{
       </div>
     </div>
     {open && <div className="linked-options" id={panel}>
-      {unavailable && <p role="alert">Open Agent Crew on this Mac and try again. Connection status could not be verified.</p>}
+      {unavailable && <p role="alert">Can’t verify status. Open Agent Crew on this Mac and retry.</p>}
       {pending && <div className="connection-test">
-        <strong>Paste this into {name}</strong>
-        <p>Waiting for a reply · {Math.ceil((result?.secondsLeft??0)/60)} min left. This tests the connector without joining a crew.</p>
-        <pre>{pending}</pre>
-        <div className="rm-actions"><Copy label={"Copy for "+name} value={pending}/>
-          <button className="personal-link" onClick={()=>void start()} disabled={busy}>New test code</button></div>
+        <strong>Paste into {name} · {Math.ceil((result?.secondsLeft??0)/60)} min left</strong>
+        <AgentMessage key={result?.code} label={"Copy for "+name} value={pending}/>
+        <button className="personal-link" onClick={()=>void start()} disabled={busy}>New test code</button>
       </div>}
-      {result?.passedAgo!=null && <p role="status" className="test-outcome">Test passed {age(result.passedAgo)}. The {name} connector reached Agent Crew.</p>}
-      {result?.expired && <p role="status">No matching test arrived within five minutes. Refresh the connector and start a new test.</p>}
+      {result?.passedAgo!=null && <p role="status" className="test-outcome">Test passed {age(result.passedAgo)}.</p>}
+      {result?.expired && <p role="status">Test expired. Refresh MCP and try again.</p>}
       {error && <p role="alert">{error}</p>}
-      <strong>1. Set up {name}</strong>
-      {setup && <>
-        <p>{ready?"Already configured. You can go straight to Test connection.":setup.state==="manual"?"Check the existing entry before making changes. Keep your other servers.":"Add agent_crew once on this Mac."}</p>
-        {command && <AgentMessage label={"Copy setup message for "+name} value={setupMessage(target,setup,command)}/>}
-        <details><summary>Configuration and manual setup</summary>
-          <code>{setup.path}</code>
-          {primary && command ? <><p>If the server is missing, run this once in Terminal.</p>
-            <pre>{primaryCommand(target,command)}</pre><Copy value={primaryCommand(target,command)} label="Copy command"/></>
-            : !primary && setup.state==="manual" ? <>
-              <p>{setup.snippet?"Add this TOML section once.":"Add this entry inside mcpServers."}</p>
-              <pre>{entry}</pre><Copy value={entry} label="Copy entry"/>
-            </> : null}
-          {ready && <p>To remove this connector, remove only the agent_crew entry.</p>}
-          {setup.state!=="empty" && <Button variant="secondary" size="sm" onClick={()=>{
-            void revealItemInDir(setup.path).catch(()=>warn("Couldn’t reveal the file in Finder."));
-          }}>Show in Finder</Button>}
-        </details>
-      </>}
-      <div className="rm-actions">
-        {!primary && setup?.state==="empty" && <Button size="sm" disabled={busy} onClick={()=>void configure(true)}>Set up {name}</Button>}
-        <Button variant="secondary" size="sm" disabled={busy} onClick={()=>void configure()}>Check settings again</Button>
+      <details open={!ready && !pending}>
+        <summary>Set up {name}{ready && " · Configured"}</summary>
+        {setup && <>
+          {!ready && <p>{setup.state==="manual"?"Check agent_crew first. Keep other servers.":"Add agent_crew once on this Mac."}</p>}
+          {command && <AgentMessage label={"Copy setup message for "+name} value={setupMessage(target,setup,command)}/>}
+          <details><summary>Manual setup</summary>
+            <code>{setup.path}</code>
+            {primary && command ? <><p>If missing, run once in Terminal.</p>
+              <pre>{primaryCommand(target,command)}</pre><Copy value={primaryCommand(target,command)} label="Copy command"/></>
+              : !primary && setup.state==="manual" ? <>
+                <p>{setup.snippet?"Add this TOML section once.":"Add this entry inside mcpServers."}</p>
+                <pre>{entry}</pre><Copy value={entry} label="Copy entry"/>
+              </> : null}
+            {ready && <p>To disconnect, remove only agent_crew.</p>}
+            {setup.state!=="empty" && <Button variant="secondary" size="sm" onClick={()=>{
+              void revealItemInDir(setup.path).catch(()=>warn("Couldn’t reveal the file in Finder."));
+            }}>Show in Finder</Button>}
+          </details>
+        </>}
+        <div className="rm-actions">
+          {!primary && setup?.state==="empty" && <Button size="sm" disabled={busy} onClick={()=>void configure(true)}>Set up {name}</Button>}
+          <Button variant="secondary" size="sm" disabled={busy} onClick={()=>void configure()}>Check again</Button>
+        </div>
+      </details>
+      {!pending && <p>{primary?"Saved crew? Choose Reconnect, check in from the original chat, then Resume.":"To join, choose Add to crew and paste the invitation into "+name+"."}</p>}
+      <details>
+        <summary>Refresh MCP</summary>
+        <p>{guides[target].step}</p>
         <Docs target={target}/>
-      </div>
-      <strong>2. Refresh the connector</strong>
-      <p>{guides[target].step}</p>
-      <strong>3. Test the connection</strong>
-      <p>Choose Test connection and paste the message into {name}. Check for a passed test here. If test_connection is missing, refresh the MCP tools and retry.</p>
-      <p>{primary?"To return to a saved crew, use Reconnect with the original chat, then Resume.":"To join a crew, choose Add to crew and paste the separate invitation into your chat. The test checks the local helper only."}</p>
-      {(target==="antigravity" || target==="devin") && setup && <p>
-        <strong>{setup.automatic ? "Automatic pickup available." : "Automatic pickup needs the local CLI."}</strong>{" "}
-        {target==="devin" ? "Use Devin Desktop’s bundled CLI or install Devin CLI. Sign in once with devin auth login." : "Install Google’s Antigravity CLI and sign in once with agy login."} Enable automatic pickup for each crew. The provider’s permission rules still apply.
-      </p>}
+      </details>
+      {(target==="antigravity" || target==="devin") && setup && <details>
+        <summary>Automatic pickup · {setup.automatic ? "CLI found" : "CLI required"}</summary>
+        <p>{target==="devin" ? "Use Devin Desktop’s CLI or install Devin CLI. Sign in with devin auth login." : "Install Antigravity CLI and sign in with agy login."} Enable pickup per crew. Normal permissions apply.</p>
+      </details>}
     </div>}
   </div>;
 }
@@ -170,7 +170,7 @@ function GrokBotGuide({installed,refresh}:{installed?:boolean;refresh:()=>Promis
       </div>
     </div>
     {open && <div className="linked-options">
-      {checked && <strong role="status">{installed==null?"Could not check this Mac.":installed?"Grok Bot was found in Applications. Sign-in is unverified.":"Grok Bot was not found in Applications."}</strong>}
+      {checked && <strong role="status">{installed==null?"Could not check this Mac.":installed?"App found. Sign-in unverified.":"Missing from Applications."}</strong>}
       <p>{guides.grokbot.step}</p>
       <AgentMessage label="Copy draft for Grok Bot" value="Please confirm you received this test draft. Do not run tools or send anything elsewhere."/>
       <div><Docs target="grokbot"/></div>
@@ -198,12 +198,12 @@ export function LinkedApps() {
   },[refresh]);
   return <>
     <h3>Linked apps</h3>
-    <p className="linked-intro">Open a connection guide for setup. To test, copy the test message and paste it into the agent’s chat. Active means the local connector is running and has contacted Agent Crew in the last 90 seconds.</p>
+    <p className="linked-intro">Active means a running connector checked in within 90 seconds. Tests don’t join crews.</p>
     <div className="pref-group connection-list" aria-label="App connections">
       {clientIds.map(target=><Connection key={target} target={target} report={report} refresh={refresh} unavailable={unavailable}/>)}
       <GrokBotGuide installed={unavailable?undefined:report?.grokBotInstalled} refresh={refresh}/>
     </div>
-    <p className="linked-intro">Tests grant no crew access. Chats sharing an invited connection can read MISSION.md and report progress until removed. Pause suspends access.</p>
+    <p className="linked-intro">Chats sharing an invited connection can read MISSION.md and report progress. Pause suspends access.</p>
   </>;
 }
 

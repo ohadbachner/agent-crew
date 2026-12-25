@@ -113,6 +113,10 @@ test("Settings makes updates opt-in and release notes are accessible without a n
   const controls = renderToStaticMarkup(createElement(settings.Settings));
   assert.match(controls, /Check for updates/);
   assert.match(controls, /Linked apps/);
+  assert.match(controls, /within 90 seconds/);
+  assert.match(controls, /Tests don’t join crews/);
+  assert.match(controls, /Pause suspends access/);
+  assert.doesNotMatch(controls, /Open a connection guide for setup/);
   assert.match(controls, /Connection guide for Devin/);
   assert.match(controls, /Test connection with Devin/);
   assert.match(controls, /Install updates automatically.*?<input(?:(?!checked).)*?\/>/);
