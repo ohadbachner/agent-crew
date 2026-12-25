@@ -555,6 +555,8 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
   const [approvals, showApprovals] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const merging = room.mergeRequests?.some(request => request.status === "merging");
+  useEffect(() => { if (merging) setConfirm(false); }, [merging]);
   const linked=linkedTargets(room);
   const canStart=!room.chat_only || !!linked.length;
   const [starting, setStarting] = useState<{target:Target|""; linked?:LinkedTarget[]; text:string; sent?:()=>void}>();
@@ -725,10 +727,11 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         </Button>}
         {!waiting && !room.chat_only && <Button size="sm" variant="secondary" aria-expanded={approvals} onClick={()=>showApprovals(!approvals)}>Approvals</Button>}
         {!waiting && <Button size="sm" disabled={busy || missing.length > 0} variant="secondary" onClick={() => post({ action: room.paused ? "resume" : "pause" })}>{room.paused ? "Resume" : "Pause"}</Button>}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(!confirm)}>{confirm ? "Cancel" : "Disconnect"}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || merging} onClick={() => setConfirm(!confirm)}>{confirm ? "Cancel" : "Disconnect"}</Button>
       </div>
     </div>
-    {confirm && <div className="rm-alert">{waiting ? "Close this crew and revoke its invitations?" : "Disconnect all chats and delete this crew from this Mac?"}
+    {merging && <div role="status" className="rm-alert">Wait for the merge result before disconnecting or removing a chat.</div>}
+    {!merging && confirm && <div className="rm-alert">{waiting ? "Close this crew and revoke its invitations?" : "Disconnect all chats and delete this crew from this Mac?"}
       <Button size="sm" disabled={busy} onClick={() => post({ action: "disconnect" })}>Disconnect now</Button>
     </div>}
     {error && !starting && <div role="alert" className="rm-alert">{error}</div>}

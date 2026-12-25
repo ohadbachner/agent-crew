@@ -704,3 +704,12 @@ test("connection guides give each connector a scoped message with one test actio
   assert.equal(connectionStatus(setup,{status:"active",code:"TEST-1234"},false),"Waiting for test");
   assert.equal(connectionStatus(setup,{status:"unknown",expired:true},false),"Test expired");
 });
+
+test("a pending GitHub merge protects Disconnect even while the crew is paused", () => {
+  const room = {...fixture(), paused:true};
+  const pending = show({...room, mergeRequests:[{status:"merging"}]});
+  assert.match(pending, /Wait for the merge result before disconnecting/);
+  assert.match(pending, /<button[^>]*disabled=""[^>]*><span[^>]*>Disconnect<\/span><\/button>/);
+  const ready = show({...room, mergeRequests:[{status:"ready"}]});
+  assert.doesNotMatch(ready, /Wait for the merge result before disconnecting/);
+});

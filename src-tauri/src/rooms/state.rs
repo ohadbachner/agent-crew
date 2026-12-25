@@ -35,6 +35,7 @@ const NO_ROOM: &str = "No mission for this chat. Invite a teammate or join with 
 const INVALID: &str = "Check the mission, role and action, then try again.";
 const CODE_ERROR: &str =
     "That code is unavailable. Check the project, other chat and invitation expiry.";
+const MERGE_IN_FLIGHT: &str = "Wait for the merge result before disconnecting or removing a chat.";
 const PAUSED: &str = "Sharing paused. Resume in Agent Crew.";
 const WAITING: &str = "All chats must reconnect first. Ask each waiting chat to check Agent Crew.";
 const NOT_ALLOWED: &str = "Use the manager chat to assign work or respond to a review request.";
@@ -605,7 +606,7 @@ impl Rooms {
         let now = hour();
         self.0.retain(|r| {
             if r.ready() {
-                now - r.touched < UNUSED_HOURS
+                r.merging() || now - r.touched < UNUSED_HOURS
             } else {
                 r.created.elapsed() < INVITE_TTL
             }
@@ -674,6 +675,9 @@ impl Rooms {
                 .find(|m| &m.chat == caller)
                 .map(|m| m.name.clone())
                 .ok_or(UNVERIFIED)?;
+            if a.action == "leave" && room.merging() {
+                return Err(MERGE_IN_FLIGHT);
+            }
             if a.action == "leave" && room.chat_only {
                 let departing = room.agent_label(&who);
                 room.clear_lead(&who);
@@ -878,6 +882,9 @@ impl Rooms {
         self.expire();
         let i = self.0.iter().position(|r| r.id == id).ok_or(NO_ROOM)?;
         if a.action == "disconnect" {
+            if self.0[i].merging() {
+                return Err(MERGE_IN_FLIGHT);
+            }
             self.0.remove(i);
             return Ok((json!("Disconnected."), vec![]));
         }
@@ -1039,6 +1046,7 @@ impl Rooms {
                 room.next_invite();
                 room.prune_roster();
             }
+            "remove_helper" if room.merging() => return Err(MERGE_IN_FLIGHT),
             "remove_helper" => room.remove_helper(&a.target, "was removed")?,
             "stop_work" => return room.stop_work(),
             "continue_work" if !room.paused => return room.continue_work(),
