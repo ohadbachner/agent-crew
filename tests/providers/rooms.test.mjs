@@ -105,6 +105,10 @@ test("a running connector refuses untrusted replacements and recovers on the sam
   await check(false);
   chmodSync(app, 0o755);
   await check(true, 3);
+  // This stream started on a ping, as after a pre-revision exec. The
+  // process must seed a baseline even though tools/list was never repeated.
+  const args = execFileSync("/bin/ps", ["-p",String(child.pid),"-o","command="], {encoding:"utf8"});
+  assert.match(args, /--mission-mcp --listed-revision [0-9a-f]{16}\s*$/);
   // A second update removes the old executable entirely.
   rmSync(app);
   installCopy(app);

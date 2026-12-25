@@ -241,6 +241,7 @@ fn serve_stdio(
     let mut input = BufReader::new(std::fs::File::from(stdin));
     let mut output = io::stdout().lock();
     let current = primary.then(revision);
+    let mut first_frame = true;
     if listed.is_some() && listed != current {
         let changed = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
         writeln!(output, "{changed}")?;
@@ -270,7 +271,19 @@ fn serve_stdio(
         let Ok(msg) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
-        if msg["id"].is_null() || msg["jsonrpc"] != "2.0" {
+        if msg["jsonrpc"] != "2.0" {
+            continue;
+        }
+        if first_frame {
+            // The first self-refreshing release used this same schema but
+            // exec'd without a revision. A stream already past initialize
+            // needs a baseline for its next update even if it never relists.
+            if primary && listed.is_none() && msg["method"] != "initialize" {
+                listed.clone_from(&current);
+            }
+            first_frame = false;
+        }
+        if msg["id"].is_null() {
             continue;
         }
         let response = if available {
