@@ -31,7 +31,7 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
     {room.links && inviteOptions(ready,room.links).map(target=>{
       const link=room.links?.find(l=>l.app===target), state=linkState(link);
       const label=(state==="Linked" && (linkedStatus(link) || link?.task || reports.find(r=>r.app===target)?.text)) || state;
-      return <div key={target} className="rm-now-line" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>
+      return <div key={target} className="rm-now-line" data-tone={link?.work?.permission?"warn":state==="Linked"?"ok":state==="Offline"?"warn":""}>
         <AppName target={target} size={16}/><span title={label}>{label}</span>
       </div>;
     })}
@@ -88,7 +88,11 @@ export function StartWork({room, initial, busy, error, close, start}: {
         placeholder="For example, check the checkout totals and report any differences."/>
     </label>
     <small aria-live="polite">{participants.length ? "Shared with the crew. Sending to "+participants.join(", ")+". Normal permissions apply." : "Choose at least one agent."}</small>
-    {!!linked.length && <small>Linked apps pick up tasks at check-in. Any chat sharing the connection can collect the task. Check the project in each app.</small>}
+    {linked.map(([app])=>{
+      const folder=room.links?.find(l=>l.app===app)?.automatic;
+      return folder && <small key={app} style={{overflowWrap:"anywhere"}}>{apps[app]} · Automatic pickup in <code>{folder}</code>. Review requests here. {app==="devin" && "Devin Code mode can edit files without prompting."}</small>;
+    })}
+    {linked.some(([app])=>!room.links?.find(l=>l.app===app)?.automatic) && <small>Manually linked apps pick up tasks at check-in. Any chat sharing the connection can collect the task. Check the project in each app.</small>}
     {invalid && <p role="alert">Use one line of up to 1,000 bytes without credentials.</p>}
     {problem ? <p role="alert">{problem}</p> : blocked ? <p role="alert">Reconnect all chats and resume sharing first.</p> :
       waiting ? <p role="alert">A selected chat has a pending start. Wait for pickup or cancel it first.</p> :

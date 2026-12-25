@@ -1,3 +1,4 @@
+import { PickupSetting } from "./AutomaticTasks";
 import { Button } from "./affect/button";
 import { apps, appIds, Copy, AppName, type App } from "./LinkedApps";
 import { linkedStatus, lastLinkedTask, workLabel } from "./linkedWork";
@@ -6,10 +7,15 @@ import type { Room } from "./Rooms";
 
 export type AppLink = {
   app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
-  work?: {revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
+  automatic?:string|null; chatConnected?:boolean;
+  work?: {permission?:{token:string;detail:string}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
   lastSeen: number; sinceEntry: number; task?: string | null; chatSince?: number | null;
 };
-export type LinkEdit = { action:"link_app" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work";target:App;reply_to:number};
+export type LinkEdit =
+  | {action:"automatic_on";target:App;file:string}
+  | {action:"automatic_off";target:App}
+  | {action:"allow_link_once"|"deny_link_once";target:App;reply_to:number;code:string}
+  | { action:"link_app" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work";target:App;reply_to:number};
 type Props = { disabled:boolean; post:(action:LinkEdit)=>Promise<boolean> };
 
 export function latestLinkedReports(room:Room) {
@@ -70,11 +76,12 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
     const task=link?.work?.current;
     const last=room && link && lastLinkedTask(room,link);
     const work=linkedStatus(link);
+    const auto=!!link?.automatic;
     const seen=link?.lastSeen ? new Date(link.lastSeen) : null;
     const chats=!!seen && link?.chatSince!=null;
     const unanswered=chats ? waitingFor(room,target) : 0;
     return <section key={target} className="rm-person rm-linked" aria-label={name+" work"}>
-      <header><strong><AppName target={target}/></strong><small>{work || (chats ? "Reads crew chat" : link?.work?.revision ? "Ready for tasks" : "Mission updates only")}</small>
+      <header><strong><AppName target={target}/></strong><small>{work || (auto ? "Automatic pickup" : chats ? "Reads crew chat" : link?.work?.revision ? "Ready for tasks" : "Mission updates only")}</small>
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
@@ -84,14 +91,14 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
             {task ? <>
               <h3 className="rm-progress">{task.text}</h3>
               {task.picked && report?.reply_to===task.id && <p className="rm-progress">{report.text}</p>}
-              {!task.picked && !link.work?.listening && <>
+              {!auto && !task.picked && !link.work?.listening && <>
                 <small>Ask {name} to check the crew in its own app.</small>
                 <Copy label={"Copy pickup for "+name} value={"Use agent_crew mission_link action pickup with reply_to "+task.id+". Work only if you get the matching one-time userTask. Use update and finish with the task ID in reply_to and a public summary in text. Normal permissions apply."}/>
               </>}
               <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>post({action:"close_link_work",target,reply_to:task.id})}>
-                {task.picked?"Close task":"Cancel start"}
+                {auto ? "Stop task" : task.picked?"Close task":"Cancel start"}
               </Button>
-              {task.picked && <small>Closing ends tracking. Stop running work in {name}.</small>}
+              {task.picked && !auto && <small>Closing ends tracking. Stop running work in {name}.</small>}
             </> : <>
             {link.task && <h3 className="rm-progress">{link.task}</h3>}
             {last && !link.task && <small>{workLabel(last.delivery)} · {last.text}</small>}
@@ -103,7 +110,8 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
             </>}
           </>}
       </div>
-      {state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
+      {(auto || room?.automaticApps?.includes(target)) && <PickupSetting app={target} link={link} project={room?.members[0]?.cwd} post={post} disabled={disabled}/>}
+      {!auto && state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
         <summary>Listen for the next task or message</summary>
         <small>Paste in the intended {name} chat. It can wait for up to 40 seconds at a time.</small>
         <Copy label={"Copy for "+name} value="Use agent_crew mission_link action wait once. Answer each message in chat.awaitingYourReply with reply. For pendingWork use pickup with its id in reply_to. Only a matching one-time userTask starts work. Keep normal tool permissions. Report with update and finish, using the task ID in reply_to and a short summary in text."/>
@@ -111,7 +119,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
       {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
         <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       {state==="Offline" && chats && <small>After it reconnects, turn on chat again.</small>}
-      {seen && !invite && <div className="rm-link-chat">
+      {seen && !invite && (!auto || link?.chatConnected || chats) && <div className="rm-link-chat">
         {!chats ? <small>Chat is off. Turn it on to let {name} read and answer new messages to everyone and see the replies. Private messages and screenshots stay hidden.</small> :
           unanswered ? <><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Ask it to check in if it isn’t listening.</small>
             <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/></> :
@@ -122,7 +130,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
       </div>}
       <footer>
         {invite ? <Copy value={invite} label={"Copy for "+name}/> :
-          (!link || state==="Offline") && ready.includes(target) ?
+          (!link || state==="Offline") && ready.includes(target) && !auto ?
             <Button variant="secondary" size="sm" disabled={disabled || room?.paused}
               aria-label={(link?"Reconnect ":"Add ")+name+(link?"":" to crew")}
               onClick={()=>post({action:"link_app",target})}>{link?"Reconnect":"Add to crew"}</Button> :

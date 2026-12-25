@@ -63,6 +63,9 @@ impl App {
 pub(super) struct Seat {
     pub app: App,
     digest: Option<[u8; 32]>,
+    // A local task runner is separate from the optional chat connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) automatic: Option<PathBuf>,
     last_seen: i64,
     pub since_entry: u64,
     #[serde(default)]
@@ -94,6 +97,23 @@ impl Link {
     pub(super) fn is(&self, name: &str) -> bool {
         json!(self.seat.app) == name
     }
+    pub(super) fn mark_seen(&mut self) {
+        self.seat.last_seen = chrono::Utc::now().timestamp_millis();
+    }
+    pub(super) fn automatic(&self) -> bool {
+        self.seat.automatic.is_some()
+    }
+    pub(super) fn switch_runner(&mut self, folder: Option<PathBuf>) {
+        self.invite = None;
+        self.seat.automatic = folder;
+        self.work = Default::default();
+        if self.automatic() {
+            self.mark_seen();
+        }
+        if self.automatic() || self.active() {
+            self.work.ready();
+        }
+    }
     pub(super) fn joined(&self) -> bool {
         self.seat.last_seen > 0
     }
@@ -114,12 +134,16 @@ impl Link {
             {
                 continue;
             }
+            let mut work = super::linked_work::Slot::default();
+            if seat.automatic.is_some() {
+                work.ready();
+            }
             links.push(Self {
                 seat,
                 invite: None,
                 pulse: None,
                 last_update: None,
-                work: Default::default(),
+                work,
             });
         }
         links
@@ -155,13 +179,13 @@ impl Room {
                         "invited"
                     } else if self.paused {
                         "paused"
-                    } else if l.active() {
+                    } else if l.active() || l.automatic() {
                         "linked"
                     } else {
                         "offline"
                     };
-                    json!({"app":l.seat.app,"code":code,"status":status,"lastSeen":l.pulse.map_or(l.seat.last_seen,|(_,time)|time),
-                   "work":l.work.view(status=="linked"),"sinceEntry":l.seat.since_entry,"task":l.seat.task,"chatSince":l.seat.chat_since})
+                    json!({"app":l.seat.app,"code":code,"status":status,"lastSeen":l.pulse.map_or(l.seat.last_seen,|(_,time)|time.max(l.seat.last_seen)),
+                   "automatic":l.seat.automatic,"chatConnected":l.active(),"work":l.work.view(status=="linked"),"sinceEntry":l.seat.since_entry,"task":l.seat.task,"chatSince":l.seat.chat_since})
                 })
                 .collect(),
         )
@@ -309,7 +333,7 @@ impl Room {
         }
         let token = Some((format!("{:032x}", rand::random::<u128>()), Instant::now()));
         if let Some(old) = self.links.iter_mut().find(|l| l.seat.app == app) {
-            if old.active() || old.pending().is_some() {
+            if old.automatic() || old.active() || old.pending().is_some() {
                 return Err("Remove the current link or invitation first.");
             }
             // The old helper may still be live after a restart. Replace its
@@ -320,6 +344,7 @@ impl Room {
                 seat: Seat {
                     app,
                     digest: None,
+                    automatic: None,
                     last_seen: 0,
                     since_entry: self.next_entry(),
                     task: None,
@@ -413,6 +438,26 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
             Some((r, i))
         })
         .ok_or(DENIED)?;
+    // Chat helpers cannot claim, settle, approve or cancel a local runner.
+    let automatic = room.links[index].automatic();
+    if automatic
+        && matches!(
+            call,
+            Call::Pickup { .. } | Call::Finish { .. } | Call::Update { .. } | Call::Join { .. }
+        )
+    {
+        return Err("Automatic pickup is on. Tasks belong to the local Agent Crew session.");
+    }
+    if automatic && matches!(call, Call::Leave {} | Call::Offline {}) {
+        let link = &mut room.links[index];
+        link.pulse = None;
+        link.seat.digest = None;
+        if matches!(call, Call::Leave {}) {
+            link.seat.chat_since = None;
+        }
+        rooms.save();
+        return Ok(json!({"offline":true,"left":true}));
+    }
     if matches!(call, Call::Leave {} | Call::Offline {} | Call::Join { .. }) {
         room.end_link_work(index, "interrupted");
         room.links[index].work = Default::default();
@@ -424,7 +469,7 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
         room.links[index].work.stop_listening();
     }
     if matches!(call, Call::Wait {})
-        && !room.links[index].work.pending()
+        && (automatic || !room.links[index].work.pending())
         && !room.entries.iter().any(|e| room.link_can_answer(app, e))
     {
         // Return immediately. The stdio process waits outside the hub lock
@@ -565,7 +610,9 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
     link.seat.last_seen = chrono::Utc::now().timestamp_millis();
     let mission = room.shared_markdown();
     let mut result = json!({"mission":mission,"guidance":GUIDANCE});
-    room.links[index].work.check(&mut result);
+    if !automatic {
+        room.links[index].work.check(&mut result);
+    }
     if let Some(chat) = room.link_chat(app) {
         result["chat"] = chat;
     }
@@ -1568,6 +1615,49 @@ pub(super) mod tests {
             ..Default::default()
         };
         (rooms, id, start)
+    }
+
+    #[test]
+    fn automatic_tasks_are_exclusive_and_leave_manual_siblings_alone() {
+        let (mut rooms, id, mut start) = linked_crew();
+        rooms.0[0].links[0].switch_runner(Some("/tmp".into()));
+        assert!(rooms.human(&id, start.clone()).is_err());
+        start.linked_targets = work_targets(&rooms.0[0]);
+        rooms.human(&id, start.clone()).unwrap();
+        let selected = super::super::automatic::jobs(&rooms, &id, &start.linked_targets);
+        assert_eq!(selected.len(), 1);
+        let check = process(&mut rooms, req(App::Devin, Call::Check {})).unwrap();
+        assert!(check.get("pendingWork").is_none());
+        let task = rooms.0[0].links[0].work.entry().unwrap();
+        assert!(process(&mut rooms, req(App::Devin, Call::Pickup { reply_to: task })).is_err());
+        rooms.0[0].pickup_link_work(0, task).unwrap();
+        assert!(process(
+            &mut rooms,
+            req(
+                App::Devin,
+                Call::Finish {
+                    reply_to: task,
+                    text: "forged".into()
+                }
+            )
+        )
+        .is_err());
+        assert!(process(
+            &mut rooms,
+            req(
+                App::Devin,
+                Call::Update {
+                    reply_to: Some(task),
+                    text: "forged".into(),
+                    task: None
+                }
+            )
+        )
+        .is_err());
+        process(&mut rooms, req(App::Devin, Call::Offline {})).unwrap();
+        assert_eq!(rooms.0[0].links[0].work.entry(), Some(task));
+        let other = process(&mut rooms, req(App::Antigravity, Call::Check {})).unwrap();
+        assert!(other.get("pendingWork").is_some());
     }
 
     #[test]

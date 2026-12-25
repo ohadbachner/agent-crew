@@ -19,6 +19,7 @@ pub(super) struct Slot {
     revision: Option<String>,
     waiting: Option<Instant>,
     task: Option<Task>,
+    pub(super) permission: Option<super::automatic::Permission>,
 }
 
 #[derive(Clone)]
@@ -62,6 +63,7 @@ impl Slot {
     pub fn view(&self, active: bool) -> Value {
         json!({
             "revision": self.revision,
+            "permission": self.permission.as_ref().and_then(|p|p.visible()),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
                 "id":t.id,"text":t.text,"picked":t.picked
@@ -114,7 +116,7 @@ impl Room {
                 .iter()
                 .position(|l| {
                     l.is(name)
-                        && l.active()
+                        && (l.automatic() || l.active())
                         && l.pending().is_none()
                         && l.work.revision.as_ref() == Some(revision)
                         && l.work.task.is_none()
@@ -226,6 +228,7 @@ impl Room {
             if let Some(entry) = self.entries.iter_mut().find(|e| e.id == task.id) {
                 entry.delivery = status.into();
             }
+            work.permission = None;
             work.revision = None;
             work.ready();
         }

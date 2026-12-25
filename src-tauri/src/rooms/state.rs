@@ -388,13 +388,14 @@ impl Rooms {
         {
             return Some("Finish pairing or cancel open invitations in Crews before restarting.");
         }
-        if self
-            .0
-            .iter()
-            .any(|r| !r.starts.is_empty() || r.links.iter().any(|l| l.work.pending()))
-        {
+        if self.0.iter().any(|r| {
+            !r.starts.is_empty()
+                || r.links
+                    .iter()
+                    .any(|l| l.work.pending() || (l.automatic() && l.work.entry().is_some()))
+        }) {
             return Some(
-                "Wait for the chats to pick up work or cancel pending starts before restarting.",
+                "Finish automatic tasks and wait for pickup or cancel pending starts before restarting.",
             );
         }
         if self.0.iter().any(|r| !r.requests.is_empty()) {
@@ -812,6 +813,10 @@ impl Rooms {
                     | "message"
                     | "start_link_work"
                     | "close_link_work"
+                    | "automatic_on"
+                    | "automatic_off"
+                    | "allow_link_once"
+                    | "deny_link_once"
                     | "link_app"
                     | "unlink_app"
                     | "link_chat"
@@ -918,6 +923,8 @@ impl Rooms {
             "close_work" => room.close_work(a.reply_to)?,
             "start_link_work" => return room.start_link_work(&a),
             "close_link_work" => room.close_link_work(&a)?,
+            "automatic_on" | "automatic_off" => room.automatic_mode(&a)?,
+            "allow_link_once" | "deny_link_once" => room.decide_automatic(&a)?,
             "start_work" => return room.start_work(&a),
             "cancel_start" => return room.cancel_start(&a),
             "message" | "handoff" | "cancel" => return room.act("you", &a, None),

@@ -18,6 +18,7 @@ import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
+import { AutomaticApprovals } from "./AutomaticTasks";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
@@ -39,6 +40,7 @@ export type Room = {
   pipeline?: Pipeline | null;
   brief?: Brief;
   links?: AppLink[];
+  automaticApps?: App[];
   chatAudience?: string[][];
   subcrews?: Subcrew[];
   tracking?: Tracking | null;
@@ -126,7 +128,7 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
         <strong>{work || linked.length ? "Work and chat" : "Chat only"}</strong>
         <p>{work ? "Codex and Claude Code can start work and request approvals." :
           linked.length ? "You lead this crew. Give linked apps tasks directly. The paired approval pipeline is off." : "Share messages and plan responsibilities."}</p>
-        {!!linked.length && <p>Linked apps pick up tasks when they check in. Turn on chat separately to share new messages.</p>}
+        {!!linked.length && <p>Enable automatic pickup on a Devin or Antigravity card, or invite a chat to check in manually.</p>}
       </div>}
     {work && <><fieldset className="rm-manager">
       <legend>Which agent coordinates the chats?</legend>
@@ -713,6 +715,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
       <div className="rm-board">
       <div className="rm-current">
         <Now ready={ready} room={room} agents={agents}/>
+        <AutomaticApprovals room={room} disabled={disabled} post={post}/>
         {!room.chat_only && <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>}
         {!room.chat_only && !room.paused && <RoomMerges scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}
@@ -813,7 +816,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         {canStart && (target === "both" || linked.some(([a])=>a===target)) && !plan && !shot.image && !shot.loading && <button type="button"
           className="personal-link rm-task-link" disabled={disabled || !!missing.length}
           onClick={()=>openStart()}>{canUseDraft ? "Use this draft to start work…" : "Choose a task and agents…"}</button>}
-        {target === "both" && !plan && room.links?.filter(l=>l.lastSeen > 0 && l.chatSince == null).map(l =>
+        {target === "both" && !plan && room.links?.filter(l=>l.lastSeen > 0 && l.chatSince == null && (!l.automatic || l.chatConnected)).map(l =>
           <button key={l.app} type="button" className="personal-link rm-task-link" disabled={disabled}
             title="It can read and answer new messages to everyone and see replies. Private messages and screenshots stay hidden."
             onClick={()=>post({action:"link_chat", target:l.app})}>Let {apps[l.app]} read and answer this chat</button>)}
@@ -835,6 +838,7 @@ export function roomStatus(room: Room) {
   if (!room.chat_only && room.members.length === 1) return { label: "Invite " + names[room.members[0].provider === "codex" ? "claude" : "codex"], tone: "warn" };
   if (room.members.some(m => m.connected === false)) return { label: "Reconnect", tone: "warn" };
   if (room.paused) return { label: "Paused", tone: "muted" };
+  if(room.links?.some(l=>l.work?.permission)) return {label:"Approval needed",tone:"warn"};
   if(room.links?.some(l=>l.work?.current && !l.work.current.picked)) return { label:"Awaiting pickup",tone:"info" };
   if(room.links?.some(l=>l.work?.current?.picked)) return { label:"Tracking work",tone:"info" };
   if(room.chat_only && linkedTargets(room).length) return {label:"Ready for tasks",tone:"ok"};

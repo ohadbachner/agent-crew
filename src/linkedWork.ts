@@ -33,13 +33,15 @@ export function startAction(target:Target | "", linked_targets:LinkedTarget[], t
 
 export const workLabel = (status:string) => ({
   pending:"Awaiting pickup", picked:"Picked up", closed:"Closed", expired:"Expired",
-  finished:"Finished", interrupted:"Interrupted",
+  finished:"Finished", failed:"Failed", interrupted:"Interrupted",
 }[status] ?? "Check task");
 
 export function linkedStatus(link?:AppLink) {
   const task=link?.work?.current;
+  if(task && link?.work?.permission) return "Approval needed";
+  if(task && link?.automatic) return task.picked ? "Working" : "Starting";
   if(task) return task.picked ? "Picked up" : "Awaiting pickup";
-  return link?.work?.listening ? "Listening" : "";
+  return !link?.automatic && link?.work?.listening ? "Listening" : "";
 }
 
 export function lastLinkedTask(room:Room, link:AppLink) {

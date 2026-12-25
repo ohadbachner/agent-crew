@@ -632,3 +632,20 @@ test("linked tasks show independent receipts and dashboard status through comple
   assert.equal(row().state,"done");
   assert.match(show(room,[]),/Finished/);
 });
+
+test("a crew with only automatic agents shows both requests and no manual pickup prompts", () => {
+  const links=["devin","antigravity"].map((app,i)=>({app,status:"linked",lastSeen:1,sinceEntry:1,
+    automatic:"/private/crew",chatConnected:false,work:{revision:app,
+      current:{id:i+1,text:"Test the pickup",picked:true},permission:{token:"hidden-"+i,detail:"printf <"+app+">"}}}));
+  const room={...fixture(),chat_only:true,manager:"you",members:[],conflicts:[],entries:[],links};
+  assert.deepEqual(ui.roomStatus(room),{label:"Approval needed",tone:"warn"});
+  const html=show(room,[]);
+  for(const name of ["Devin","Antigravity"]){
+    assert.ok(html.includes("Allow "+name+" once"));
+    assert.ok(html.includes("Deny "+name+" request"));
+    assert.ok(html.includes("printf &lt;"+name.toLowerCase()+"&gt;"));
+  }
+  assert.doesNotMatch(html,/Copy pickup|Listen for the next|hidden-[01]|Let Devin read|Turn on chat for/);
+  assert.doesNotMatch(show({...room,paused:true},[]),/Allow Devin once|printf/);
+  assert.match(show({...room,links:[{...links[0],work:{revision:"ready"}}]},[]),/Automatic pickup on/);
+});

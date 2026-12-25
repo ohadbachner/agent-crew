@@ -74,7 +74,7 @@ This registers a local MCP tool with each client. Keep Agent Crew running. Open 
 
 1. Choose **New crew**. If you have no crews, the form is already open. Enter a goal and select at least one agent. When you include both Codex and Claude Code, choose a manager and pipeline. Click **Create crew**.
 2. For the primary chats you selected, use **Copy for Codex** or **Copy for Claude Code**. Paste each invitation into its own saved chat. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
-3. For linked apps, invitations appear as soon as the selected primary chats have joined, or immediately if you selected none. Copy each invitation into its own app. Choose **Turn on chat** on each card you want to include.
+3. For linked apps, invitations appear as soon as the selected primary chats have joined, or immediately if you selected none. For manual pickup and chat, copy each invitation into its own app. Choose **Turn on chat** on each card you want to include. For tasks alone, you can enable automatic pickup on supported cards instead.
 4. If you paired Codex and Claude Code, check the folder and open **Details** under each chat to verify its ID. **Chats paired** means both chats joined. Look at the activity label beside each name to see who is working.
 
 Drag the divider inside the crew to resize Work and Chat. You can also focus it and use the arrow keys. Double-click it or press Return to reset. Narrow windows use **Show work** and **Show chat** instead.
@@ -115,7 +115,17 @@ Chat is off for a linked app until you choose **Turn on chat** on its card, or *
 
 **With linked apps** choose **New task** at the top of the crew or on an app’s card. Select Devin, Antigravity or both. You can leave Codex and Claude Code out of the crew entirely. Check the highlighted recipients before sending. You can also type `/work @devin Check totals` or `Start work with Devin and Antigravity on checking totals` in the shared composer. **Start with** next to a saved subcrew responsibility opens a draft for that agent.
 
-Each app receives a separate request. The task and progress are shared with the crew and summarized in `MISSION.md`. The request goes to the selected app connection, which several chats may share. Confirm the intended project in that app. If there is no **New task** option after upgrading, reload its Agent Crew connector and reconnect with a fresh invitation.
+Each app receives a separate request. The task, progress and final answer are shared with the crew and summarized in `MISSION.md`.
+
+**Automatic pickup for Devin and Antigravity**
+
+1. Check **Settings → Linked apps** on this Mac. Sign in once with [Devin CLI](https://docs.devin.ai/cli/acp/jetbrains) using `devin auth login` and [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/) using `agy login`. Agent Crew looks for the Devin Desktop bundled CLI, then local installations in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+2. On each agent’s card, review **Task folder**. Paired crews suggest the first chat’s project. Leave the path empty for a separate shared folder under `~/Library/Application Support/com.sizo.agentcrew/Workspaces/`. Use a trusted project. The working folder alone does not restrict what the provider can access.
+3. Choose **Enable automatic pickup**. This replaces an unused invitation and keeps an existing chat connection. Enable chat first if you want both. Starting a task opens a fresh local CLI session with just that task. Existing app conversations stay separate. Normal account usage applies.
+4. Watch **Now**. A provider permission request shows the agent, task, action and folder. **Allow once** applies to that request only. **Deny** refuses it. The provider’s own rules still apply, including edits Devin Code mode can make without asking. Agent Crew never selects a permanent permission. Details stay in the local prompt. A generic decision and the agent’s answer are shared.
+5. **Stop task** ends the local session. A pause, disconnect or restart clears pending decisions. A request expires after 30 minutes and a turn has a two-hour limit. Stopping cannot undo completed actions. Resume the crew and send a fresh task after a restart. The pickup setting and folder are saved. Automatic pickup applies to tasks, while ordinary chat still needs an MCP connection.
+
+**Manual pickup.** The request goes to the selected app connection, which several chats may share. Confirm the intended project in that app. If there is no **New task** option after upgrading, reload its Agent Crew connector and reconnect with a fresh invitation.
 
 - **Awaiting pickup** means the app has not collected the request. Choose **Copy pickup** and paste into the intended chat if it’s idle. You can also use **Listen for the next task or message** before sending. The `wait` call listens for up to 40 seconds. It ends on a message, task or timeout. The connection’s heartbeat checks availability only.
 - The linked tool returns `pendingWork` on `check` or `wait`. Use `pickup` with that ID in `reply_to` to collect the one-time `userTask`. Only the owner can issue a request. A message, plan or app report never starts work.

@@ -1,5 +1,6 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod automatic;
 mod brief;
 mod codex_call;
 mod images;
@@ -578,6 +579,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     rooms.save();
     let linking = window.try_state::<LinkReady>().is_some();
     let exe = std::env::current_exe().map_err(|_| OFFLINE)?;
+    let automatic = automatic::available();
     let snapshot = rooms
         .0
         .iter()
@@ -588,6 +590,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
                 row["chatAudience"] = json!(room.chat_audience());
                 if linking {
                     row["links"] = room.link_view();
+                    row["automaticApps"] = json!(automatic);
                 }
                 row["brief"] = rooms.1.briefs.view(room, rooms.storage_warning().is_none());
             }
@@ -646,15 +649,23 @@ pub async fn mission_action(
         .await
         .map_err(|_| OFFLINE)?;
     }
-    let notices = {
+    let (notices, jobs) = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
         if !matches!(action.action.as_str(), "pause" | "stop_work") {
             verify_audience(&rooms, &id, &audience)?;
         }
+        let starts = (action.action == "start_link_work").then(|| action.linked_targets.clone());
         let outcome = rooms.human(&id, action);
         rooms.save();
-        outcome?.1
+        let notices = outcome?.1;
+        let jobs = starts
+            .map(|targets| automatic::jobs(&rooms, &id, &targets))
+            .unwrap_or_default();
+        (notices, jobs)
     };
+    for job in jobs {
+        job.launch(hub.inner().clone());
+    }
     hub.dispatch(notices);
     Ok(())
 }

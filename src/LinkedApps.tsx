@@ -23,7 +23,7 @@ export function AppName({target,size=24,iconOnly=false}:{target:App;size?:number
     {iconOnly ? null : name}
   </span>;
 }
-type Setup = { state:"ready" | "empty" | "manual"; path:string; snippet?:string|null; sample:{mcpServers:object} };
+type Setup = { automatic?:boolean; state:"ready" | "empty" | "manual"; path:string; snippet?:string|null; sample:{mcpServers:object} };
 function config(target:App, install=false) {
   return call<Setup>("mission_link_setup",{target,install});
 }
@@ -76,6 +76,10 @@ function Connection({target}:{target:App}) {
     {open && <div className="linked-options">
       {error && <p role="alert">{error}</p>}
       {setup && <>
+        {(target==="antigravity" || target==="devin") && <p>
+          <strong>{setup.automatic ? "Automatic pickup available." : "Automatic pickup needs the local CLI."}</strong>{" "}
+          {target==="devin" ? "Use Devin Desktop’s bundled CLI or install Devin CLI. Sign in once with devin auth login." : "Install Google’s Antigravity CLI and sign in once with agy login."} Enable automatic pickup for each crew. The provider’s permission rules still apply.
+        </p>}
         <code>{setup.path}</code>
         {ready ? <p>Configured. Refresh MCP servers in {name}, then invite it from a crew. To remove the tool, delete only the agent_crew entry in this file.</p> :
         setup.state==="empty" ? <p>Set up adds the Agent Crew tool to this app’s local MCP settings. It won’t join a crew or start a chat.</p> :
