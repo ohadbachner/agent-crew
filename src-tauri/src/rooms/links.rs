@@ -115,6 +115,9 @@ pub(super) struct Seat {
 #[derive(Clone)]
 pub(super) struct Link {
     pub seat: Seat,
+    // An automatic runner can keep the same task history across multiple
+    // optional chats. A sharing control must identify the particular chat.
+    pub(super) card_revision: u64,
     invite: Option<(String, Instant)>,
     pulse: Option<(Instant, i64)>,
     pub(super) last_update: Option<Instant>,
@@ -176,6 +179,7 @@ impl Link {
                 work.ready();
             }
             links.push(Self {
+                card_revision: seat.since_entry,
                 seat,
                 invite: None,
                 pulse: None,
@@ -222,7 +226,7 @@ impl Room {
                         "offline"
                     };
                     json!({"app":l.seat.app,"code":code,"status":status,"lastSeen":l.pulse.map_or(l.seat.last_seen,|(_,time)|time.max(l.seat.last_seen)),
-                   "automatic":l.seat.automatic,"chatConnected":l.active(),"work":l.work.view(status=="linked"),"sinceEntry":l.seat.since_entry,"task":l.seat.task,"chatSince":l.seat.chat_since})
+                   "automatic":l.seat.automatic,"chatConnected":l.active(),"work":l.work.view(status=="linked"),"sinceEntry":l.seat.since_entry,"cardRevision":l.card_revision,"task":l.seat.task,"chatSince":l.seat.chat_since})
                 })
                 .collect(),
         )
@@ -392,6 +396,7 @@ impl Room {
         } else {
             let revision = self.reserve_revision();
             self.links.push(Link {
+                card_revision: revision,
                 seat: Seat {
                     app,
                     digest: None,
@@ -504,11 +509,13 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
         return Err("Automatic pickup is on. Tasks belong to the local Agent Crew session.");
     }
     if automatic && matches!(call, Call::Join { .. }) {
-        let link = &mut room.links[index];
-        if link.work.entry().is_some() {
+        if room.links[index].work.entry().is_some() {
             return Err(DENIED);
         }
-        // Pairing optional chat must never replace the owner's task session.
+        let revision = room.reserve_revision();
+        let link = &mut room.links[index];
+        link.card_revision = revision;
+        link.work.stop_listening();
         link.invite = None;
         link.seat.digest = Some(identity);
         link.seat.chat_since = None;
@@ -521,6 +528,7 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
         let link = &mut room.links[index];
         link.pulse = None;
         link.seat.digest = None;
+        link.work.stop_listening();
         if matches!(call, Call::Leave {}) {
             link.seat.chat_since = None;
         }
@@ -583,7 +591,15 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
     if matches!(call, Call::Leave {}) {
         room.forget_part(json!(app).as_str().unwrap());
     } else if matches!(call, Call::Join { .. }) && room.links[index].joined() {
-        room.clear_lead(json!(app).as_str().unwrap());
+        // Preserve app-level subcrew plans on explicit reconnect. The new
+        // chat must not inherit personal roles or the former agent's name.
+        let key = json!(app);
+        let name = key.as_str().unwrap();
+        room.clear_lead(name);
+        room.aliases.remove(name);
+        if let Some(plan) = &mut room.plan {
+            plan.retain(|id| id != name);
+        }
         room.reconnect_parts(app, next);
     }
     if let Call::Reply { reply_to, text } = &call {
@@ -689,6 +705,7 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
             link.invite = None;
             link.seat.digest = Some(identity);
             link.seat.since_entry = next;
+            link.card_revision = next;
             link.seat.task = None;
             // A new connector may be another chat. The user decides again.
             link.seat.chat_since = None;
@@ -930,6 +947,83 @@ pub(super) mod tests {
                 .contains("Automatic")
         );
         assert_eq!(rooms.0[0].links[0].work.revision, revision);
+    }
+
+    #[test]
+    fn replacing_an_automatic_chat_invalidates_sharing_controls_but_keeps_the_runner() {
+        for (app, name) in [(App::Devin, "devin"), (App::Antigravity, "antigravity")] {
+            let (mut rooms, _, _) = paired();
+            let id = rooms.0[0].id.clone();
+            issue(&mut rooms, name);
+            rooms.0[0].links[0].switch_runner(Some("/tmp".into()));
+            let code = issue(&mut rooms, name);
+            process(&mut rooms, req(app, Call::Join { code })).unwrap();
+            let card = |rooms: &Rooms| {
+                let view = &rooms.0[0].link_view()[0];
+                Some((
+                    view["cardRevision"].as_u64().unwrap(),
+                    None,
+                    view["work"]["revision"].as_str().map(str::to_owned),
+                ))
+            };
+            let shown = card(&rooms);
+            let since = rooms.0[0].links[0].seat.since_entry;
+            let share = window("link_chat", name, "");
+            verify_link(&rooms, &id, &share, shown.clone()).unwrap();
+            process(&mut rooms, req(app, Call::Offline {})).unwrap();
+            let code = issue(&mut rooms, name);
+            let fresh = |call| Request {
+                key: "e".repeat(32),
+                ..req(app, call)
+            };
+            process(&mut rooms, fresh(Call::Join { code })).unwrap();
+            assert!(verify_link(&rooms, &id, &share, shown.clone()).is_err());
+            let current = card(&rooms);
+            verify_link(&rooms, &id, &share, current.clone()).unwrap();
+            assert_eq!(current.unwrap().2, shown.unwrap().2);
+            assert_eq!(rooms.0[0].links[0].seat.since_entry, since);
+            assert_eq!(process(&mut rooms, fresh(Call::Listen {})), Err(CHAT_OFF));
+            assert!(process(&mut rooms, req(app, Call::Check {})).is_err());
+            rooms.human(&id, share).unwrap();
+            assert_eq!(
+                process(&mut rooms, fresh(Call::Listen {})).unwrap()["idle"],
+                true
+            );
+        }
+    }
+
+    #[test]
+    fn manual_replacement_forgets_personal_names_roles_and_stage_ownership() {
+        let (mut rooms, _, _) = paired();
+        let code = issue(&mut rooms, "devin");
+        let r = &mut rooms.0[0];
+        r.lead = Some("devin".into());
+        r.set_alias("devin", "Rio");
+        r.plan=Some(serde_json::from_value(json!({
+            "revision":1,"outcome":"Validate shipping",
+            "stages":[{"step":"plan","lead":"devin"},{"step":"build","lead":"codex"}],
+            "roles":{"devin":{"role":"Reviewer","skills":"Shipping"},"codex":{"role":"Builder","skills":"UI"}}
+        })).unwrap());
+        process(&mut rooms, req(App::Devin, Call::Join { code })).unwrap();
+        assert_eq!(rooms.0[0].coordinator().as_deref(), Some("devin"));
+        process(&mut rooms, req(App::Devin, Call::Offline {})).unwrap();
+        let code = issue(&mut rooms, "devin");
+        assert_eq!(rooms.0[0].aliases["devin"], "Rio");
+        let fresh = Request {
+            key: "e".repeat(32),
+            ..req(App::Devin, Call::Join { code })
+        };
+        let response = process(&mut rooms, fresh).unwrap();
+        assert!(rooms.0[0].coordinator().is_none());
+        assert!(!rooms.0[0].aliases.contains_key("devin"));
+        let plan = &rooms.0[0].snapshot()["plan"];
+        assert_eq!(plan["revision"], 2);
+        assert_eq!(plan["stages"][0]["lead"], "team");
+        assert_eq!(plan["stages"][1]["lead"], "codex");
+        assert!(plan["roles"].get("devin").is_none());
+        assert_eq!(plan["roles"]["codex"]["role"], "Builder");
+        let doc = response["mission"].as_str().unwrap();
+        assert!(!doc.contains("Rio") && !doc.contains("Reviewer"));
     }
 
     #[test]

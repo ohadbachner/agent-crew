@@ -685,7 +685,7 @@ fn verify_link(
         .find(|l| l.is(&action.target) && l.valid())
         .map(|l| {
             (
-                l.seat.since_entry,
+                l.card_revision,
                 l.pending().map(str::to_owned),
                 l.work.revision.clone(),
             )

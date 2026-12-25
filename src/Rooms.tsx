@@ -23,7 +23,7 @@ import { AutomaticApprovals } from "./AutomaticTasks";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
-import { InviteApps, latestLinkedReports, linkedReceipts, type AppLink, type LinkEdit } from "./RoomLinks";
+import { InviteApps, latestLinkedReports, linkedReceipts, linkCardRevision, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
 
@@ -1075,8 +1075,8 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
           } else if (action.action === "message" && action.image) {
             await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
           } else {
-            const link = "target" in action && selected.links?.find(l=>l.app===action.target);
-            const linkRevision = link ? [link.sinceEntry,link.code,link.work?.revision ?? null] : null;
+            const link = "target" in action ? selected.links?.find(l=>l.app===action.target) : undefined;
+            const linkRevision = linkCardRevision(link);
             await call("mission_action", { ...current, linkRevision, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
           }
           await refresh(()=>true);

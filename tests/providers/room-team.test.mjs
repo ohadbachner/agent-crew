@@ -40,8 +40,12 @@ async function fixture(t) {
   const failure = Promise.withResolvers();
   async function client(name, scripts) {
     const claude = name !== "codex";
+    let finished = false;
     const { url } = await model(t, claude ? "claude" : "codex", async (body, step) => {
       try {
+        // A queued inbox notice can trigger a final model turn after the
+        // scripted reply has been verified. Never answer that notice twice.
+        if (finished) return null;
         let state;
         if (step > 1) {
           const result = claude ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content
@@ -51,7 +55,9 @@ async function fixture(t) {
           state = JSON.parse(text.split("\n")[0]);
           assert.equal(state.room, room);
         }
-        return await scripts[name][step - 1]?.(state) ?? null;
+        const action = await scripts[name][step - 1](state);
+        finished = step === scripts[name].length;
+        return action ?? null;
       } catch (error) { failure.reject(error); return null; }
     });
     const config = { command: app, args: ["--mission-mcp"] };
@@ -81,6 +87,7 @@ approval_mode = "approve"
     child.stdout.resume();
     child.stderr.resume();
     assert.deepEqual(await once(child, "close"), [0, null]);
+    assert.ok(finished, name + " exited before its last check");
   }
 
   function companion(name) {

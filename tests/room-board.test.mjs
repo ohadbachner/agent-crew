@@ -266,3 +266,16 @@ test("changing either primary identity invalidates the current confirmation",()=
   room.members[1].id="replacement";
   assert.notEqual(before,team.audience(room));
 });
+
+test("chat controls follow the new chat even when the automatic runner is unchanged",async()=>{
+  const {linkCardRevision}=await server.ssrLoadModule("/src/RoomLinks.tsx");
+  const runner={app:"devin",status:"linked",automatic:"/project",lastSeen:2,code:null,
+    sinceEntry:1,cardRevision:12,work:{revision:"runner"}};
+  assert.deepEqual(linkCardRevision(runner),[12,null,"runner"]);
+  assert.deepEqual(linkCardRevision({...runner,cardRevision:16}),[16,null,"runner"]);
+  assert.equal(linkCardRevision(undefined),null);
+  const room={...fixture(2),links:[runner]};
+  assert.doesNotMatch(show(room),/leadership reset/);
+  room.links=[{...runner,automatic:null,status:"offline"}];
+  assert.match(show(room),/name, personal role, skills and leadership reset/);
+});

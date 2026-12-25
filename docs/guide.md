@@ -101,7 +101,7 @@ Agent Crew rebuilds the document from saved crew state. If you edit the generate
 
 Select **+ New subcrew** under the shared activity. Name the work, describe its goal and select any joined contributors. Write one responsibility for each. You can save the goal first and add people later. Each crew supports up to eight subcrews.
 
-A subcrew shares its parent’s chats, permissions and pipeline. Everyone with access to the mission document can see the plan, including linked apps. **Create subcrew** updates the shared `MISSION.md`. Only you can edit the plan, mark it complete, reopen it or remove it. Removing a chat or linked app clears its responsibilities. **Reconnect** keeps the same app’s plans and resets live reports when a new connector joins. It never starts work.
+A subcrew shares its parent’s chats, permissions and pipeline. Everyone with access to the mission document can see the plan, including linked apps. **Create subcrew** updates the shared `MISSION.md`. Only you can edit the plan, mark it complete, reopen it or remove it. Removing a chat or linked app clears its responsibilities. **Reconnect** keeps the same app’s subcrew responsibilities. When a replacement manual chat joins, its display name, role, skills, manager selection, stage ownership and live reports reset. Replacing the optional chat of an automatic task agent keeps the runner and its history. Turn on chat again for the new connection. It never starts work.
 
 ### Invite a linked contributor
 

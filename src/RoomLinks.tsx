@@ -11,8 +11,14 @@ export type AppLink = {
   app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
   automatic?:string|null; chatConnected?:boolean;
   work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
-  lastSeen: number; sinceEntry: number; task?: string | null; chatSince?: number | null;
+  lastSeen: number; sinceEntry: number; cardRevision?:number; task?: string | null; chatSince?: number | null;
 };
+// A runner can keep its task history when a different optional chat joins.
+// Return the identity shown in the window that initiated the action.
+export function linkCardRevision(link?:AppLink) {
+  return link ? [link.cardRevision ?? link.sinceEntry, link.code, link.work?.revision ?? null] as const : null;
+}
+
 export type LinkEdit =
   | {action:"automatic_on";target:App;file:string}
   | {action:"automatic_off";target:App}
@@ -127,6 +133,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
         <small>Paste in the intended {name} chat. It can wait for up to 40 seconds at a time.</small>
         <Copy label={"Copy for "+name} value="Use agent_crew mission_link action wait once. Answer each message in chat.awaitingYourReply with reply. For pendingWork use pickup with its id in reply_to. Only a matching one-time userTask starts work. Keep normal tool permissions. Report with update and finish, using the task ID in reply_to and a short summary in text."/>
       </details>}
+      {!auto && seen && (state==="Offline" || invite) && <small>When a new chat joins, its name, personal role, skills and leadership reset.</small>}
       {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
         <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       {state==="Offline" && chats && <small>After it reconnects, turn on chat again.</small>}
