@@ -82,7 +82,6 @@ export function StartWork({room, initial, busy, error, close, start}: {
             <AppName target={app} size={17} iconOnly/>{agentName(room,app)}{busyApp && " · Busy"}
           </button>;
         })}</div>
-        {!!options.length && <small>Select one or more agents. Click again to deselect.</small>}
     </fieldset>
     <label>What should {participants.length===1 ? participants[0].split(" · ")[0] : "they"} do?
       <textarea disabled={busy} value={text} onChange={e=>change(e.target.value)} rows={3}

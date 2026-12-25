@@ -254,7 +254,7 @@ test("named runner approvals, optional chat and external drafts stay separate",(
       {app:"antigravity",status:"invited",code:"test",sinceEntry:2,lastSeen:0}]};
   const html=show(room);
   for(const label of ["Open &amp; connect Antigravity","Allow June · Devin 2 once","Deny June · Devin 2 request",
-    "31s left","Chat · Not connected","Draft for Grok Bot","You send the draft there"]) assert.ok(html.includes(label),label);
+    "31s left","Draft for Grok Bot","You send the draft there"]) assert.ok(html.includes(label),label);
   assert.doesNotMatch(html,/no-display|<option[^>]*>[^<]*Grok Bot/);
   room.paused=true;
   assert.doesNotMatch(show(room),/Allow June · Devin 2 once/);

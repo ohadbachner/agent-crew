@@ -70,7 +70,6 @@ export function RoomPipeline(props:Props) {
   const {room,post,disabled}=props;
   return <section className="rm-pipeline" aria-label="Task pipeline">
     <header><h3>Pipeline</h3>
-      <small>{room.plan?"Your plan":"Default stages"}</small>
       <button type="button" disabled={disabled} className="personal-link" onClick={()=>edit(!editing)}>
         {editing?"Close editor":room.plan?"Edit plan":"Set up plan"}
       </button>
@@ -85,7 +84,6 @@ function Progress({room,openEntry,disabled,post}:Props) {
   const [closing,confirm]=useState(false);
   const {steps,summary,focus,reconnect,report,previous,other,plan,pending}=pipelineView(room);
   const shown=steps.find(s=>s.step===selected) ?? (selected==="preview" ? report?.steps.find(s=>s.step==="preview") : undefined);
-  const passed=steps.filter(s=>s.state==="passed").length;
   const title=report?.title || (report && room.entries.find(e=>e.kind==="work" && e.id===report.task)?.text);
   const image=report && !room.paused ? room.entries.slice().reverse().find(e=>e.kind==="update" && e.to==="both"
     && e.reply_to===report.task && e.image && e.image.kind!=="removed") : undefined;
@@ -123,13 +121,11 @@ function Progress({room,openEntry,disabled,post}:Props) {
         <button type="button" className="personal-link" onClick={()=>openEntry(image.id)}>View task image in chat</button>
       </>}
     </div>}
-    {!report && !pending && !room.paused && <p className="rp-empty">Start a task in chat or have a connected agent report work you gave it in its own app.</p>}
+    {!report && !pending && !room.paused && <p className="rp-empty">Start a task to see its progress here.</p>}
     {report && <>
-      <div className="rp-progress">
-        <progress max={steps.length} value={passed} aria-label="Stages passed"/>
-        <small>{passed} of {steps.length} passed</small>
-        {image && <button className="personal-link" onClick={()=>steps.some(s=>s.step==="preview")?select("preview"):openEntry(image.id)}>View preview</button>}
-      </div>
+      {image && <div className="rp-progress">
+        <button className="personal-link" onClick={()=>steps.some(s=>s.step==="preview")?select("preview"):openEntry(image.id)}>View preview</button>
+      </div>}
       {!!report.people?.length && <div className="rp-people">
         {report.people.map(p=>{
           const source=room.entries.slice().reverse().find(e=>e.id>=report.task && e.kind==="update" && e.to==="both" && e.from===p.name && e.text===p.note);

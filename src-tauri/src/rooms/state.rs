@@ -35,7 +35,7 @@ const NO_ROOM: &str = "No mission for this chat. Invite a teammate or join with 
 const INVALID: &str = "Check the mission, role and action, then try again.";
 const CODE_ERROR: &str =
     "That code is unavailable. Check the project, other chat and invitation expiry.";
-const MERGE_IN_FLIGHT: &str = "Wait for the merge result before disconnecting or removing a chat.";
+const MERGE_IN_FLIGHT: &str = "Wait for the merge result before deleting this crew or removing a chat.";
 const PAUSED: &str = "Sharing paused. Resume in Agent Crew.";
 const WAITING: &str = "All chats must reconnect first. Ask each waiting chat to check Agent Crew.";
 const NOT_ALLOWED: &str = "Use the manager chat to assign work or respond to a review request.";

@@ -53,7 +53,6 @@ export function Subcrews({room,post,disabled,newTask}: Props) {
       {!draft && <button type="button" className="personal-link" disabled={blocked || groups.length>=8}
         onClick={()=>{remove(undefined);edit(empty)}}>+ New subcrew</button>}
     </header>
-    {!draft && !groups.length && <p>Split the goal into smaller plans and choose who does what.</p>}
     {draft && <form onSubmit={async e=>{
       e.preventDefault();
       if (!blocked && !problem && await save(draft)) edit(undefined);

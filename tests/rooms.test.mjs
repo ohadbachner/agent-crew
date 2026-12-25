@@ -42,7 +42,7 @@ test("creating a room uses the app and requires a goal", () => {
   const html = renderToStaticMarkup(createElement(ui.Start, { command: "/app", create: async () => {}, cancel: () => {} }));
   assert.match(html, /Crew goal/);
   assert.match(html, /Which agent coordinates the chats/);
-  assert.match(html, /You own the plan/);
+  assert.match(html, /You approve merges/);
   for (const label of ["Plan only","Build &amp; review","Full release","Stages and leads","What does done look like?"])
     assert.ok(html.includes(label),label);
   assert.match(html, /type="submit"[^>]*disabled/);
@@ -129,7 +129,7 @@ test("update help targets only missing chats and leaves sharing under owner cont
   const room = { ...fixture(), paused:true };
   for (const m of room.members) m.connected = false;
   const both = show(room);
-  assert.match(both, /refreshes its connector/);
+  assert.match(both, /choose Reconnect. Choose Resume once everyone is back/);
   assert.match(both, /Still waiting after an update/);
   assert.match(both, /Copy reconnect message/);
   assert.match(both, /\/mcp/);
@@ -705,11 +705,28 @@ test("connection guides give each connector a scoped message with one test actio
   assert.equal(connectionStatus(setup,{status:"unknown",expired:true},false),"Test expired");
 });
 
-test("a pending GitHub merge protects Disconnect even while the crew is paused", () => {
+test("a pending GitHub merge protects Delete crew even while the crew is paused", () => {
   const room = {...fixture(), paused:true};
   const pending = show({...room, mergeRequests:[{status:"merging"}]});
-  assert.match(pending, /Wait for the merge result before disconnecting/);
-  assert.match(pending, /<button[^>]*disabled=""[^>]*><span[^>]*>Disconnect<\/span><\/button>/);
+  assert.match(pending, /Wait for the merge result before deleting/);
+  assert.match(pending, /<button[^>]*disabled=""[^>]*><span[^>]*>Delete crew<\/span><\/button>/);
   const ready = show({...room, mergeRequests:[{status:"ready"}]});
-  assert.doesNotMatch(ready, /Wait for the merge result before disconnecting/);
+  assert.doesNotMatch(ready, /Wait for the merge result before deleting/);
+});
+
+test("Delete crew names one crew, warns that history is lost and waits for a merge", async () => {
+  const { DeleteCrew } = await server.ssrLoadModule("/src/DeleteCrew.tsx");
+  const dialog = room => renderToStaticMarkup(createElement(DeleteCrew, {room, close:()=>{}, remove:async()=>{}}));
+  const room = {...fixture(), id:"82c9b2ab55390001", links:[
+    {app:"devin",automatic:"/project",work:{current:{id:3,text:"x",picked:true}}},
+    {app:"antigravity",automatic:"/project",work:{current:{id:4,text:"x",picked:false}}}]};
+  const html = dialog(room);
+  for (const text of ["Delete “Check discounts”?", "/project", "#390001", "chat history", "You can’t undo this",
+    "Devin will stop the current task", "project files and GitHub stay"]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /disabled=""|Antigravity/);
+  const merging = dialog({...room, mergeRequests:[{status:"merging"}]});
+  assert.match(merging, /role="alert">Wait for the merge result/);
+  assert.match(merging, /<button[^>]*disabled=""[^>]*><span[^>]*>Delete crew<\/span><\/button>/);
+  const list = renderToStaticMarkup(createElement(ui.RoomList, {rooms:[room,{...room,id:"82c9b2ab55390002",paused:true}], id:"", open:()=>{}, remove:()=>{}}));
+  for (const id of ["#390001","#390002"]) assert.ok(list.includes('aria-label="Delete crew Check discounts '+id+'"'), id);
 });

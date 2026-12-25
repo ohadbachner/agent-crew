@@ -25,7 +25,6 @@ type Options = {ids:AgentId[];aliases?:Aliases;disabled:boolean};
 export function Roster({ids,aliases,rename,toggle,disabled}:Options & {aliases:Aliases;rename:(a:Aliases)=>void;toggle:(id:AgentId)=>void}) {
   return <fieldset className="rm-names" disabled={disabled}>
     <legend>Agent names</legend>
-    <small>Edit a suggestion or clear it to use the app name.</small>
     {ids.map(id=><div key={id}>
       <label>{agentName(undefined,id)}
         <input maxLength={24} value={aliases[id]??""} placeholder={agentName(undefined,id)}
@@ -50,9 +49,9 @@ export function Leadership({ids,aliases,selected,choose,disabled}:Options & {sel
       {selected!=="none" && selected!=="auto" && !ids.includes(selected) &&
         <option value={selected} disabled>{agentName({aliases},selected)} · Waiting to join</option>}
     </select>
-    <small>You own the plan and approve merges. Changing the manager turns off delegated assignments.</small>
-    {selected==="auto" && <small>Automatic picks the first connected paired chat, then an automatic task agent, then a connected app or remaining chat. Only you assign work.</small>}
-    {selected!=="auto" && selected!=="none" && <small>Managers coordinate work. Linked apps and chat-only members can advise but can’t assign tasks.</small>}
+    <small>You approve merges. Changing the manager turns off delegated assignments.</small>
+    {selected==="auto" && <small>Automatic picks a connected agent, paired chats first. Only you assign work.</small>}
+    {selected!=="auto" && selected!=="none" && <small>Linked apps and chat-only members can advise but can’t assign tasks.</small>}
   </label>;
 }
 

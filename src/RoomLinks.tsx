@@ -1,3 +1,4 @@
+import type {ReactNode} from "react";
 import {appSeats,appProvider} from "./appNames";
 import {OpenAgent} from "./DirectApps";
 import { PickupSetting } from "./AutomaticTasks";
@@ -73,6 +74,10 @@ export function linkState(link?:AppLink) {
   return "Linked";
 }
 
+function Fold({when,name,children}:{when:boolean;name:string;children:ReactNode}) {
+  return when ? <details className="rm-link-more"><summary aria-label={name+" details"}>Details</summary>{children}</details> : <>{children}</>;
+}
+
 export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {links:AppLink[];ready:App[];room:Room;newTask?:(app:App)=>void}) {
   const reports=room && latestLinkedReports(room);
   return <>{inviteOptions(ready,links).map(target=>{
@@ -96,7 +101,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
       </header>
       <div className="rm-work-body">
         {invite ? <p>Paste this single-use invite in a trusted {name} chat within 10 minutes.</p> :
-          !link ? <p className="rm-empty">Invite this app to receive tasks and report progress. Chat is optional.</p> :
+          !link ? <p className="rm-empty">Not in this crew yet</p> :
           <>
             {task ? <>
               <h3 className="rm-progress">{task.text}</h3>
@@ -120,9 +125,12 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
             </>}
           </>}
       </div>
+      {room && (primary==="devin" || primary==="antigravity") && !available && <small>Automatic tasks · CLI unavailable</small>}
+      {unanswered>0 && !invite && <div className="rm-link-chat"><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Ask it to check in.</small>
+            <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/></div>}
+      {/* A linked app keeps its rarely used controls folded. Anything needing a decision stays open. */}
+      <Fold when={state==="Linked"} name={name}>
       {room && (primary==="devin" || primary==="antigravity") && <>
-        <small>Chat · {link?.chatConnected ? chats?"On":"Connected, sharing off" : "Not connected"}<br/>
-          Automatic tasks · {auto ? available?"Enabled · Sign-in checked at pickup":"CLI unavailable" : available?"Available":"CLI unavailable"}</small>
         {(auto || !available || task) && <OpenAgent name={name} app={target} disabled={disabled}/>}
         {auto && !task && !link?.chatConnected && !invite && ready.includes(primary) &&
           <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>post({action:"link_app",target})}>Invite chat separately</Button>}
@@ -138,10 +146,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
         <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       {state==="Offline" && chats && <small>After it reconnects, turn on chat again.</small>}
       {seen && !invite && (!auto || link?.chatConnected || chats) && <div className="rm-link-chat">
-        {!chats ? <small>Chat is off. Turn it on to let {name} read and answer new messages to everyone and see the replies. Private messages and screenshots stay hidden.</small> :
-          unanswered ? <><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Ask it to check in if it isn’t listening.</small>
-            <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/></> :
-          <small>{name} reads new messages when it checks in.</small>}
+        {!chats && <small>Chat is off. When on, {name} reads new messages to everyone and the replies. Private messages and screenshots stay hidden.</small>}
         <Button size="sm" variant={chats?"ghost":"secondary"} disabled={disabled || (!chats && room?.paused)}
           aria-label={(chats?"Turn off chat for ":"Turn on chat for ")+name}
           onClick={()=>post({action:chats?"unlink_chat":"link_chat",target})}>{chats?"Turn off chat":"Turn on chat"}</Button>
@@ -158,6 +163,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
         {link && <Button size="sm" variant="ghost" disabled={disabled} onClick={()=>post({action:"unlink_app",target})}>
           {invite && !seen?"Revoke invite":"Remove "+name}</Button>}
       </footer>
+      </Fold>
       {invite && seen && <Button size="sm" variant="ghost" disabled={disabled} onClick={()=>post({action:"revoke_link",target})}>Revoke invitation</Button>}
       {invite && <details><summary>Show invitation</summary><code>{invite}</code></details>}
     </section>;

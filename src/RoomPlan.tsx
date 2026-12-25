@@ -54,7 +54,7 @@ export function PlanFields({ids=["codex","claude"],aliases,plan,change,disabled,
       })}
     </details>
     {error && <p role="alert">{error}</p>}
-    <small>Only you can edit the plan. Leads guide the team. Saving never starts work or approves a merge.</small>
+    <small>Saving never starts work or approves a merge.</small>
   </fieldset>;
 }
 
