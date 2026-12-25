@@ -152,6 +152,10 @@ test("work view replaces counts and the shared task picker, assignments stay wit
   const invited = show({ ...room, architect_code: "ACACACACACAC" });
   assert.match(invited,/Join Agent Crew ACACACACACAC/);
   assert.match(invited,/Revoke code/);
+  const settings = html => html.slice(html.indexOf('class="rm-settings"'));
+  assert.ok(!settings(invited).includes("ACACACACACAC"), "an open invitation is never folded");
+  const pending = show({ ...room, links:[{app:"devin",code:"DEDEDEDEDEDE",status:"invited"}] });
+  assert.doesNotMatch(pending, /aria-label="Devin details"/);
   const watching=show({ ...room, architect:{provider:"codex",id:"observer",cwd:"/project"} });
   assert.match(watching,/Private messages stay hidden/);
   assert.doesNotMatch(watching,/Open seat/);
@@ -721,8 +725,8 @@ test("Delete crew names one crew, warns that history is lost and waits for a mer
     {app:"devin",automatic:"/project",work:{current:{id:3,text:"x",picked:true}}},
     {app:"antigravity",automatic:"/project",work:{current:{id:4,text:"x",picked:false}}}]};
   const html = dialog(room);
-  for (const text of ["Delete “Check discounts”?", "/project", "#390001", "chat history", "You can’t undo this",
-    "Devin will stop the current task", "project files and GitHub stay"]) assert.ok(html.includes(text), text);
+  for (const text of ["Delete “Check discounts”?", "/project", "#390001", "chat history", "generated MISSION.md", "You can’t undo this",
+    "Devin will stop the current task", "Your code and GitHub stay"]) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /disabled=""|Antigravity/);
   const merging = dialog({...room, mergeRequests:[{status:"merging"}]});
   assert.match(merging, /role="alert">Wait for the merge result/);

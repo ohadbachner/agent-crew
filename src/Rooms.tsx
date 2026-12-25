@@ -446,10 +446,12 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
       <small>{requests.length ? "Close the request before switching roles." : "Switching roles keeps each chat’s task and returns assignments to you."}</small>
     </div>}
     </section>
+    {/* An open invitation is waiting for the user, so it never goes behind a fold. */}
+    {!room.chat_only && room.architect_code && <Architect room={room} post={post} disabled={disabled}/>}
     <details className="rm-settings">
-      <summary>Crew settings</summary>
+      <summary>Crew settings{room.architect && <small> · Architect connected</small>}</summary>
       <TeamSettings room={room} ready={ready} post={post} disabled={disabled}/>
-      {!room.chat_only && <Architect room={room} post={post} disabled={disabled}/>}
+      {!room.chat_only && !room.architect_code && <Architect room={room} post={post} disabled={disabled}/>}
       <GrokBot disabled={disabled}/>
     </details>
   </>;

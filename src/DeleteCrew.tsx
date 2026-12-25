@@ -30,9 +30,9 @@ export function DeleteCrew({ room, close, remove }: { room: Room; close: () => v
   return <dialog ref={modal} className="rm-start-work" aria-labelledby="rm-delete-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <h2 id="rm-delete-title">Delete “{room.goal}”?</h2>
     <small>{room.members[0]?.cwd && room.members[0].cwd + " · "}#{room.id.slice(-6)}</small>
-    <p>This removes its chat history, plans and screenshots from this Mac and disconnects its agents. You can’t undo this.</p>
+    <p>This removes its chat history, plans, screenshots and generated MISSION.md from this Mac and disconnects its agents. You can’t undo this.</p>
     {!!running.length && <p>{running.join(" and ")} will stop the current task.</p>}
-    <small>Your project files and GitHub stay as they are.</small>
+    <small>Your code and GitHub stay as they are.</small>
     {merging ? <p role="alert">{mergeWait}</p> : error && <p role="alert">{error}</p>}
     <div className="rm-actions">
       <Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
