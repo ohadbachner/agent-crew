@@ -81,7 +81,7 @@ fn executable(pid: i32) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn peer_pid(socket: &UnixStream) -> Option<i32> {
+pub(crate) fn peer_pid(socket: &UnixStream) -> Option<i32> {
     let mut pid: i32 = 0;
     let mut len = size_of_val(&pid) as libc::socklen_t;
     let (mut uid, mut gid) = (0, 0);
@@ -121,9 +121,6 @@ pub fn same_app(socket: &UnixStream) -> bool {
 // A filename, bundle path or a team signature alone is never enough here.
 #[cfg(target_os = "macos")]
 fn signed_provider(pid: i32, path: &Path) -> Option<&'static str> {
-    use security_framework::os::macos::code_signing::{
-        Flags, GuestAttributes, SecCode, SecRequirement,
-    };
     let (provider, identifier, team) = match path.file_name()?.to_str()? {
         // The vendor-signed standalone CLI resolves to claude/versions/<version>.
         "claude" => ("claude", "com.anthropic.claude-code", "Q6L2SF6YDW"),
@@ -133,14 +130,29 @@ fn signed_provider(pid: i32, path: &Path) -> Option<&'static str> {
         "codex" => ("codex", "codex", "2DC432GLL2"),
         _ => return None,
     };
-    let requirement: SecRequirement = format!(
+    let requirement = format!(
         r#"identifier "{identifier}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "{team}""#
-    ).parse().ok()?;
+    );
+    valid_code(pid, &requirement).then_some(provider)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn signed_parent(pid: i32) -> Option<&'static str> {
+    signed_provider(pid, &executable(pid)?)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn valid_code(pid: i32, requirement: &str) -> bool {
+    use security_framework::os::macos::code_signing::{
+        Flags, GuestAttributes, SecCode, SecRequirement,
+    };
+    let Ok(requirement) = requirement.parse::<SecRequirement>() else {
+        return false;
+    };
     let mut guest = GuestAttributes::new();
     guest.set_pid(pid);
-    let code = SecCode::copy_guest_with_attribues(None, &guest, Flags::NONE).ok()?;
-    code.check_validity(Flags::NONE, &requirement).ok()?;
-    Some(provider)
+    SecCode::copy_guest_with_attribues(None, &guest, Flags::NONE)
+        .is_ok_and(|code| code.check_validity(Flags::NONE, &requirement).is_ok())
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -155,12 +167,11 @@ fn a_matching_filename_cannot_authorize_a_different_process() {
 }
 
 #[cfg(target_os = "macos")]
-pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32, i32)> {
-    let pid = app_pid(socket)?;
+pub(crate) fn process_info(pid: i32) -> Option<libc::proc_bsdinfo> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = size_of_val(&info) as i32;
     // Only inspect a complete record for the OS-identified helper process.
-    let parent = unsafe {
+    unsafe {
         if libc::proc_pidinfo(
             pid,
             libc::PROC_PIDTBSDINFO,
@@ -171,8 +182,14 @@ pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32, i32)>
         {
             return None;
         }
-        info.assume_init().pbi_ppid as i32
-    };
+        Some(info.assume_init())
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32, i32)> {
+    let pid = app_pid(socket)?;
+    let parent = process_info(pid)?.pbi_ppid as i32;
     let path = executable(parent)?;
     let roots = [
         dirs::home_dir()?.join(".local/bin"),

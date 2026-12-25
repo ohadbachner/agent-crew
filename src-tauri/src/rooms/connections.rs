@@ -99,7 +99,7 @@ impl Monitor {
     }
 
     pub(super) fn view(&self) -> Value {
-        self.snapshot(peer::helper_running)
+        self.snapshot(recovery::running)
     }
 }
 

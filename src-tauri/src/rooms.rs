@@ -20,6 +20,7 @@ pub mod merge_review;
 pub mod merges;
 mod pipeline;
 mod plan;
+mod recovery;
 mod state;
 mod store;
 mod subcrews;
@@ -144,9 +145,20 @@ fn identify(
 }
 
 impl Hub {
-    fn agent(&self, chat: &Chat, request: mcp::Request) -> Result<Value, &'static str> {
+    fn agent(
+        &self,
+        chat: &Chat,
+        request: mcp::Request,
+        recovery: Option<recovery::SavedSeat>,
+    ) -> Result<Value, &'static str> {
         // Called only after provider, session, and tool-use verification.
         if request.action.action == "test_connection" {
+            if let Some(seat) = recovery {
+                let rooms = self.0.lock().map_err(|_| OFFLINE)?;
+                if !seat.allows(&rooms, chat, "test_connection") {
+                    return Err(UNVERIFIED);
+                }
+            }
             let code = &request.action.code;
             if request.action
                 != (Action {
@@ -163,10 +175,7 @@ impl Hub {
                 .map_err(|_| OFFLINE)?
                 .answer(chat.name(), code, chat.helper);
         }
-        if let Ok(mut monitor) = self.2.lock() {
-            monitor.observe(chat.name(), chat.helper);
-        }
-        if request.action.action == "join" {
+        if request.action.action == "join" && recovery.is_none() {
             let origin = self
                 .0
                 .lock()
@@ -201,6 +210,12 @@ impl Hub {
         let requesting_merge = action.action == "request_merge";
         let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
+            if recovery.is_some_and(|seat| !seat.allows(&rooms, chat, &action.action)) {
+                return Err(UNVERIFIED);
+            }
+            if let Ok(mut monitor) = self.2.lock() {
+                monitor.observe(chat.name(), chat.helper);
+            }
             // A reconnected chat is saved even when its action is refused.
             let outcome = rooms.process(chat, request.call, action);
             rooms.mark_tool(chat, current);
@@ -372,7 +387,7 @@ impl Hub {
 
 fn serve(hub: Hub, listener: UnixListener, _lock: std::fs::File) {
     for mut stream in listener.incoming().flatten() {
-        let Some((provider, pid, helper)) = peer::provider_process(&stream) else {
+        let Some((provider, pid, helper, recovery)) = recovery::mission_peer(&stream) else {
             continue;
         };
         if stream.set_read_timeout(Some(TIMEOUT)).is_err()
@@ -395,7 +410,7 @@ fn serve(hub: Hub, listener: UnixListener, _lock: std::fs::File) {
             Err(UNVERIFIED)
         } else {
             identify(provider, pid, helper, &req.session, Some(&req))
-                .and_then(|chat| hub.agent(&chat, req))
+                .and_then(|chat| hub.agent(&chat, req, recovery))
         };
         let _ = writeln!(
             stream,
