@@ -21,7 +21,7 @@ type ResultOf<T> = Result<T, &'static str>;
 
 fn binary(app: App) -> Option<PathBuf> {
     let home = dirs::home_dir()?;
-    let paths = match app {
+    let paths = match app.provider() {
         App::Devin => vec![
           PathBuf::from("/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin"),
           home.join(".local/bin/devin"),
@@ -125,7 +125,7 @@ impl Room {
     pub(super) fn automatic_mode(&mut self, a: &Action) -> ResultOf<()> {
         let app = App::parse(&a.target)?;
         let enable = a.action == "automatic_on";
-        if self.paused || !matches!(app, App::Antigravity | App::Devin) {
+        if self.paused || !matches!(app.provider(), App::Antigravity | App::Devin) {
             return Err(STALE);
         }
         if self
@@ -174,6 +174,8 @@ pub(super) struct Job {
     app: App,
     id: u64,
     folder: PathBuf,
+    display: String,
+    coordinator: bool,
 }
 
 // Collect only the selected tasks from this successful window action, while
@@ -189,6 +191,8 @@ pub(super) fn jobs(rooms: &Rooms, id: &str, targets: &[(String, String)]) -> Vec
             Some(Job {
                 room: id.into(),
                 app: l.seat.app,
+                coordinator: room.coordinates(json!(l.seat.app).as_str().unwrap()),
+                display: room.agent_label(json!(l.seat.app).as_str().unwrap()),
                 id: l.work.entry()?,
                 folder: l.seat.automatic.clone()?,
             })

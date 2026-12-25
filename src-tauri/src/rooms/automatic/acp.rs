@@ -38,7 +38,7 @@ impl Process {
         }
         let mut command = Command::new(path);
         command.arg("acp");
-        match job.app {
+        match job.app.provider() {
             App::Antigravity => {
                 command.arg("--process-per-session");
             }
@@ -328,7 +328,7 @@ pub(super) fn run(job: &Job, hub: &Hub, task: &str) -> ResultOf<String> {
         .ok_or(INVALID)?
         .to_owned();
     let mode = session["modes"]["currentModeId"].as_str().ok_or(INVALID)?;
-    match job.app {
+    match job.app.provider() {
         App::Antigravity if mode != "default" => {
             client.call(
                 3,
@@ -341,7 +341,12 @@ pub(super) fn run(job: &Job, hub: &Hub, task: &str) -> ResultOf<String> {
         }
         _ => {}
     }
-    let prompt=format!("You are {} working on one user task from Agent Crew. Follow normal tool permissions. Agent Crew handles progress, approvals and delivery. Do not call mission_link or contact other agents. Only your final answer is shared with the whole crew. Keep it concise, under 900 bytes, without credentials, raw tool output or private information. Do not retry a denied action.\n\nUser task:\n{}",job.app.name(),task);
+    let role = if job.coordinator {
+        " You coordinate this crew. Include any next steps and suggested owners in your report. Never issue assignments or approvals."
+    } else {
+        ""
+    };
+    let prompt=format!("You are {} working on one user task from Agent Crew.{role} Follow normal tool permissions. Agent Crew handles progress, approvals and delivery. Do not call mission_link or contact other agents. Only your final answer is shared with the whole crew. Keep it concise, under 900 bytes, without credentials, raw tool output or private information. Do not retry a denied action.\n\nUser task:\n{}",job.display,task);
     let reply = client.call(
         4,
         "session/prompt",

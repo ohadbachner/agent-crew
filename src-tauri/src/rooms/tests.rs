@@ -3378,3 +3378,93 @@ fn brief_follows_the_active_revision_and_allows_only_user_milestones() {
     );
     assert!(checked["userTask"].is_null());
 }
+
+#[test]
+fn named_codex_invites_are_bound_to_the_provider_and_leadership_never_transfers_on_reuse() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms
+        .human(&id, text("invite_helper", "codex", "Atlas"))
+        .unwrap();
+    let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+    assert_eq!(invite["provider"], "codex");
+    let join = use_code("join", invite["code"].as_str().unwrap());
+    let mut wrong = claude.clone();
+    wrong.session.id = "other-claude".into();
+    assert!(rooms.process(&wrong, "bad".into(), join.clone()).is_err());
+    let mut other = codex.clone();
+    other.session.id = "other-codex".into();
+    let answer = rooms.process(&other, "join".into(), join).unwrap().0;
+    assert_eq!(answer["yourName"], "codex-2");
+    assert_eq!(answer["aliases"]["codex-2"], "Atlas");
+    let mut edit = text("rename_agent", "codex", "ATLAS");
+    edit.reply_to = Some(rooms.0[0].members[0].since);
+    assert!(rooms.human(&id, edit).is_err());
+    let mut choose = text("set_lead", "codex-2", "");
+    choose.reply_to = Some(rooms.0[0].members[2].since);
+    assert!(rooms
+        .process(&other, "role".into(), choose.clone())
+        .is_err());
+    rooms.human(&id, choose).unwrap();
+    assert_eq!(rooms.0[0].snapshot()["coordinator"], "codex-2");
+    let saved = rooms.0[0].saved().unwrap();
+    let restored = state::Room::restore(saved).unwrap();
+    assert!(restored.paused);
+    assert!(restored.shared_markdown().contains("Atlas · Codex 2"));
+    rooms
+        .human(&id, text("remove_helper", "codex-2", ""))
+        .unwrap();
+    assert!(rooms.0[0].coordinator().is_none());
+    assert!(rooms.0[0].aliases.is_empty());
+}
+
+#[test]
+fn no_manager_blocks_assignment_and_auto_selects_a_current_member() {
+    let (mut rooms, codex, _) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms.human(&id, window("delegate")).unwrap();
+    rooms.human(&id, text("set_lead", "none", "")).unwrap();
+    assert!(!rooms.0[0].delegate);
+    assert!(rooms.human(&id, window("delegate")).is_err());
+    assert!(rooms
+        .process(&codex, "assign".into(), text("assign", "claude", "Review"))
+        .is_err());
+    rooms.human(&id, text("set_lead", "auto", "")).unwrap();
+    assert_eq!(rooms.0[0].snapshot()["coordinator"], "codex");
+    assert!(rooms.human(&id, window("delegate")).is_err());
+}
+
+#[test]
+fn two_devin_sessions_get_separate_task_ids_and_revisions() {
+    let mut rooms = Rooms::default();
+    let id = rooms
+        .create_roster(
+            "Named workers".into(),
+            "you".into(),
+            None,
+            &[],
+            vec!["devin".into(), "devin-2".into()],
+        )
+        .unwrap();
+    for link in &mut rooms.0[0].links {
+        link.switch_runner(Some("/tmp".into()));
+    }
+    let second = rooms.0[0].link_view()[1].clone();
+    let mut rename = text("rename_agent", "devin-2", "Rio");
+    rename.reply_to = second["sinceEntry"].as_u64();
+    rooms.human(&id, rename).unwrap();
+    let mut choose = text("set_lead", "devin-2", "");
+    choose.reply_to = second["sinceEntry"].as_u64();
+    rooms.human(&id, choose).unwrap();
+    assert!(rooms.0[0].coordinates("devin-2"));
+    let mut task = text("start_link_work", "", "Check totals");
+    let revision = second["work"]["revision"].as_str().unwrap().to_owned();
+    task.linked_targets = vec![("devin".into(), revision.clone())];
+    assert!(rooms.human(&id, task.clone()).is_err());
+    task.linked_targets = vec![("devin-2".into(), revision)];
+    rooms.human(&id, task).unwrap();
+    let links = rooms.0[0].link_view();
+    assert!(links[0]["work"]["current"].is_null());
+    assert_eq!(links[1]["work"]["current"]["text"], "Check totals");
+    assert!(rooms.0[0].shared_markdown().contains("Rio · Devin 2"));
+}

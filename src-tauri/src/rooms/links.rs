@@ -21,11 +21,24 @@ const CHAT_OFF: &str = "Crew chat is off for this app. The user can turn it on i
 pub(super) enum App {
     Antigravity,
     Devin,
+    #[serde(rename = "devin-2")]
+    Devin2,
+    #[serde(rename = "devin-3")]
+    Devin3,
+    #[serde(rename = "devin-4")]
+    Devin4,
     Copilot,
     Desktop,
     Cursor,
     Gemini,
     Grok,
+}
+
+pub(super) fn setup_target(target: &str) -> Result<String, &'static str> {
+    Ok(json!(App::parse(target)?.provider())
+        .as_str()
+        .unwrap()
+        .into())
 }
 
 impl App {
@@ -39,6 +52,26 @@ impl App {
         Self::Grok,
     ];
 
+    // Each Devin session has its own seat, while setup and the CLI are shared.
+    pub(super) const SEATS: [Self; 10] = [
+        Self::Antigravity,
+        Self::Devin,
+        Self::Devin2,
+        Self::Devin3,
+        Self::Devin4,
+        Self::Copilot,
+        Self::Desktop,
+        Self::Cursor,
+        Self::Gemini,
+        Self::Grok,
+    ];
+    pub(super) fn provider(self) -> Self {
+        match self {
+            Self::Devin2 | Self::Devin3 | Self::Devin4 => Self::Devin,
+            other => other,
+        }
+    }
+
     pub(super) fn parse(name: &str) -> Result<Self, &'static str> {
         serde_json::from_value(json!(name)).map_err(|_| "Choose a supported app in Settings.")
     }
@@ -47,6 +80,9 @@ impl App {
         match self {
             Self::Antigravity => "Antigravity",
             Self::Devin => "Devin",
+            Self::Devin2 => "Devin 2",
+            Self::Devin3 => "Devin 3",
+            Self::Devin4 => "Devin 4",
             Self::Copilot => "GitHub Copilot",
             Self::Desktop => "Claude Desktop",
             Self::Cursor => "Cursor",
@@ -325,6 +361,8 @@ impl Room {
                 self.end_link_work(i, "interrupted");
             }
             self.links.retain(|l| l.seat.app != app);
+            self.clear_lead(target);
+            self.aliases.remove(target);
             self.forget_part(target);
             return Ok(());
         }
@@ -429,7 +467,7 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
         })
         .find_map(|r| {
             let i = r.links.iter().position(|l| {
-                l.seat.app == app
+                l.seat.app.provider() == app
                     && match &call {
                         Call::Join { code } => l.pending() == Some(code.as_str()),
                         _ => l.seat.digest == Some(identity),
@@ -438,6 +476,9 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
             Some((r, i))
         })
         .ok_or(DENIED)?;
+    // Bind every subsequent operation to the seat resolved by the single-use
+    // invitation or the connection key, never a caller-selected display name.
+    let app = room.links[index].seat.app;
     // Chat helpers cannot claim, settle, approve or cancel a local runner.
     let automatic = room.links[index].automatic();
     if automatic
@@ -533,6 +574,8 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
             unreachable!("handled above")
         }
         Call::Leave {} => {
+            room.clear_lead(json!(app).as_str().unwrap());
+            room.aliases.remove(json!(app).as_str().unwrap());
             room.links.remove(index);
             rooms.save();
             return Ok(json!({"left":true}));
@@ -609,7 +652,8 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
     link.pulse = Some((Instant::now(), chrono::Utc::now().timestamp_millis()));
     link.seat.last_seen = chrono::Utc::now().timestamp_millis();
     let mission = room.shared_markdown();
-    let mut result = json!({"mission":mission,"guidance":GUIDANCE});
+    let mut result =
+        json!({"mission":mission,"guidance":GUIDANCE,"seat":app,"manager":room.coordinator()});
     if !automatic {
         room.links[index].work.check(&mut result);
     }

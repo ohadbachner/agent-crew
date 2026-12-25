@@ -102,7 +102,7 @@ impl Room {
         if self.paused
             || !clean(text, 1000)
             || a.linked_targets.is_empty()
-            || a.linked_targets.len() > App::ALL.len()
+            || a.linked_targets.len() > App::SEATS.len()
         {
             return Err(
                 "Resume sharing, choose agents and write one short task without credentials.",

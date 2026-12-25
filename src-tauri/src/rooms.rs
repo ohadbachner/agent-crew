@@ -4,10 +4,12 @@ mod automatic;
 mod brief;
 mod codex_call;
 mod images;
+pub mod launch;
 pub mod link_setup;
 mod linked_work;
 mod links;
 mod mcp;
+mod names;
 pub mod tracking;
 pub use links::stdio as link_stdio;
 mod merge_github;
@@ -550,6 +552,7 @@ pub fn mission_create(
     goal: String,
     manager: String,
     plan: Option<plan::Plan>,
+    lead: Option<String>,
     providers: Option<Vec<String>>,
     apps: Option<Vec<String>>,
 ) -> Result<String, &'static str> {
@@ -559,12 +562,25 @@ pub fn mission_create(
     let providers = providers.unwrap_or_else(|| vec!["codex".into(), "claude".into()]);
     let apps = apps.unwrap_or_default();
     for app in &apps {
-        if link_setup::mission_link_setup(window.clone(), app.clone(), false)?["state"] != "ready" {
+        if link_setup::mission_link_setup(window.clone(), links::setup_target(app)?, false)?
+            ["state"]
+            != "ready"
+        {
             return Err("Finish setting up the selected apps in Settings first.");
         }
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+    if lead.as_ref().is_some_and(|value| {
+        !matches!(value.as_str(), "auto" | "none")
+            && !providers.contains(value)
+            && !apps.contains(value)
+    }) {
+        return Err("Choose a manager from this crew.");
+    }
     let id = rooms.create_roster(goal, manager, plan, &providers, apps)?;
+    if let Some(room) = rooms.0.iter_mut().find(|r| r.id == id) {
+        room.lead = lead;
+    }
     rooms.save();
     Ok(id)
 }
@@ -634,8 +650,10 @@ pub async fn mission_action(
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
     }
-    if action.action == "link_app"
-        && link_setup::mission_link_setup(window, action.target.clone(), false)?["state"] != "ready"
+    if (action.action == "link_app" || (action.action == "add_devin" && action.file.is_none()))
+        && link_setup::mission_link_setup(window, links::setup_target(&action.target)?, false)?
+            ["state"]
+            != "ready"
     {
         return Err("Set up this app in Settings before inviting it.");
     }
