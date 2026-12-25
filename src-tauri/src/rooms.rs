@@ -546,6 +546,7 @@ pub fn fixture_host() -> io::Result<()> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Keep the optional Tauri fields backwards compatible.
 pub fn mission_create(
     window: WebviewWindow,
     hub: State<'_, Hub>,
@@ -553,6 +554,8 @@ pub fn mission_create(
     manager: String,
     plan: Option<plan::Plan>,
     lead: Option<String>,
+    aliases: Option<std::collections::BTreeMap<String, String>>,
+    extras: Option<Vec<String>>,
     providers: Option<Vec<String>>,
     apps: Option<Vec<String>>,
 ) -> Result<String, &'static str> {
@@ -570,16 +573,17 @@ pub fn mission_create(
         }
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
-    if lead.as_ref().is_some_and(|value| {
-        !matches!(value.as_str(), "auto" | "none")
-            && !providers.contains(value)
-            && !apps.contains(value)
-    }) {
-        return Err("Choose a manager from this crew.");
-    }
-    let id = rooms.create_roster(goal, manager, plan, &providers, apps)?;
-    if let Some(room) = rooms.0.iter_mut().find(|r| r.id == id) {
-        room.lead = lead;
+    let id = rooms.create_roster(goal, manager, plan, &providers, apps.clone())?;
+    if let Err(error) = Rooms::configure_roster(
+        rooms.0.last_mut().unwrap(),
+        &providers,
+        &apps,
+        &extras.unwrap_or_default(),
+        aliases.unwrap_or_default(),
+        lead,
+    ) {
+        rooms.0.pop();
+        return Err(error);
     }
     rooms.save();
     Ok(id)
@@ -639,6 +643,46 @@ fn verify_audience(
     Err("The team changed. Check the recipients before trying again.")
 }
 
+// Only the local window sees invitation codes. Do not let an outdated
+// app card change a new connection, invitation or task session.
+type LinkRevision = (u64, Option<String>, Option<String>);
+fn verify_link(
+    rooms: &Rooms,
+    id: &str,
+    action: &Action,
+    shown: Option<LinkRevision>,
+) -> Result<(), &'static str> {
+    if !matches!(
+        action.action.as_str(),
+        "link_app"
+            | "unlink_app"
+            | "revoke_link"
+            | "automatic_on"
+            | "automatic_off"
+            | "link_chat"
+            | "unlink_chat"
+            | "add_devin"
+    ) {
+        return Ok(());
+    }
+    let room = rooms.0.iter().find(|r| r.id == id).ok_or(OFFLINE)?;
+    let current = room
+        .links
+        .iter()
+        .find(|l| l.is(&action.target) && l.valid())
+        .map(|l| {
+            (
+                l.seat.since_entry,
+                l.pending().map(str::to_owned),
+                l.work.revision.clone(),
+            )
+        });
+    if current != shown {
+        return Err("The connection changed. Check the current app card and try again.");
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn mission_action(
     window: WebviewWindow,
@@ -646,6 +690,7 @@ pub async fn mission_action(
     id: String,
     action: Action,
     audience: Vec<(String, String)>,
+    link_revision: Option<LinkRevision>,
 ) -> Result<(), &'static str> {
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
@@ -672,6 +717,7 @@ pub async fn mission_action(
         if !matches!(action.action.as_str(), "pause" | "stop_work") {
             verify_audience(&rooms, &id, &audience)?;
         }
+        verify_link(&rooms, &id, &action, link_revision)?;
         let starts = (action.action == "start_link_work").then(|| action.linked_targets.clone());
         let outcome = rooms.human(&id, action);
         rooms.save();

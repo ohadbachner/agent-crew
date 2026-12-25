@@ -197,3 +197,72 @@ test("automatic room approvals never grab focus and initially disable the decisi
   assert.equal(actions.match(/<button[^>]*disabled/g)?.length,3);
   assert.doesNotMatch(html,/autofocus/i);
 });
+
+test("named people stay identifiable in manager, review, board, pickup, and handoff views",async()=>{
+  const room=fixture(2);
+  const helper={...room.members[0],id:"extra",name:"codex-2",since:11};
+  room.members.push(helper);
+  room.aliases={"codex-2":"Nova",claude:"Iris",codex:"Atlas"};
+  room.coordinator="codex-2";
+  room.lead="codex-2";
+  room.conflicts=["cart.ts"];
+  room.entries.push({id:12,at:Date.now(),from:"codex-2",to:"both",kind:"update",delivery:"room",text:"I authored abcdef012345. Ready"});
+  const {reviewContext}=await server.ssrLoadModule("/src/ReviewPeople.tsx");
+  const {workRows}=await server.ssrLoadModule("/src/workspace.ts");
+  const html=show(room);
+  assert.match(html,/Manager · Nova · Codex 2/);
+  assert.match(html,/Change task for Nova · Codex 2/);
+  assert.match(html,/Visible to paired chats \(Atlas · Codex, Iris · Claude Code, Nova · Codex 2\)/);
+  assert.match(dialog(room,helper.name),/Start Nova · Codex 2/);
+  assert.equal(team.providerOf(helper.name),"codex");
+  assert.equal(ui.approvalName(room,{session:helper.id,cwd:helper.cwd,provider:"codex"}),"Nova · Codex 2");
+  assert.equal(reviewContext(room).credits[0].by,"Nova · Codex 2");
+  assert.ok(workRows([room],[],"all").some(r=>r.name==="Nova · Codex 2"));
+  helper.since=14;
+  room.aliases["codex-2"]="Reed";
+  assert.equal(team.entryName(room,"codex-2",12),"Codex 2");
+  assert.equal(reviewContext(room).credits.length,0);
+});
+
+test("editable names route explicit work to one named session and invalidate stale drafts",async()=>{
+  const {chatIntent,startProblem}=await server.ssrLoadModule("/src/roomChatWork.ts");
+  const room={...fixture(3),aliases:{"claude-2":"Ari Lee","devin-2":"June"},
+    links:[{app:"devin-2",sinceEntry:3,lastSeen:1,work:{revision:"fresh"},status:"linked"}]};
+  const plan=chatIntent(room,"both",'/work @"Ari Lee" Check taxes');
+  assert.equal(plan.target,"claude-2");
+  assert.equal(plan.text,"Check taxes");
+  assert.equal(chatIntent(room,"claude-2","/work @June private"),undefined);
+  assert.equal(chatIntent(room,"both","June, can you check taxes?"),undefined);
+  assert.deepEqual(chatIntent(room,"both","/work @june Check").linked,[["devin-2","fresh"]]);
+  room.aliases["claude-2"]="Kai";
+  assert.match(startProblem(room,plan,false),/team changed/);
+});
+
+test("new crew names, roles, lead choices and listening are separate from assignment",()=>{
+  const html=renderToStaticMarkup(createElement(ui.Start,{create:async()=>{}}));
+  for(const label of ["Automatic","No manager","Atlas","Iris","Roles and skills","Add Codex","Add Claude Code"]) assert.ok(html.includes(label),label);
+  const room={...fixture(),links:[{app:"devin",chatConnected:true,chatSince:3,lastSeen:1,status:"linked",work:{chatListening:true}}]};
+  assert.match(show(room),/Chat listeners · 1 of 1 waiting/);
+  room.paused=true;
+  assert.doesNotMatch(show(room),/Copy chat-only instructions/);
+});
+
+test("named runner approvals, optional chat and external drafts stay separate",()=>{
+  const room={...fixture(2),automaticApps:["antigravity","devin"],aliases:{"devin-2":"June"},
+    links:[{app:"devin-2",status:"linked",automatic:"/sandbox",lastSeen:2,sinceEntry:1,
+      work:{revision:"abc",current:{id:23,text:"Test save",picked:true},permission:{secondsLeft:31,token:"no-display",detail:"Write file"}}},
+      {app:"antigravity",status:"invited",code:"test",sinceEntry:2,lastSeen:0}]};
+  const html=show(room);
+  for(const label of ["Open &amp; connect Antigravity","Allow June · Devin 2 once","Deny June · Devin 2 request",
+    "31s left","Chat · Not connected","Draft for Grok Bot","You send the draft there"]) assert.ok(html.includes(label),label);
+  assert.doesNotMatch(html,/no-display|<option[^>]*>[^<]*Grok Bot/);
+  room.paused=true;
+  assert.doesNotMatch(show(room),/Allow June · Devin 2 once/);
+});
+
+test("changing either primary identity invalidates the current confirmation",()=>{
+  const room=fixture(2);
+  const before=team.audience(room);
+  room.members[1].id="replacement";
+  assert.notEqual(before,team.audience(room));
+});

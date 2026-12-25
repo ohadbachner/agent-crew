@@ -98,14 +98,24 @@ impl Room {
                     .or_else(|| {
                         linked.map(|l| serde_json::json!(l.seat.app).as_str().unwrap().to_owned())
                     })
-                    .or_else(|| self.members.first().map(|m| m.name.clone()))
+                    .or_else(|| {
+                        self.members
+                            .iter()
+                            .find(|m| m.connected)
+                            .map(|m| m.name.clone())
+                    })
             }
             key => self
                 .members
                 .iter()
                 .any(|m| m.name == key)
                 .then(|| key.into())
-                .or_else(|| self.links.iter().any(|l| l.is(key)).then(|| key.into())),
+                .or_else(|| {
+                    self.links
+                        .iter()
+                        .any(|l| l.is(key) && l.joined())
+                        .then(|| key.into())
+                }),
         }
     }
 

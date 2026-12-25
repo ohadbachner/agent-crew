@@ -1,3 +1,5 @@
+import {participants} from "./Subcrews";
+import {agentName} from "./roomTeam";
 import { PlanEditor } from "./RoomPlan";
 import { Screenshot } from "./RoomImages";
 import { harnessLogo } from "./logos";
@@ -28,10 +30,10 @@ const time=(stamp:number)=><time title={new Date(stamp).toLocaleString()}>{new D
 type Change = {action:"set_plan";plan:Plan}|{action:"close_work"|"remove_image";reply_to:number};
 type Props = {room:Room;openEntry:(id:number)=>void;disabled:boolean;post:(a:Change)=>Promise<boolean>};
 
-function Source({step:s}:{step:Step}) {
+function Source({room,step:s}:{room:Room;step:Step}) {
   return <div className="rp-proof">
     <div><strong data-state={s.state}>{stageName[s.step]} · {stateName[s.state]}</strong>
-      {s.state!=="waiting" && <span>{s.verified?"Confirmed by Agent Crew":s.by?"Reported by "+names[s.by]:"Former chat"}</span>}
+      {s.state!=="waiting" && <span>{s.verified?"Confirmed by Agent Crew":s.by?"Reported by "+agentName(room,s.by):"Former chat"}</span>}
       {s.at!=null && time(s.at)}
       {s.version && <code title={s.version}>{s.version.slice(0,8)}</code>}
     </div>
@@ -52,13 +54,13 @@ function Checks({checks:c}:{checks:NonNullable<Pipeline["checks"]>}) {
   </div>;
 }
 
-function History({item}:{item:Pipeline}) {
+function History({room,item}:{room:Room;item:Pipeline}) {
   const steps=item.steps.filter(s=>s.state!=="waiting");
   return <details className="rp-history">
     <summary>{item.state==="finished"?"Finished":"Closed unfinished"} · {item.title||"Task #"+item.task}</summary>
     {item.endedAt && <small>Ended {new Date(item.endedAt).toLocaleString()}</small>}
-    {item.people?.map(p=><p key={p.name}>{names[p.name]} · {p.done?"Done":"Unfinished"}{p.note && " · "+p.note}</p>)}
-    {steps.length ? steps.map(s=><Source key={s.step} step={s}/>) : <p>No stage reports were recorded.</p>}
+    {item.people?.map(p=><p key={p.name}>{agentName(room,p.name)} · {p.done?"Done":"Unfinished"}{p.note && " · "+p.note}</p>)}
+    {steps.length ? steps.map(s=><Source room={room} key={s.step} step={s}/>) : <p>No stage reports were recorded.</p>}
     {item.checks && <Checks checks={item.checks}/>}
   </details>;
 }
@@ -73,8 +75,8 @@ export function RoomPipeline(props:Props) {
         {editing?"Close editor":room.plan?"Edit plan":"Set up plan"}
       </button>
     </header>
-    {editing && <PlanEditor saved={room.plan??undefined} disabled={disabled} close={()=>edit(false)} save={plan=>post({action:"set_plan",plan})}/>}
-    <Progress key={room.pipeline?.task??"empty"} {...props}/>
+    {editing && <PlanEditor ids={participants(room).map(p=>p.name)} aliases={room.aliases} saved={room.plan??undefined} disabled={disabled} close={()=>edit(false)} save={plan=>post({action:"set_plan",plan})}/>}
+    {room.chat_only ? <p className="rp-empty">Planning only{room.plan && " · " + room.plan.stages.map(s=>stageName[s.step]+(s.lead==="team"?"":" · "+agentName(room,s.lead))).join(" → ")}</p> : <Progress key={room.pipeline?.task??"empty"} {...props}/>}
   </section>;
 }
 
@@ -103,18 +105,18 @@ function Progress({room,openEntry,disabled,post}:Props) {
         const lead=plan.stages[i].lead;
         return <li key={s.step} data-state={s.state}>
           <button type="button" onClick={()=>select(s.step===selected?undefined:s.step)}
-            aria-label={stageName[s.step]+", "+stateName[s.state]+(s.by?", reported by "+names[s.by]:"")}
-            aria-expanded={selected===s.step} title={stateName[s.state]+(s.by?" · "+names[s.by]:"")}>
+            aria-label={stageName[s.step]+", "+stateName[s.state]+(s.by?", reported by "+agentName(room,s.by):"")}
+            aria-expanded={selected===s.step} title={stateName[s.state]+(s.by?" · "+agentName(room,s.by):"")}>
             <Mark state={s.state}/><span>{stageName[s.step]}</span>
-            {lead!=="team" && <small>{lead==="claude"?"Claude":"Codex"}</small>}
+            {lead!=="team" && <small>{agentName(room,lead)}</small>}
           </button>
         </li>;
       })}
     </ol>
     {shown && <div className="rm-evidence">
-      <Source step={shown}/>
+      <Source room={room} step={shown}/>
       {shown.step==="preview" && image?.image && <>
-        <small>Task screenshot{image.from!=="you" && image.from!=="crew" && " from "+names[image.from]} · {time(image.at)}
+        <small>Task screenshot{image.from!=="you" && image.from!=="crew" && " from "+agentName(room,image.from)} · {time(image.at)}
           {steps.some(s=>s.step==="build" && s.at && s.at>image.at) && " · Before this build"}</small>
         <Screenshot key={image.id} room={room.id} entry={image.id} image={image.image} agent disabled={disabled}
           remove={()=>void post({action:"remove_image",reply_to:image.id})}/>
@@ -132,7 +134,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
         {report.people.map(p=>{
           const source=room.entries.slice().reverse().find(e=>e.id>=report.task && e.kind==="update" && e.to==="both" && e.from===p.name && e.text===p.note);
           return <div key={p.name}>
-            <div>{harnessLogo(providerOf(p.name),15)}<b>{names[p.name]}</b>
+            <div>{harnessLogo(providerOf(p.name),15)}<b>{agentName(room,p.name)}</b>
               <small>{p.done?"Done":p.note?"Updated":"Joined"}{p.at && <> · {time(p.at)}</>}</small>
             </div>
             {p.note && (source?<button className="rp-note" title="View in chat" onClick={()=>openEntry(source.id)}>{p.note}</button>:<p>{p.note}</p>)}
@@ -141,7 +143,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
       </div>}
       {report.checks && <Checks checks={report.checks}/>}
       {!!other.length && <details className="rp-history"><summary>Reports outside your plan · {other.length}</summary>
-        {other.map(s=><Source key={s.step} step={s}/>)}</details>}
+        {other.map(s=><Source room={room} key={s.step} step={s}/>)}</details>}
       {!running && !pending && <div className="rp-end">
         {closing ? <>
           <p>This moves the item to history as unfinished. Each chat keeps running in its own app.</p>
@@ -150,6 +152,6 @@ function Progress({room,openEntry,disabled,post}:Props) {
         </> : <button className="personal-link" disabled={disabled} onClick={()=>confirm(true)}>Stop tracking…</button>}
       </div>}
     </>}
-    {previous && <History key={previous.task} item={previous}/>}
+    {previous && <History room={room} key={previous.task} item={previous}/>}
   </>;
 }

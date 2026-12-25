@@ -23,7 +23,7 @@ export type ChatIntent = StartDraft | "chat";
 
 const start = /^(?:so[, ]+)?(?:please +)?start +(?:to +work|work(?:ing)?)(?: +now)?(?:[.!]*|(?: +on(?: +|$)| *: *)(.*))$/i;
 const question = /[?？؟]/u;
-const roster = (room: Room) => JSON.stringify(memberSessions(room));
+const roster = (room: Room) => JSON.stringify([memberSessions(room),room.aliases]);
 
 // Reuse only the user's own shared request. Never turn an agent's proposal,
 // a private conversation or a screenshot into task instructions.
@@ -55,7 +55,7 @@ export function chatIntent(room: Room, recipient: Recipient | undefined, draft: 
   if (withApps && sentence===line) {
     const linked:LinkedTarget[]=[];
     for(const name of withApps[1].toLowerCase().split(/ *, *| +and +/)) {
-      const item=available.find(([id])=>id===name || apps[id].toLowerCase()===name);
+      const item=available.find(([id])=>id===name || apps[id].toLowerCase()===name || room.aliases?.[id]?.toLowerCase()===name);
       if(!item || (direct && item!==direct) || linked.includes(item)) return;
       linked.push(item);
     }
@@ -71,18 +71,18 @@ export function chatIntent(room: Room, recipient: Recipient | undefined, draft: 
   }
   if (slash) {
     const task = slash[1] ?? "";
-    const tag = /^@(\S*)(?: +(.+))?$/.exec(task);
+    const tag = /^@(?:"([^"]+)"|(\S*))(?: +(.+))?$/.exec(task);
     if (tag) {
-      const name=tag[1].toLowerCase();
-      const linked=available.find(([app])=>app===name);
-      const member=!room.chat_only && room.members.map(seat).find(m => m===name);
+      const name=(tag[1]??tag[2]).toLowerCase();
+      const linked=available.find(([app])=>app===name || room.aliases?.[app]?.toLowerCase()===name);
+      const member=!room.chat_only && room.members.map(seat).find(m => m===name || room.aliases?.[m]?.toLowerCase()===name);
       if(direct && linked!==direct) return {...plan,problem:"Choose Everyone before changing the task recipient."};
       if(linked) {
         plan.target="";
         plan.linked=[linked];
       } else if(member) plan.target=member;
       else return { ...plan, problem: "That chat isn’t in this crew. Check the @name and connection." };
-      plan.text = tag[2] ?? "";
+      plan.text = tag[3] ?? "";
     } else plan.text = task;
   } else if (spoken) {
     const subject = spoken[1];

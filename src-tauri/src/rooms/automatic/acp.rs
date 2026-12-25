@@ -271,7 +271,19 @@ impl Client<'_> {
             if let Some(err) = msg.get("error") {
                 let message = err["message"].as_str().unwrap_or("").to_lowercase();
                 return Err(
-                    if err["code"] == -32000
+                    if err["code"] == 429
+                        || [
+                            "capacity",
+                            "quota",
+                            "rate limit",
+                            "too many requests",
+                            "overloaded",
+                        ]
+                        .iter()
+                        .any(|s| message.contains(s))
+                    {
+                        "Provider capacity or quota reached. No automatic retry. Check the task before starting again."
+                    } else if err["code"] == -32000
                         || message.contains("log in")
                         || message.contains("authentication")
                     {
@@ -419,9 +431,17 @@ mod tests {
     }
     #[test]
     fn real_stdio_replies_match_only_the_approved_request() {
-        // Echo only. No prompts go to a real model and no commands are run.
-        let (hub, queue) = super::super::tests::running_jobs("/tmp".into());
-        let job = queue[0].clone();
+        for (index, target) in ["devin", "antigravity"].into_iter().enumerate() {
+            simulate_approval(index, target);
+        }
+    }
+    fn simulate_approval(index: usize, target: &str) {
+        use std::fs;
+        use std::os::unix::fs::DirBuilderExt;
+        let dir = std::env::temp_dir().join(format!("crew-approval-{:x}", rand::random::<u128>()));
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let (hub, queue) = super::super::tests::running_jobs(dir.clone());
+        let job = queue[index].clone();
         job.claim(&hub).unwrap();
         let mut child = Command::new("/bin/cat")
             .process_group(0)
@@ -458,6 +478,12 @@ mod tests {
         let ask = |id, session: &str| {
             let mut params = request();
             params["sessionId"] = json!(session);
+            let cmd = format!("printf hello > {id}.txt");
+            params["toolCall"] = if index == 0 {
+                json!({"_meta":{"cognition.ai/editableCommand":cmd}})
+            } else {
+                json!({"name":"run_command","args":{"CommandLine":cmd},"rawInput":{"CommandLine":cmd}})
+            };
             send.send(json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission","params":params})).unwrap();
         };
         ask(40, "wrong");
@@ -470,7 +496,9 @@ mod tests {
             let start = Instant::now();
             let token = loop {
                 let s = hub.0.lock().unwrap();
-                if let Some(value) = s.0[0].link_view()[0]["work"]["permission"]["token"].as_str() {
+                if let Some(value) =
+                    s.0[0].link_view()[index]["work"]["permission"]["token"].as_str()
+                {
                     break value.to_owned();
                 }
                 assert!(start.elapsed() < Duration::from_secs(3));
@@ -485,16 +513,36 @@ mod tests {
                     &job.room,
                     Action {
                         action: decision.into(),
-                        target: "devin".into(),
+                        target: target.into(),
                         reply_to: Some(job.id),
-                        code: token,
+                        code: token.clone(),
                         ..Default::default()
                     },
                 )
                 .unwrap();
             let reply = read();
             assert_eq!(reply["id"], id);
+            // Simulate a provider consuming the actual stdio decision. No shell
+            // interpolation or execution of model-provided text.
+            if reply["result"]["outcome"]["optionId"] == "this-time" {
+                fs::write(dir.join(format!("{id}.txt")), b"hello").unwrap();
+            }
             assert_eq!(reply["result"]["outcome"]["optionId"], option);
+            assert!(hub
+                .0
+                .lock()
+                .unwrap()
+                .human(
+                    &job.room,
+                    Action {
+                        action: "allow_link_once".into(),
+                        target: target.into(),
+                        reply_to: Some(job.id),
+                        code: token,
+                        ..Default::default()
+                    }
+                )
+                .is_err());
         }
         for (kind, session, text) in [
             ("agent_thought_chunk", "correct", "private"),
@@ -506,5 +554,8 @@ mod tests {
         send.send(json!({"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}))
             .unwrap();
         assert_eq!(call.join().unwrap(), "done");
+        assert_eq!(fs::read(dir.join("41.txt")).unwrap(), b"hello");
+        assert!(!dir.join("42.txt").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

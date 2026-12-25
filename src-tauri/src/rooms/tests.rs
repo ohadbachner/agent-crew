@@ -3468,3 +3468,161 @@ fn two_devin_sessions_get_separate_task_ids_and_revisions() {
     assert_eq!(links[1]["work"]["current"]["text"], "Check totals");
     assert!(rooms.0[0].shared_markdown().contains("Rio · Devin 2"));
 }
+
+#[test]
+fn duplicate_provider_setup_keeps_names_and_scopes_each_invite() {
+    let mut rooms = Rooms::default();
+    let seats = ["codex".to_string()];
+    let plan = serde_json::from_value(json!({"revision":0,"outcome":"Pass UI tests",
+        "stages":[{"step":"plan","lead":"codex-2"}],
+        "roles":{"codex-2":{"role":"Reviewer","skills":"Accessibility"}}}))
+    .unwrap();
+    let id = rooms
+        .create_roster(
+            "Same provider".into(),
+            "codex".into(),
+            Some(plan),
+            &seats,
+            vec![],
+        )
+        .unwrap();
+    Rooms::configure_roster(
+        &mut rooms.0[0],
+        &seats,
+        &[],
+        &["codex-2".into(), "codex-3".into()],
+        [
+            ("codex".into(), "Atlas".into()),
+            ("codex-2".into(), "Nova".into()),
+            ("codex-3".into(), "Sage".into()),
+        ]
+        .into(),
+        Some("codex-2".into()),
+    )
+    .unwrap();
+    rooms.expire();
+    let setup = rooms.0[0].snapshot();
+    assert_eq!(setup["aliases"]["codex"], "Atlas");
+    let first = chat("codex");
+    let code = setup["setup"]["codex"].as_str().unwrap();
+    rooms
+        .process(&first, "first".into(), use_code("join", code))
+        .unwrap();
+    let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+    let code = invite["code"].as_str().unwrap();
+    assert_eq!(invite["alias"], "Nova");
+    assert!(rooms.restart_block().is_some());
+    assert!(rooms
+        .process(&chat("claude"), "wrong".into(), use_code("join", code))
+        .is_err());
+    let mut second = first.clone();
+    second.session.id = "another".into();
+    let joined = rooms
+        .process(&second, "second".into(), use_code("join", code))
+        .unwrap()
+        .0;
+    assert_eq!(joined["manager"], "codex-2");
+    assert_eq!(joined["aliases"]["codex-2"], "Nova");
+    assert!(!joined.to_string().contains(code));
+    let next = rooms.0[0].snapshot()["helperInvite"].clone();
+    assert_ne!(invite["code"], next["code"]);
+    assert_eq!(next["alias"], "Sage");
+    rooms.human(&id, window("revoke_helper")).unwrap();
+    assert!(!rooms.0[0].aliases.contains_key("codex-3"));
+    let restored = state::Room::restore(rooms.0[0].saved().unwrap()).unwrap();
+    assert!(restored.paused);
+    for phrase in [
+        "Nova · Codex 2",
+        "Accessibility",
+        "Reviewer",
+        "Pass UI tests",
+        "plan lead",
+    ] {
+        assert!(restored.shared_markdown().contains(phrase));
+    }
+    let old = rooms.0[0].since("codex-2");
+    rooms
+        .human(&id, text("message", "codex-2", "Private note"))
+        .unwrap();
+    rooms
+        .human(&id, text("remove_helper", "codex-2", ""))
+        .unwrap();
+    assert!(!rooms.0[0].shared_markdown().contains("Reviewer"));
+    assert_eq!(rooms.0[0].snapshot()["plan"]["stages"][0]["lead"], "team");
+    rooms
+        .human(&id, text("invite_helper", "codex", "Reed"))
+        .unwrap();
+    let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+    second.session.id = "third".into();
+    let replacement = rooms
+        .process(
+            &second,
+            "new".into(),
+            use_code("join", invite["code"].as_str().unwrap()),
+        )
+        .unwrap()
+        .0;
+    assert!(replacement["manager"].is_null());
+    assert!(!replacement.to_string().contains("Private note"));
+    for kind in ["rename_agent", "set_lead"] {
+        let mut stale = text(kind, "codex-2", "Other");
+        stale.reply_to = Some(old);
+        assert!(rooms.human(&id, stale).is_err());
+    }
+}
+
+#[test]
+fn a_paired_chat_cannot_consume_a_new_invite_or_change_either_room() {
+    let (mut rooms, _, mut claude) = paired();
+    let old = rooms.0[0].id.clone();
+    rooms.human(&old, window("pause")).unwrap();
+    rooms
+        .create("Fresh project".into(), "codex".into())
+        .unwrap();
+    let setup = rooms.0[1].snapshot()["setup"].clone();
+    let code = setup["claude"].as_str().unwrap();
+    let result = rooms.process(&claude, "wrong".into(), use_code("join", code));
+    assert!(result.err().unwrap().contains("fresh chat"));
+    assert!(rooms.0[0].paused);
+    assert_eq!(rooms.0[0].members.len(), 2);
+    assert_eq!(rooms.0[1].snapshot()["setup"]["claude"], code);
+    claude.session.id = "fresh-session".into();
+    rooms
+        .process(&claude, "new".into(), use_code("join", code))
+        .unwrap();
+    assert_eq!(rooms.0[1].members.len(), 1);
+}
+
+#[test]
+fn automatic_selection_never_delegates_even_on_a_shared_start() {
+    let (mut rooms, codex, _) = paired();
+    let id = rooms.0[0].id.clone();
+    rooms.human(&id, text("set_lead", "auto", "")).unwrap();
+    begin(&mut rooms, "both");
+    assert!(rooms
+        .process(&codex, "auto".into(), text("assign", "claude", "Check"))
+        .is_err());
+    assert!(rooms.0[0].requests.is_empty());
+}
+
+#[test]
+fn fresh_link_in_the_same_slot_does_not_accept_an_old_rename_or_manager_choice() {
+    let (mut rooms, _, _) = paired();
+    let id = rooms.0[0].id.clone();
+    let add = |rooms: &mut Rooms| {
+        rooms
+            .human(&id, text("add_devin", "devin-2", "June"))
+            .unwrap();
+        rooms.0[0].links[0].switch_runner(Some("/tmp".into()));
+        rooms.0[0].links[0].seat.since_entry
+    };
+    let before = add(&mut rooms);
+    rooms.human(&id, text("unlink_app", "devin-2", "")).unwrap();
+    let after = add(&mut rooms);
+    assert!(before < after);
+    for kind in ["set_lead", "rename_agent"] {
+        let mut change = text(kind, "devin-2", "Rio");
+        change.reply_to = Some(before);
+        assert!(rooms.human(&id, change).is_err());
+    }
+}

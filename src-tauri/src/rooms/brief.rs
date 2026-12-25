@@ -159,6 +159,22 @@ impl Room {
         for (i, step) in self.milestones().iter().enumerate() {
             roadmap.add(&(i + 1).to_string(), step);
         }
+        if let Some(plan) = &self.plan {
+            roadmap.add("Outcome", &plan.outcome);
+            for (id, part) in &plan.roles {
+                let name = self.agent_label(id);
+                roadmap.add(&format!("{name} role"), &part.role);
+                roadmap.add(&format!("{name} skills"), &part.skills);
+            }
+            for stage in &plan.stages {
+                if stage.lead != "team" {
+                    roadmap.add(
+                        &format!("{} lead", stage.step),
+                        &self.agent_label(&stage.lead),
+                    );
+                }
+            }
+        }
         if let Some(pipeline) = &self.pipeline {
             let view = pipeline.view();
             if let Some(steps) = view["steps"].as_array() {
@@ -278,6 +294,7 @@ impl Room {
             let author = match e.from.as_str() {
                 "crew" => "Agent Crew".into(),
                 "you" => "You".into(),
+                seat if self.since(seat) <= e.id => self.agent_label(seat),
                 seat => label(seat),
             };
             handoff.add(&format!("{author} #{}", e.id), &e.text);

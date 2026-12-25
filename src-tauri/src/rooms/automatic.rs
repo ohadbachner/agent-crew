@@ -117,7 +117,7 @@ impl Permission {
     }
     pub(super) fn visible(&self) -> Option<Value> {
         (self.answer.is_none() && !self.expired())
-            .then(|| json!({"token":self.token,"detail":self.detail}))
+            .then(|| json!({"token":self.token,"detail":self.detail,"secondsLeft":Duration::from_secs(1800).saturating_sub(self.created.elapsed()).as_secs().max(1)}))
     }
 }
 

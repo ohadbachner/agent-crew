@@ -3,7 +3,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Button } from "./affect/button";
 import { AppIcon, Tile } from "./logos";
 import { call } from "./api";
-import { apps, appIds, type App } from "./appNames";
+import { apps, appIds, appProvider, type App } from "./appNames";
 export { apps, appIds, type App };
 const installedNames = {
   antigravity:"Antigravity", devin:"Devin", copilot:"Visual Studio Code",
@@ -16,8 +16,8 @@ const hints = {
 };
 const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce",grok:"#252733"};
 export function AppName({target,size=24,iconOnly=false}:{target:App;size?:number;iconOnly?:boolean}) {
-  const name=apps[target], icon=installedNames[target];
-  const fallback=<Tile letter={name[0]} bg={colors[target]} size={Math.min(size,22)}/>;
+  const name=apps[target], icon=installedNames[appProvider(target)];
+  const fallback=<Tile letter={name[0]} bg={colors[appProvider(target)]} size={Math.min(size,22)}/>;
   return <span className="linked-name">
     {icon ? <AppIcon app={icon} alt="" size={size} fallback={fallback}/> : fallback}
     {iconOnly ? null : name}
@@ -65,7 +65,7 @@ function Connection({target}:{target:App}) {
     <div className="pref-action">
       <div>
         <AppName target={target}/>
-        <small>{hints[target]}</small>
+        <small>{hints[appProvider(target)]}</small>
       </div>
       <div className="linked-choice">
         {ready && <span>Available</span>}
@@ -121,6 +121,9 @@ export function LinkedApps() {
         </div>
       </details>
       {appIds.map(target=><Connection key={target} target={target}/>)}
+      <div className="linked-option"><strong>xAI Grok Bot</strong>
+        <p>External drafts only. Install Grok Bot in Applications, sign in and choose a primary Bot. Open a draft from a crew and send it yourself. Grok Build uses its own local connector.</p>
+      </div>
     </div>
   </>;
 }
