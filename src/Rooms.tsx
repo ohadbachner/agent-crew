@@ -1,4 +1,5 @@
 import {GrokBot} from "./DirectApps";
+import { ComposerTask } from "./ComposerTask";
 import { DeleteCrew, TrashIcon, isMerging, mergeWait } from "./DeleteCrew";
 import { CrewSplit } from "./CrewSplit";
 import { Subcrews, type Subcrew, type GroupEdit } from "./Subcrews";
@@ -864,9 +865,14 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
             }}/>
           <button type="submit" disabled={!canSend} aria-label={plan ? "Start " + who : "Send message"}>{plan ? "Start" : "↑"}</button>
         </form>
-        {canStart && (target === "both" || linked.some(([a])=>a===target)) && !plan && canUseDraft && <button type="button"
-          className="personal-link rm-task-link" disabled={disabled || !!missing.length}
-          onClick={()=>openStart()}>Use this draft to start work…</button>}
+        <ComposerTask
+          eligible={canStart && !!selected && (target === "both" || linked.some(([a])=>a===target))
+            && !plan && !shot.image && !shot.loading}
+          recipient={app ? agentName(room,app) : undefined}
+          hasDraft={!!canUseDraft}
+          disabled={disabled || !!missing.length}
+          onReview={()=>openStart(!app && !canUseDraft ? "" : undefined)}
+        />
         {target === "both" && !plan && room.links?.filter(l=>l.lastSeen > 0 && l.chatSince == null && (!l.automatic || l.chatConnected)).map(l =>
           <button key={l.app} type="button" className="personal-link rm-task-link" disabled={disabled}
             title="It can read and answer new messages to everyone and see replies. Private messages and screenshots stay hidden."
