@@ -25,6 +25,7 @@ import { TaskAllowances } from "./TaskApproval";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
+import { FirstCrewGuide } from "./FirstCrewGuide";
 import { InviteApps, chatState, latestLinkedReports, linkedReceipts, linkCardRevision, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import { currentPipeline, type Pipeline } from "./pipelineView";
@@ -138,6 +139,7 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
     {!count ? <p role="status">Choose at least one agent.</p> : !work &&
       <p className="rm-mode" role="status">{linked.length ? "Give linked apps tasks directly. The paired approval pipeline is off." :
         "Chat only. Choose both Codex and Claude Code to start work together."}</p>}
+    {!!count && <FirstCrewGuide paired={work} linked={linked.length>0} devin={linked.includes("devin")}/>}
     {!!count && <details className="rm-customize" open={!!planError(visiblePlan) || undefined}>
       <summary>Names, manager and pipeline</summary>
       <Roster ids={chosen} aliases={aliases} rename={rename} disabled={busy} toggle={id=>{
