@@ -1,3 +1,4 @@
+import {agentName} from "./roomTeam";
 import type { Room } from "./Rooms";
 import { names, openRequests, seat, type Seat } from "./roomTeam";
 import type { Agent } from "./types";
@@ -164,7 +165,7 @@ export function connectionLabel(room: Room) {
   if (room.conflicts.length) return "Choose who edits the shared files";
   const pending = openRequests(room)[0];
   if (pending) {
-    const from = names[pending.from], to = names[pending.to];
+    const from = agentName(room,pending.from), to = agentName(room,pending.to);
     if (pending.kind === "review") return from + " requested a review from " + to;
     if (pending.kind === "assign") return from + " is waiting for a task reply from " + to;
     return from + " asked " + to + " a question";
@@ -198,7 +199,7 @@ export function nowLine(room: Room, member: Member, agents: Agent[], now = Date.
   if (waiting) return { label:"Awaiting pickup", tone:"info", time:age(room.entries.find(e => e.id === waiting.entry)?.at) };
   if (chat?.status === "waiting" || chat?.status === "failed") return { ...status, time:age(chat.updatedAt) };
   if (request?.from === seat(member)) {
-    const other = names[request.to];
+    const other = agentName(room,request.to);
     return { label:"Waiting for " + other + (request.kind === "review" ? " to review" : " to reply"), tone:"info", time:age(request.at) };
   }
   if (chat?.status === "active") {

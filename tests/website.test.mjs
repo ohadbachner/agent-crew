@@ -85,7 +85,8 @@ test("the site leads with rooms and says which agents can join one", () => {
   assert.ok(html.includes('src="./assets/rooms.webp"'));
   for (const page of [html, readme]) {
     assert.match(page, /working together/);
-    assert.match(page, /up to three more Claude Code chats/);
+    assert.match(page, /up to four agents each from Codex, Claude Code and Devin/);
+    assert.match(page, /choose a manager, automatic selection or no manager/);
     assert.match(page, /never counts? as your approval/);
   }
 });

@@ -139,8 +139,18 @@ impl Room {
                     "Chat only"
                 },
             );
-        } else {
-            intro.add("Manager", &label(&self.manager));
+        }
+        if let Some(lead) = self.coordinator() {
+            intro.add("Manager", &self.agent_label(&lead));
+        } else if self.lead.is_some() {
+            intro.add(
+                "Manager",
+                if self.lead.as_deref() == Some("auto") {
+                    "Automatic selection pending"
+                } else {
+                    "None · Owner assigns tasks"
+                },
+            );
         }
         if let Some(team) = &self.team {
             intro.add("Team", team.state());
@@ -148,6 +158,22 @@ impl Room {
         let mut roadmap = Section::new("Roadmap");
         for (i, step) in self.milestones().iter().enumerate() {
             roadmap.add(&(i + 1).to_string(), step);
+        }
+        if let Some(plan) = &self.plan {
+            roadmap.add("Outcome", &plan.outcome);
+            for (id, part) in &plan.roles {
+                let name = self.agent_label(id);
+                roadmap.add(&format!("{name} role"), &part.role);
+                roadmap.add(&format!("{name} skills"), &part.skills);
+            }
+            for stage in &plan.stages {
+                if stage.lead != "team" {
+                    roadmap.add(
+                        &format!("{} lead", stage.step),
+                        &self.agent_label(&stage.lead),
+                    );
+                }
+            }
         }
         if let Some(pipeline) = &self.pipeline {
             let view = pipeline.view();
@@ -176,7 +202,7 @@ impl Room {
             }
         }
         for m in &self.members {
-            roadmap.add(&format!("{} next", label(&m.name)), &m.next);
+            roadmap.add(&format!("{} next", self.agent_label(&m.name)), &m.next);
         }
         for file in self.conflicts() {
             roadmap.add("Resolve overlap", &file);
@@ -193,12 +219,12 @@ impl Room {
             );
             section.add("Goal", &group.goal);
             for part in &group.parts {
-                section.add(&part.display(), &part.task);
+                section.add(&self.agent_label(&part.name), &part.task);
             }
             sections.push(section);
         }
         for m in &self.members {
-            let mut part = Section::new(&label(&m.name));
+            let mut part = Section::new(&self.agent_label(&m.name));
             // A pending delegation is not a durable assignment.
             part.add(
                 "Assignment",
@@ -221,9 +247,9 @@ impl Room {
             sections.push(part);
         }
         let mut linked = Section::new("Linked app reports");
-        for app in super::links::App::ALL {
-            let name = app.name();
-            let prefix = format!("{name} · ");
+        for app in super::links::App::SEATS {
+            let name = &self.agent_label(json!(app).as_str().unwrap());
+            let prefix = format!("{} · ", app.name());
             let Some(link) = self.links.iter().find(|l| l.seat.app == app) else {
                 continue;
             };
@@ -268,6 +294,7 @@ impl Room {
             let author = match e.from.as_str() {
                 "crew" => "Agent Crew".into(),
                 "you" => "You".into(),
+                seat if self.since(seat) <= e.id => self.agent_label(seat),
                 seat => label(seat),
             };
             handoff.add(&format!("{author} #{}", e.id), &e.text);

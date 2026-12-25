@@ -1,3 +1,4 @@
+import {agentName, type AgentId, type Aliases} from "./roomTeam";
 import { useState } from "react";
 import { defaultPlan, planError, stageName, stages, type Plan, type Stage } from "./pipelineView";
 import { Button } from "./affect/button";
@@ -8,7 +9,8 @@ const presets = [
   {name:"Full release",route:stages},
 ] as const;
 
-export function PlanFields({plan,change,disabled,expanded=false}:{plan:Plan;change:(p:Plan)=>void;disabled:boolean;expanded?:boolean}) {
+type Choices = {ids?:AgentId[];aliases?:Aliases};
+export function PlanFields({ids=["codex","claude"],aliases,plan,change,disabled,expanded=false}:Choices & {plan:Plan;change:(p:Plan)=>void;disabled:boolean;expanded?:boolean}) {
   const error=planError(plan);
   const route=plan.stages.map(s=>s.step);
   function choose(selected:readonly Stage[]) {
@@ -24,6 +26,19 @@ export function PlanFields({plan,change,disabled,expanded=false}:{plan:Plan;chan
       <input placeholder="Optional · e.g. Tests pass and I’ve seen a preview" value={plan.outcome} maxLength={240}
         onChange={e=>change({...plan,outcome:e.target.value})}/>
     </label>
+    <details>
+      <summary>Roles and skills</summary>
+      <small>Shared planning notes. These don’t install tools or grant access.</small>
+      {ids.map(id=>{
+        const part=plan.roles?.[id]??{role:"",skills:""};
+        const set=(field:"role"|"skills",value:string)=>change({...plan,roles:{...plan.roles,[id]:{...part,[field]:value}}});
+        return <div className="rm-role" key={id}>
+          <strong>{agentName({aliases},id)}</strong>
+          <label>Role<input maxLength={96} placeholder="Reviewer" value={part.role} onChange={e=>set("role",e.target.value)}/></label>
+          <label>Skills<input maxLength={240} placeholder="Accessibility, browser testing" value={part.skills} onChange={e=>set("skills",e.target.value)}/></label>
+        </div>;
+      })}
+    </details>
     <details open={expanded||undefined}>
       <summary>Stages and leads · {route.length} selected</summary>
       {stages.map(step=>{
@@ -33,7 +48,7 @@ export function PlanFields({plan,change,disabled,expanded=false}:{plan:Plan;chan
             {stageName[step]}</label>
           {item && <select aria-label={stageName[step]+" lead"} value={item.lead}
             onChange={e=>change({...plan,stages:plan.stages.map(s=>s===item?{...s,lead:e.target.value as typeof item.lead}:s)})}>
-            <option value="team">Team</option><option value="codex">Codex</option><option value="claude">Claude Code</option>
+            <option value="team">Team</option>{ids.map(id=><option key={id} value={id}>{agentName({aliases},id)}</option>)}
           </select>}
         </div>;
       })}
@@ -43,14 +58,14 @@ export function PlanFields({plan,change,disabled,expanded=false}:{plan:Plan;chan
   </fieldset>;
 }
 
-export function PlanEditor({saved=defaultPlan,save,close,disabled}:{saved?:Plan;save:(p:Plan)=>Promise<boolean>;close:()=>void;disabled:boolean}) {
+export function PlanEditor({ids,aliases,saved=defaultPlan,save,close,disabled}:Choices & {saved?:Plan;save:(p:Plan)=>Promise<boolean>;close:()=>void;disabled:boolean}) {
   const [draft,edit]=useState(saved);
   const stale=saved.revision!==draft.revision;
   return <form className="rp-form" onSubmit={async e=>{
     e.preventDefault();
     if (!disabled && !stale && !planError(draft) && await save({...draft,outcome:draft.outcome.trim()})) close();
   }}>
-    <PlanFields plan={draft} change={edit} disabled={disabled||stale} expanded/>
+    <PlanFields ids={ids} aliases={aliases} plan={draft} change={edit} disabled={disabled||stale} expanded/>
     {stale && <p role="alert">The plan changed in another window. Cancel and reopen it to see the latest version.</p>}
     <div className="rm-actions">
       <Button type="button" size="sm" variant="ghost" onClick={close}>Cancel</Button>

@@ -1,3 +1,5 @@
+import {OpenAgent} from "./DirectApps";
+import {agentName} from "./roomTeam";
 import { useState } from "react";
 import { Button } from "./affect/button";
 import { AppName, apps, type App } from "./LinkedApps";
@@ -7,9 +9,9 @@ import "./automatic-tasks.css";
 
 type Props = { disabled:boolean; post:(action:LinkEdit)=>Promise<boolean> };
 
-export function PickupSetting({app, link, project, post, disabled}: Props & {app:App; link?:AppLink; project?:string}) {
+export function PickupSetting({app, link, project, post, disabled, name=apps[app]}: Props & {name?:string;app:App; link?:AppLink; project?:string}) {
   const [folder, setFolder]=useState(project ?? "");
-  const name=apps[app];
+
   if (link?.automatic) return <details className="rm-auto-setting">
     <summary>Automatic pickup on · Task folder</summary>
     <code>{link.automatic}</code>
@@ -19,9 +21,10 @@ export function PickupSetting({app, link, project, post, disabled}: Props & {app
   </details>;
   if (link?.work?.current) return null;
   return <div className="rm-auto-setting">
+    <OpenAgent name={name} app={app} disabled={disabled} connect={()=>post({action:"automatic_on",target:app,file:folder.trim()})}/>
     <Button size="sm" variant="secondary" disabled={disabled} aria-label={"Enable automatic pickup for "+name}
       onClick={()=>post({action:"automatic_on",target:app,file:folder.trim()})}>Enable automatic pickup</Button>
-    <small>Use a fresh {name} session for each task. Review permission requests here.
+    <small>Either option enables a fresh local {name} session for each task. Chat connects separately. Review permission requests here.
       {link?.code && " This replaces the pending invitation."}</small>
     <details>
       <summary>Task folder · {folder.trim() || "Separate crew folder"}</summary>
@@ -41,15 +44,15 @@ export function AutomaticApprovals({room,disabled,post}: Props & {room:Room}) {
     const decide=(action:"allow_link_once"|"deny_link_once")=>post({
       action,target,reply_to:task.id,code:permission.token,
     });
-    return [<section key={permission.token} className="rm-auto-approval" aria-label={apps[target]+" approval"}>
-      <header><strong><AppName target={target} size={18}/></strong><span>Approval needed · Task #{task.id}</span></header>
+    return [<section key={permission.token} className="rm-auto-approval" aria-label={agentName(room,target)+" approval"}>
+      <header><strong><AppName target={target} size={18} iconOnly/>{agentName(room,target)}</strong><span>Approval needed · Task #{task.id}{permission.secondsLeft!=null && " · "+(permission.secondsLeft<60?permission.secondsLeft+"s":Math.ceil(permission.secondsLeft/60)+" min")+" left"}</span></header>
       <p>{task.text}</p>
       <pre tabIndex={0} aria-label="Requested action" dir="ltr">{permission.detail}</pre>
       <small>Working folder · <code>{link.automatic}</code></small>
       <div className="rm-actions">
-        <Button size="sm" variant="secondary" disabled={disabled} aria-label={"Deny "+apps[target]+" request"}
+        <Button size="sm" variant="secondary" disabled={disabled} aria-label={"Deny "+agentName(room,target)+" request"}
           onClick={()=>decide("deny_link_once")}>Deny</Button>
-        <Button size="sm" disabled={disabled} aria-label={"Allow "+apps[target]+" once"}
+        <Button size="sm" disabled={disabled} aria-label={"Allow "+agentName(room,target)+" once"}
           onClick={()=>decide("allow_link_once")}>Allow once</Button>
       </div>
     </section>];

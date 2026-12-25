@@ -1,3 +1,4 @@
+import {agentName} from "./roomTeam";
 import { useState } from "react";
 import { Button } from "./affect/button";
 import { apps, type App } from "./LinkedApps";
@@ -10,7 +11,7 @@ type Part = { name: Seat | App; since: number; task: string };
 export type Subcrew = { id: number; revision: number; name: string; goal: string; parts: Part[]; done: boolean };
 export type GroupEdit = {action: "save_subcrew" | "remove_subcrew"; subcrew: Subcrew};
 type Props = {newTask?:(app:App,text:string)=>void;room: Room; post: (edit: GroupEdit) => Promise<boolean>; disabled: boolean};
-const label = (key: Part["name"]) => ({...names,...apps})[key];
+
 const empty: Subcrew = {id:0,revision:0,name:"",goal:"",done:false,parts:[]};
 
 export function participants(room: Room): Part[] {
@@ -69,8 +70,8 @@ export function Subcrews({room,post,disabled,newTask}: Props) {
           const rest=draft.parts.filter(v=>v.name!==p.name);
           return <div key={p.name} className="sc-member">
             <label><input type="checkbox" checked={!!chosen}
-              onChange={()=>edit({...draft,parts:chosen ? rest : [...rest,p]})}/>{label(p.name)}</label>
-            {chosen && <input aria-label={label(p.name)+" responsibility"} required placeholder="What should they do?" maxLength={240}
+              onChange={()=>edit({...draft,parts:chosen ? rest : [...rest,p]})}/>{agentName(room,p.name)}</label>
+            {chosen && <input aria-label={agentName(room,p.name)+" responsibility"} required placeholder="What should they do?" maxLength={240}
               value={chosen.task} onChange={e=>edit({...draft,parts:draft.parts.map(v=>v===chosen ? {...v,task:e.target.value}:v)})}/>}
           </div>;
         })}
@@ -86,9 +87,9 @@ export function Subcrews({room,post,disabled,newTask}: Props) {
       <header><strong>{g.name}</strong><span className="rm-state" data-tone={g.done?"ok":"neutral"}>{g.done?"Completed":"Planned"}</span></header>
       <div>{g.goal}</div>
       {!g.parts.length ? <small>No members yet</small> : <dl>{g.parts.map(p=><div key={p.name}>
-        <dt>{label(p.name)}</dt><dd>{p.task}
+        <dt>{agentName(room,p.name)}</dt><dd>{p.task}
           {!draft && !g.done && newTask && isApp(p.name) && room.links?.some(l=>l.app===p.name && l.sinceEntry===p.since && l.status==="linked" && l.work?.revision && !l.work.current) &&
-            <button className="personal-link" disabled={blocked} onClick={()=>{if(isApp(p.name)) newTask(p.name,p.task)}}>Start with {label(p.name)}…</button>}
+            <button className="personal-link" disabled={blocked} onClick={()=>{if(isApp(p.name)) newTask(p.name,p.task)}}>Start with {agentName(room,p.name)}…</button>}
         </dd>
       </div>)}</dl>}
       {!draft && <div className="rm-actions">

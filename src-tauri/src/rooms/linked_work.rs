@@ -16,8 +16,9 @@ const GONE: &str =
 
 #[derive(Clone, Default)]
 pub(super) struct Slot {
-    revision: Option<String>,
+    pub(super) revision: Option<String>,
     waiting: Option<Instant>,
+    chat_wait: Option<Instant>,
     task: Option<Task>,
     pub(super) permission: Option<super::automatic::Permission>,
 }
@@ -56,7 +57,12 @@ impl Slot {
         self.waiting = Some(Instant::now());
     }
 
+    pub fn listen_chat(&mut self) {
+        self.chat_wait = Some(Instant::now());
+    }
+
     pub fn stop_listening(&mut self) {
+        self.chat_wait = None;
         self.waiting = None;
     }
 
@@ -64,6 +70,7 @@ impl Slot {
         json!({
             "revision": self.revision,
             "permission": self.permission.as_ref().and_then(|p|p.visible()),
+            "chatListening":active && self.chat_wait.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
                 "id":t.id,"text":t.text,"picked":t.picked
@@ -100,9 +107,10 @@ impl Room {
     pub(super) fn start_link_work(&mut self, a: &Action) -> Outcome {
         let text = a.text.trim();
         if self.paused
+            || (self.chat_only && !a.target.is_empty())
             || !clean(text, 1000)
             || a.linked_targets.is_empty()
-            || a.linked_targets.len() > App::ALL.len()
+            || a.linked_targets.len() > App::SEATS.len()
         {
             return Err(
                 "Resume sharing, choose agents and write one short task without credentials.",
