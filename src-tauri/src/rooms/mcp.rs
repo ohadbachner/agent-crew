@@ -197,13 +197,39 @@ pub(super) fn handle(msg: &Value) -> Value {
 }
 
 pub fn stdio() -> io::Result<()> {
-    run(handle)
+    serve_stdio(handle, true)
 }
 
 pub(super) fn run(handle: impl Fn(&Value) -> Value) -> io::Result<()> {
-    let mut input = io::stdin().lock();
+    // Linked applications have a separate key and heartbeat.
+    serve_stdio(handle, false)
+}
+
+fn serve_stdio(handle: impl Fn(&Value) -> Value, _primary: bool) -> io::Result<()> {
+    use std::os::fd::AsFd;
+    #[cfg(target_os = "macos")]
+    use std::os::fd::AsRawFd;
+    #[cfg(target_os = "macos")]
+    let installation = _primary.then(mcp_refresh::Installation::capture).flatten();
+    let stdin = io::stdin().as_fd().try_clone_to_owned()?;
+    let mut input = BufReader::new(std::fs::File::from(stdin));
     let mut output = io::stdout().lock();
+    #[cfg(target_os = "macos")]
+    let mut available = true;
+    #[cfg(not(target_os = "macos"))]
+    let available = true;
     loop {
+        #[cfg(target_os = "macos")]
+        if let Some(installation) = &installation {
+            // Wait without reading ahead. Never exec with unprocessed bytes
+            // in userspace, even when several JSON lines arrive together.
+            if input.buffer().is_empty() {
+                if !mcp_refresh::wait_for_input(input.get_ref().as_raw_fd())? {
+                    return Ok(());
+                }
+                available = installation.refresh().is_ok();
+            }
+        }
         let mut line = Vec::new();
         (&mut input).take(MAX_BYTES).read_until(b'\n', &mut line)?;
         if line.last() != Some(&b'\n') {
@@ -215,7 +241,13 @@ pub(super) fn run(handle: impl Fn(&Value) -> Value) -> io::Result<()> {
         if msg["id"].is_null() || msg["jsonrpc"] != "2.0" {
             continue;
         }
-        writeln!(output, "{}", handle(&msg))?;
+        let response = if available {
+            handle(&msg)
+        } else {
+            json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":-32603,
+                "message":"Could not verify the updated Agent Crew app. Reopen the original installation and try Reconnect again."}})
+        };
+        writeln!(output, "{response}")?;
         output.flush()?;
     }
 }

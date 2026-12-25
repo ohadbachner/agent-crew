@@ -733,12 +733,21 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
     </div>}
     {error && !starting && <div role="alert" className="rm-alert">{error}</div>}
     {waiting ? <Invitations room={room} /> : <>
-      {missing.length > 0 ? <div className="rm-alert" role="status">
-        <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => agentName(room,seat(m))).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Once all chats check in, choose Resume.</p></div>
+      {missing.length > 0 ? <div className="rm-alert rm-reconnect">
+        <div role="status"><strong>Sharing paused</strong>
+          <p>Open the same {missing.map(m => agentName(room,seat(m))).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. After an update, each chat refreshes its connector when it checks in.</p>
+          <p>Choose Resume once everyone is back.</p>
+        </div>
         <Button size="sm" disabled={busy || requested} onClick={async()=>{
           if (await post({action:"reconnect"})) setRequested(true);
         }}>{requested ? "Waiting for check-in…" : "Reconnect"}</Button>
-        <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this crew. Wait for me to resume sharing."/>
+        <details>
+          <summary>Still waiting after an update?</summary>
+          <p>Try pasting the reconnect message into the original chat. Older connectors may need a one-time restart.</p>
+          {missing.some(m => m.provider === "claude") && <p><strong>Claude Code</strong> · Where available, type <code>/mcp</code>, select <code>agent_crew</code> and choose Reconnect. Otherwise reopen Claude and return to this chat.</p>}
+          {missing.some(m => m.provider === "codex") && <p><strong>Codex</strong> · If the old connector still fails, quit and reopen the desktop app once. Return to the same chat and choose Reconnect here.</p>}
+          <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this crew. Wait for me to resume sharing."/>
+        </details>
       </div> : room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
       <CrewSplit open={chatOpen} compact={compact}>
       <div className="rm-board">

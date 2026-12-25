@@ -3,13 +3,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, readdirSync, renameSync, mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, readdirSync, renameSync, mkdirSync, mkdtempSync, symlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { model } from "./model.mjs";
 
-const app = resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/agent-crew");
+const binary = resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/agent-crew");
 
 // In a temporary profile only, reproduce the Desktop layout observed when
 // Claude switches projects. Keep the real CLI, session ID and inbox socket.
@@ -33,17 +33,67 @@ function desktopLayout(home, pid) {
   return true;
 }
 
-for (const { manager, codeMode = false, firstJoin } of [
+// Sign disposable copies like a local macOS install. Never touch the running app.
+function installCopy(path, identifier = "com.sizo.agentcrew") {
+  copyFileSync(binary, path);
+  execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", identifier, path], {stdio:"pipe"});
+}
+
+test("a running connector refuses untrusted replacements and recovers on the same pipes", { timeout: 15000 }, async t => {
+  const home = realpathSync(mkdtempSync("/tmp/ac-mcp-"));
+  const app = join(home, "agent-crew");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  installCopy(app);
+  const child = spawn(app, ["--mission-mcp"], { cwd: home, env: { HOME:home, PATH:"/usr/bin:/bin" } });
+  t.after(() => { if (child.exitCode == null) child.kill(); });
+  const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  let id = 0;
+  async function check(ok, count = 1) {
+    const ids = Array.from({length:count}, () => ++id);
+    child.stdin.write(ids.map(id => JSON.stringify({jsonrpc:"2.0", id, method:"ping"}) + "\n").join(""));
+    for (const expected of ids) {
+      const reply = JSON.parse((await lines.next()).value);
+      assert.equal(reply.id, expected);
+      if (ok) assert.deepEqual(reply.result, {});
+      else assert.match(reply.error.message, /Could not verify/);
+    }
+  }
+  await check(true);
+  renameSync(app, join(home, "old"));
+  await check(false); // Replacement is not in place yet.
+  installCopy(app, "other.identifier");
+  await check(false, 2);
+  renameSync(app, join(home, "other"));
+  symlinkSync(join(home, "old"), app);
+  await check(false);
+  rmSync(app);
+  installCopy(app);
+  chmodSync(app, 0o777);
+  await check(false);
+  chmodSync(app, 0o755);
+  await check(true, 3);
+  // A second update removes the old executable entirely.
+  rmSync(app);
+  installCopy(app);
+  await check(true, 2);
+  child.stdin.end();
+  assert.deepEqual(await once(child, "close"), [0, null]);
+});
+
+for (const { manager, codeMode = false, firstJoin, replace = false } of [
   { manager: "claude" }, { manager: "codex" }, { manager: "codex", codeMode: true },
   { manager: "codex", firstJoin: "claude" }, { manager: "codex", firstJoin: "codex", codeMode: true },
+  { manager: "codex", firstJoin: "codex", codeMode: true, replace: true },
 ]) {
-  const scenario = firstJoin
+  const scenario = replace ? "both live clients reconnect after replacing the Agent Crew executable and stay paused" : firstJoin
     ? `App room with ${firstJoin} joining first keeps invitations private, delivers Start work and reconnects both chats`
     : manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room";
   test(scenario, { timeout: 45000 }, async (t) => {
     // Short path stays within macOS's Unix socket limit.
     const home = realpathSync(mkdtempSync("/tmp/acm-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
+    const app = replace ? join(home,"agent-crew") : binary;
+    if (replace) installCopy(app);
     const env = {
       HOME: home, TMPDIR: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"),
       PATH: "/usr/bin:/bin:/usr/sbin:/sbin", NO_PROXY: "127.0.0.1", DISABLE_AUTOUPDATER: "1",
@@ -340,6 +390,11 @@ for (const { manager, codeMode = false, firstJoin } of [
                 assert.ok(!brief.includes(hidden));
               if (setup) {
                 for (const who of ["codex","claude"]) assert.ok(brief.includes("Discount preview by " + who));
+              }
+              if (replace) {
+                // Existing MCP helpers still run from the renamed backup.
+                renameSync(app, join(home,"previous"));
+                installCopy(app);
               }
               await start();
               assert.equal(readFileSync(briefPath,"utf8"),brief);

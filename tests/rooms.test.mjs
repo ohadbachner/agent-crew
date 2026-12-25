@@ -125,6 +125,22 @@ test("a restored room names the missing chat and cannot resume without it", () =
   assert.doesNotMatch(ready, /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume/);
 });
 
+test("update help targets only missing chats and leaves sharing under owner control", () => {
+  const room = { ...fixture(), paused:true };
+  for (const m of room.members) m.connected = false;
+  const both = show(room);
+  assert.match(both, /refreshes its connector/);
+  assert.match(both, /Still waiting after an update/);
+  assert.match(both, /Copy reconnect message/);
+  assert.match(both, /\/mcp/);
+  assert.match(both, /quit and reopen the desktop app once/);
+  room.members[1].connected = true;
+  assert.doesNotMatch(show(room), /\/mcp/);
+  room.members[0].connected = true;
+  assert.doesNotMatch(show(room), /Still waiting after an update/);
+  assert.match(show(room), /Sharing paused. Choose Resume/);
+});
+
 test("work view replaces counts and the shared task picker, assignments stay with the user", () => {
   const room = fixture();
   const html = show(room);

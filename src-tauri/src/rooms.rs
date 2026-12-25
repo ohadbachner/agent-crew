@@ -9,6 +9,8 @@ pub mod link_setup;
 mod linked_work;
 mod links;
 mod mcp;
+#[cfg(target_os = "macos")]
+mod mcp_refresh;
 mod names;
 pub mod tracking;
 pub use links::stdio as link_stdio;

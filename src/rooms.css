@@ -136,6 +136,11 @@
 }
 .rm-alert { display: flex; flex-wrap: wrap; gap: 7px 14px; align-items: center; font-size: 13px; }
 .rm-alert .rm-actions { margin-left: auto; }
+.rm-reconnect > div { flex: 1 1 360px; }
+.rm-reconnect details { flex: 1 0 100%; color: var(--body); }
+.rm-reconnect summary { width: fit-content; cursor: pointer; font-weight: 550; }
+.rm-reconnect details > :not(summary) { margin-top: 7px; }
+.rm-reconnect details code { background: var(--panel); padding: 1px 4px; border-radius: 4px; }
 .rm-thread:not([hidden]) {
   display: flex; flex-direction: column; gap: 10px; position: sticky; top: 10px; padding: 13px;
   height: clamp(340px, calc(100vh - 272px), 840px); overflow: auto; font-size: 13px;
