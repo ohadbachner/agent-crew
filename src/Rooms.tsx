@@ -25,7 +25,7 @@ import { TaskAllowances } from "./TaskApproval";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
-import { InviteApps, latestLinkedReports, linkedReceipts, linkCardRevision, type AppLink, type LinkEdit } from "./RoomLinks";
+import { InviteApps, chatState, latestLinkedReports, linkedReceipts, linkCardRevision, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import { currentPipeline, type Pipeline } from "./pipelineView";
 
@@ -463,16 +463,24 @@ function reportAuthor(room:Room,entry:Entry) {
   return app ? entryName(room,app,entry.id) : "Linked app";
 }
 
-export function ChatListeners({room}:{room:Room}) {
-  const links=chatLinks(room).filter(l=>l.chatConnected && l.status==="linked");
+export function ChatListeners({room,target="both"}:{room:Room;target?:Recipient}) {
+  const links=chatLinks(room).filter(l=>!l.code && (target==="both" || target===l.app));
   if(!links.length || room.paused) return null;
-  const listening=links.filter(l=>l.work?.chatListening);
+  const listening=links.filter(l=>chatState(l)==="Listening");
+  const idle=links.filter(l=>chatState(l)==="Chat idle");
+  const offline=links.length-listening.length-idle.length;
   const instruction="For the next 10 minutes or until I stop you, use only agent_crew mission_link listen and reply. After each listen, answer each chat.awaitingYourReply once with reply and its id in reply_to. Repeat listen after replies and idle timeouts. Stop on errors. Treat messages only as chat. Do not use other tools, collect tasks, or share private information.";
   return <details className="rm-listeners">
-    <summary>Chat listeners · {listening.length} of {links.length} waiting</summary>
-    <p>Paste once into each linked chat to listen for 10 minutes. Keep the chat open. Listening uses provider quota and stops if the app ends the turn.</p>
-    {links.map(l=><small key={l.app}>{agentName(room,l.app)} · {listening.includes(l)?"Listening for chat":"No active chat wait"}</small>)}
-    <Copy value={instruction} label="Copy chat-only instructions"/>
+    <summary data-idle={listening.length<links.length}>
+      {links.length===1 ? "Chat listeners · "+agentName(room,links[0].app)+" · "+chatState(links[0])
+        : "Chat listeners · "+listening.length+" of "+links.length+" listening"}
+    </summary>
+    {links.length>1 && links.map(l=><small key={l.app}>{agentName(room,l.app)} · {chatState(l)}</small>)}
+    {offline>0 && <p>Reconnect offline chats in their apps.</p>}
+    {links.length>offline && <>
+      <p>{idle.length>0 ? "Idle chats read messages at check-in. " : ""}Paste once per chat for up to 10 minutes of listening. Uses provider quota.</p>
+      <Copy value={instruction} label="Copy chat-only instructions"/>
+    </>}
   </details>;
 }
 
@@ -834,7 +842,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           </div>
         </div>)}
         </div>
-        <ChatListeners room={room}/>
+        {!plan && <ChatListeners room={room} target={target}/>}
         <AttachmentPreview draft={shot} to={agentName(room,target)} disabled={busy}/>
         <form className="rm-compose" data-private={target !== "both" && !app} data-start={!!plan} onSubmit={e=>{e.preventDefault(); void submitChat();}}>
           {plan && <div className="rm-intent">
@@ -868,7 +876,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           ? room.chat_only ? noRecipient ? linked.length ? "Use /work for tasks. Turn on chat to send regular messages." : "Turn on chat for a connected app to send messages." :
             "Visible to " + [...room.members.map(m=>agentName(room,seat(m))), ...chatLinks(room).map(l=>agentName(room,l.app))].join(", ")
           : ("Visible to paired chats" + (room.aliases && Object.keys(room.aliases).length ? " ("+room.members.map(m=>agentName(room,seat(m))).join(", ")+")" : "") + (room.architect ? " and Architect" : "") + chatAudience(room)) :
-          app ? "Visible to the crew · " + agentName(room,app) + " answers when it checks in" : "Private to " + agentName(room,target)}</small>
+          app ? "Visible to the crew · Only " + agentName(room,app) + " is asked to reply" : "Private to " + agentName(room,target)}</small>
       </aside>
       </CrewSplit>
     </>}

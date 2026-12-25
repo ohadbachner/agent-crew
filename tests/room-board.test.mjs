@@ -242,7 +242,7 @@ test("new crew names, roles, lead choices and listening are separate from assign
   const html=renderToStaticMarkup(createElement(ui.Start,{create:async()=>{}}));
   for(const label of ["Automatic","No manager","Atlas","Iris","Roles and skills","Add Codex","Add Claude Code"]) assert.ok(html.includes(label),label);
   const room={...fixture(),links:[{app:"devin",chatConnected:true,chatSince:3,lastSeen:1,status:"linked",work:{chatListening:true}}]};
-  assert.match(show(room),/Chat listeners · 1 of 1 waiting/);
+  assert.match(show(room),/Chat listeners · Devin · Listening/);
   room.paused=true;
   assert.doesNotMatch(show(room),/Copy chat-only instructions/);
 });
@@ -278,4 +278,47 @@ test("chat controls follow the new chat even when the automatic runner is unchan
   assert.doesNotMatch(show(room),/leadership reset/);
   room.links=[{...runner,automatic:null,status:"offline"}];
   assert.match(show(room),/name, personal role, skills and leadership reset/);
+});
+
+test("chat status follows selected recipients and separates task pickup from listening",()=>{
+  const room={...fixture(),aliases:{"devin-2":"Pip"},links:[
+    {app:"devin-2",chatSince:1,lastSeen:4,chatConnected:true,status:"linked",automatic:"/test",work:{revision:"one"}},
+    {app:"antigravity",chatSince:2,lastSeen:5,chatConnected:true,status:"linked",work:{listening:true}}
+  ]};
+  const listeners=target=>renderToStaticMarkup(createElement(ui.ChatListeners,{room,target}));
+  assert.match(listeners("both"),/1 of 2 listening/);
+  assert.match(listeners("devin-2"),/Pip · Devin 2 · Chat idle/);
+  assert.doesNotMatch(listeners("devin-2"),/Antigravity/);
+  assert.match(listeners("antigravity"),/Antigravity · Listening/);
+  assert.equal(listeners("claude"),"");
+  room.links[0].work.chatListening=true;
+  assert.match(listeners("both"),/2 of 2 listening/);
+  room.links[0].chatConnected=false;
+  assert.match(listeners("devin-2"),/Chat offline/);
+  assert.doesNotMatch(listeners("devin-2"),/Copy chat-only/);
+  room.links[0].work.current={id:12,text:"Work",picked:true};
+  room.links[0].work.permission={token:"private",detail:"test"};
+  const now=renderToStaticMarkup(createElement(start.Now,{room,agents:[]}));
+  assert.match(now,/Approval needed/);
+  assert.doesNotMatch(now,/Chat offline/);
+  room.links[0].chatSince=null;
+  assert.equal(listeners("devin-2"),"");
+});
+
+test("closed tasks keep their approval history out of current status",()=>{
+  const room={...fixture(),links:[{app:"devin",status:"linked",lastSeen:2,sinceEntry:1,automatic:"/test",work:{revision:"one"}}]};
+  const item={at:Date.now(),to:"both",app:"devin"};
+  const task={...item,id:11,kind:"linked_work",from:"you",text:"Check names",delivery:"closed"};
+  const report={...item,id:12,kind:"linked_update",from:"crew",text:"Devin · Waiting for your approval in the crew.",reply_to:11,delivery:"room"};
+  room.entries.push(task,report);
+  for (const state of ["closed","expired","interrupted"]) {
+    task.delivery=state;
+    assert.doesNotMatch(board(room),/Waiting for your approval/);
+    assert.match(show(room),/Waiting for your approval/);
+    const now=renderToStaticMarkup(createElement(start.Now,{room,agents:[]}));
+    assert.ok(now.includes(state[0].toUpperCase()+state.slice(1)));
+  }
+  task.delivery="finished";
+  report.text="Devin · Checked three names.";
+  assert.match(board(room),/Checked three names/);
 });

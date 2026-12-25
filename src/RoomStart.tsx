@@ -10,9 +10,9 @@ import "./room-start.css";
 
 import { names, providerOf, seat, type Target } from "./roomTeam";
 
-import { linkedProblem, linkedStatus, linkedTargets, type LinkedTarget, type WorkChoice } from "./linkedWork";
+import { linkedProblem, linkedStatus, workLabel, linkedTargets, type LinkedTarget, type WorkChoice } from "./linkedWork";
 import { AppName, apps, type App } from "./LinkedApps";
-import { inviteOptions, linkState, latestLinkedReports } from "./RoomLinks";
+import { chatState, inviteOptions, linkState, latestLinkedReports } from "./RoomLinks";
 
 export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; ready?:App[]}) {
   const reports=latestLinkedReports(room);
@@ -31,8 +31,13 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
     })}
     {room.links && inviteOptions(ready,room.links).map(target=>{
       const link=room.links?.find(l=>l.app===target), state=linkState(link);
-      const label=(state==="Linked" && (linkedStatus(link) || link?.task || reports.find(r=>r.app===target)?.text)) || state;
-      return <div key={target} className="rm-now-line" data-tone={link?.work?.permission?"warn":state==="Linked"?"ok":state==="Offline"?"warn":""}>
+      const chat=link?.chatSince!=null && !room.paused ? chatState(link) : "";
+      const work=linkedStatus(link);
+      const latest=reports.find(r=>r.app===target);
+      const label=(state==="Linked" && (work || chat || link?.task ||
+        (latest?.kind==="linked_work" ? workLabel(latest.delivery) : latest?.text))) || state;
+      const warn=link?.work?.permission || state==="Offline" || (!work && chat && chat!=="Listening");
+      return <div key={target} className="rm-now-line" data-tone={warn?"warn":state==="Linked"?"ok":""}>
         <AppName target={target} size={16} iconOnly/><b>{agentName(room,target)}</b><span title={label}>{label}</span>
       </div>;
     })}

@@ -37,7 +37,10 @@ export function latestLinkedReports(room:Room) {
     const task=lastLinkedTask(room,link);
     const report=entries.find(e=>e.from==="crew" && e.kind==="linked_update" && e.to==="both" &&
       e.id>=since && e.text.startsWith(prefix));
-    if(task && (!report || task.id>report.id))
+    // A cancelled run's last progress message may still say it needs approval.
+    // Keep that message in history, never present it as current work.
+    const stopped = task && ["closed","expired","interrupted"].includes(task.delivery);
+    if(task && (!report || task.id>report.id || (stopped && report.reply_to===task.id)))
       return [{...task,app,name,text:task.text}];
     return report ? [{...report,app,name,text:report.text.slice(prefix.length)}] : [];
   }).sort((a,b)=>b.id-a.id);
@@ -64,6 +67,13 @@ export const waitingFor=(room:Room, app:App)=>room.entries.filter(e=>
 
 export function inviteOptions(ready:App[], links:AppLink[]) {
   return appSeats.filter(id=>ready.includes(id) || links.some(l=>l.app===id));
+}
+
+// A task runner can be available even when its separate chat is offline.
+// Both chat-only waits and manual task/message waits can receive a message.
+export function chatState(link:AppLink) {
+  if (link.status!=="linked" || !link.chatConnected) return "Chat offline";
+  return link.work?.chatListening || link.work?.listening ? "Listening" : "Chat idle";
 }
 
 export function linkState(link?:AppLink) {
@@ -95,8 +105,10 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
     const seen=link?.lastSeen ? new Date(link.lastSeen) : null;
     const chats=!!seen && link?.chatSince!=null;
     const unanswered=chats ? waitingFor(room,target) : 0;
+    const chat=chats && !room.paused && !invite ? chatState(link) : "";
     return <section key={target+":"+(link?.sinceEntry??"new")} className="rm-person rm-linked" aria-label={name+" work"}>
-      <header><strong><AppName target={target} iconOnly/>{name}</strong>{room && coordinator(room)===target && <small>Manager</small>}<small>{work || (auto ? "Automatic pickup" : chats ? "Reads crew chat" : link?.work?.revision ? "Ready for tasks" : "Mission updates only")}</small>
+      <header><strong><AppName target={target} iconOnly/>{name}</strong>{room && coordinator(room)===target && <small>Manager</small>}<small>{work || (auto ? "Automatic pickup" : link?.work?.revision ? "Ready for tasks" : chats ? "Chat only" : "Mission updates only")}</small>
+        {chat && chat!==work && <small>{chat}</small>}
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
@@ -126,8 +138,8 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
           </>}
       </div>
       {room && (primary==="devin" || primary==="antigravity") && !available && <small>Automatic tasks · CLI unavailable</small>}
-      {unanswered>0 && !invite && <div className="rm-link-chat"><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Ask it to check in.</small>
-            <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/></div>}
+      {unanswered>0 && !invite && <div className="rm-link-chat"><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}.</small>
+            {chat==="Chat idle" && <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/>}</div>}
       {/* A linked app keeps its rarely used controls folded. Anything needing a decision stays open. */}
       <Fold when={state==="Linked"} name={name}>
       {room && (primary==="devin" || primary==="antigravity") && <>

@@ -364,7 +364,8 @@
 .rm-role strong { flex-basis:100%; overflow-wrap:anywhere; }
 .rm-role input { width:100%; min-width:0; }
 .rm-listeners { padding:8px 12px; font-size:12px; color:var(--body); }
-.rm-listeners summary { cursor:pointer; }
+.rm-listeners summary { cursor:pointer; overflow-wrap:anywhere; }
+.rm-listeners summary[data-idle=true] { color:var(--warn); }
 .rm-listeners small { display:block; margin:5px 0; }
 .rm-grok { padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); font-size:13px; }
 .rm-grok summary { font-weight:600; cursor:pointer; }
