@@ -41,6 +41,7 @@ async function fixture(t) {
   async function client(name, scripts) {
     const claude = name !== "codex";
     let finished = false;
+    let previousAction;
     const { url } = await model(t, claude ? "claude" : "codex", async (body, step) => {
       try {
         // A queued inbox notice can trigger a final model turn after the
@@ -53,9 +54,11 @@ async function fixture(t) {
           const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
           assert.ok(text?.startsWith("{"), name + " has no room response at step " + step + ": " + JSON.stringify(result));
           state = JSON.parse(text.split("\n")[0]);
-          assert.equal(state.room, room);
+          if (previousAction === "test_connection") assert.deepEqual(state, {connectionTest:"passed",connector:name});
+          else assert.equal(state.room, room);
         }
         const action = await scripts[name][step - 1](state);
+        previousAction = action?.action;
         finished = step === scripts[name].length;
         return action ?? null;
       } catch (error) { failure.reject(error); return null; }
@@ -318,4 +321,33 @@ test("Codex and two Claude chats split, answer and finish a started task without
   await tell("pause-fixture");
   assert.equal((await waiting).isError,true);
   for(const call of links) assert.equal((await call({action:"check"})).isError,true);
+});
+
+test("Settings tests work before joining, return no room data and require the matching connector", {timeout:45000},async t=>{
+  const {tell,run,companion,saved}=await fixture(t);
+  const start=async app => (await tell("connection-"+app))[app].code;
+  const primary={};
+  for (const app of ["codex","claude"]) {
+    const code=await start(app);
+    primary[app]=[()=>({action:"test_connection",code}), result=>{
+      assert.deepEqual(result,{connectionTest:"passed",connector:app});
+    }];
+  }
+  await run(primary);
+  for(const app of ["devin","antigravity","cursor","desktop","copilot","gemini","grok"]){
+    const send=companion(app);
+    const call=code=>send("tools/call",{name:"mission_link",arguments:{action:"test_connection",code}});
+    const code=await start(app);
+    assert.equal((await call(await start("codex"))).isError,true);
+    const result=await call(code);
+    assert.equal(result.isError,false);
+    assert.deepEqual(JSON.parse(result.content[0].text),{connectionTest:"passed",connector:app});
+    assert.equal((await call(code)).isError,true);
+    const status=(await tell("connection-status"))[app];
+    assert.equal(status.status,"active");
+    assert.equal(typeof status.passedAgo,"number");
+    assert.equal(status.code,undefined);
+  }
+  // The disposable host saves rooms only after two chats join.
+  assert.throws(saved,{code:"ENOENT"});
 });

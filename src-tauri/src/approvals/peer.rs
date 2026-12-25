@@ -105,7 +105,7 @@ fn peer_pid(socket: &UnixStream) -> Option<i32> {
 }
 
 #[cfg(target_os = "macos")]
-fn app_pid(socket: &UnixStream) -> Option<i32> {
+pub(crate) fn app_pid(socket: &UnixStream) -> Option<i32> {
     let pid = peer_pid(socket)?;
     let here = std::env::current_exe().ok()?.canonicalize().ok()?;
     (pid > 1 && executable(pid)? == here).then_some(pid)
@@ -190,6 +190,28 @@ pub fn provider_process(socket: &UnixStream) -> Option<(&'static str, i32, i32)>
         })
         .or_else(|| signed_provider(parent, &path))
         .map(|provider| (provider, parent, pid))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn app_pid(_: &UnixStream) -> Option<i32> {
+    None
+}
+
+pub(crate) fn helper_running(pid: i32) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        pid > 1
+            && executable(pid).is_some_and(|path| {
+                std::env::current_exe()
+                    .and_then(|p| p.canonicalize())
+                    .is_ok_and(|p| p == path)
+            })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        false
+    }
 }
 
 #[cfg(not(target_os = "macos"))]

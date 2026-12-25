@@ -416,14 +416,21 @@ test("settings offer all seven app connectors while rooms only invite configured
   const {InviteApps,inviteOptions} = await server.ssrLoadModule("/src/RoomLinks.tsx");
   const catalog = renderToStaticMarkup(createElement(LinkedApps));
   assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI","Grok Build"]);
-  for(const name of Object.values(apps)) assert.ok(catalog.includes("Add "+name));
+  for(const name of [...Object.values(apps),"Codex","Claude Code"]) {
+    assert.ok(catalog.includes("Connection guide for "+name));
+    assert.ok(catalog.includes("Test connection with "+name));
+  }
+  assert.equal(catalog.match(/Test connection with /g).length,9);
+  assert.match(catalog,/xAI Grok Bot/);
+  assert.match(catalog,/Check app/);
+  assert.doesNotMatch(catalog,/Test connection with xAI Grok Bot/);
   assert.doesNotMatch(catalog,/Invite apps|Copy for/);
   const render = (ready,links=[]) => renderToStaticMarkup(createElement(InviteApps,{ready,links,disabled:false,post:async()=>true}));
   assert.equal(render([]),"");
   const panel = render(["antigravity","devin"]);
   assert.match(panel,/Add Antigravity to crew/);
   assert.match(panel,/Add Devin to crew/);
-  assert.match(catalog,/Codex and Claude Code/);
+  assert.doesNotMatch(catalog,/Codex and Claude Code/);
   const offline=render(["devin"],[{app:"devin",status:"offline",task:"Test the handoff",lastSeen:123}]);
   assert.match(offline,/Reconnect Devin/);
   assert.match(offline,/Test the handoff/);
@@ -667,4 +674,33 @@ test("a crew with only automatic agents shows both requests and no manual pickup
   assert.doesNotMatch(html,/Copy pickup|Listen for the next|hidden-[01]|Let Devin read|Turn on chat for/);
   assert.doesNotMatch(show({...room,paused:true},[]),/Allow Devin once|printf/);
   assert.match(show({...room,links:[{...links[0],work:{revision:"ready"}}]},[]),/Automatic pickup on/);
+});
+
+test("connection guides give each connector a scoped message with one test action", async ()=>{
+  const {testMessage,clients,guides,setupMessage,connectionStatus}=await server.ssrLoadModule("/src/connectionGuides.ts");
+  const setup={state:"manual",path:"/example/config",sample:{mcpServers:{agent_crew:{command:"/app",args:["--mission-link","devin"]}}}};
+  assert.equal(Object.keys(guides).length,10);
+  for (const [id,name] of Object.entries(clients)){
+    const test=testMessage(id,"TEST-1234");
+    assert.ok(test.includes(name));
+    assert.equal(test.match(/"action":"test_connection"/g).length,1);
+    assert.equal(test.match(/TEST-1234/g).length,1);
+    assert.ok(test.includes(["codex","claude"].includes(id) ? "tool mission once" : "tool mission_link once"));
+    assert.doesNotMatch(test,/"action":"(?:check|join|invite|assign|pickup)"/);
+    assert.match(guides[id].docs,/^https:/);
+    const msg=setupMessage(id,setup,"/app");
+    assert.match(msg,/Ask before changing settings/);
+    if(id==="codex"||id==="claude") {
+      assert.ok(msg.includes(id+" mcp add"));
+      assert.doesNotMatch(msg,/--mission-link/);
+    } else assert.ok(msg.includes("mcpServers"));
+  }
+  assert.match(testMessage("codex","TEST-1234"),/text\(\(await tools\.mcp__agent_crew__mission/);
+  assert.match(setupMessage("grok",{...setup,snippet:"[mcp_servers.agent_crew]"},"/app"),/TOML section/);
+  assert.equal(connectionStatus({state:"ready"},undefined,false),"Configured · unverified");
+  assert.equal(connectionStatus(setup,{status:"active",age:2,passedAgo:11},false),"Active · test passed 11s ago");
+  assert.equal(connectionStatus(setup,{status:"offline",age:2,passedAgo:2},false),"Connector closed");
+  assert.equal(connectionStatus(setup,{status:"idle",age:200},false),"Idle · last seen 3m ago");
+  assert.equal(connectionStatus(setup,{status:"active",code:"TEST-1234"},false),"Waiting for test");
+  assert.equal(connectionStatus(setup,{status:"unknown",expired:true},false),"Test expired");
 });

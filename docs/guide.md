@@ -59,14 +59,22 @@ If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` 
 
 Open **Crews** from the dashboard or side panel. Choose any combination of supported agents. You can lead a crew of linked apps yourself, send tasks, follow progress and plan responsibilities in subcrews. For example, set up Devin and Antigravity in **Settings → Linked apps**, then deselect both default chats in **New crew** and select those two apps.
 
-For the work pipeline and merge approvals, pair Codex and Claude Code on the same Mac. To register those tools for the first time, run the two commands once in Terminal. For the standard install they are
+For the work pipeline and merge approvals, pair Codex and Claude Code on the same Mac. In **Settings → Linked apps**, open **Connection guide** for each client separately. Choose **View message** to preview the setup request, copy it and paste into the matching chat. The request asks the agent to confirm before editing settings. If you prefer Terminal, run the command for each missing connector once. A standard install uses these paths.
 
 ```sh
 claude mcp add --scope user agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
 codex mcp add agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
 ```
 
-This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. After replacing the app, reload the tools or open new chats so they use the installed version.
+This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. If an older connector is still loaded after an update, follow that app’s refresh steps in its guide. Keep your original chats for existing crews.
+
+### Test a connection
+
+1. In **Settings → Linked apps**, choose **Test connection** beside the app, then **Copy for** that app. Paste into its local chat within five minutes. Review any permission prompt in the client.
+2. Look for **Test passed** in Agent Crew. Only the matching connector can return that one-time code. A new code replaces the previous one for that app. If the test expires or the tool is missing, check the configuration, refresh the connector and retry.
+3. **Configured · unverified** means the local settings match. **Active** means a running local helper contacted Agent Crew within 90 seconds. **Idle** means the helper is running but its last contact was earlier. **Connector closed** means the previously observed helper is no longer running. Status and test history reset when Agent Crew quits.
+
+A test checks the local MCP route. It does not confirm a vendor account, identify a particular chat, grant crew access, resume sharing or start work. For xAI Grok Bot, **Check app** only checks for the app in Applications. Use the draft option to try a message manually.
 
 <a id="open-a-room"></a>
 
@@ -105,7 +113,7 @@ A subcrew shares its parent’s chats, permissions and pipeline. Everyone with a
 
 ### Invite a linked contributor
 
-Go to **Settings → Linked apps**. Choose **Add** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Choose **New task** on its card to give it work. The app checks for tasks separately from chat and cannot approve changes.
+Go to **Settings → Linked apps**. Choose **Connection guide** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Choose **New task** on its card to give it work. The app checks for tasks separately from chat and cannot approve changes.
 
 Chat is off for a linked app until you choose **Turn on chat** on its card, or **Let Devin read and answer this chat** below the message box. It can see recent replies to new text messages sent to **Everyone** after you enabled chat. Replies to posts with screenshots stay hidden. It can also read and answer the new messages you send to **Everyone**. It never receives earlier messages, private messages or screenshots. To ask one app, pick it next to the message box. The rest of the crew still sees that message, but paired chats aren’t asked to answer it. An idle linked app needs a check-in or an active wait to receive a message. Choose **Copy for Devin** on the card and paste the text in that app. **Turn off chat**, **Pause** and **Remove** stop access. When an app reconnects, chat is off until you turn it on again. They can’t recall messages the app already read.
 
