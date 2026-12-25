@@ -72,7 +72,7 @@ impl Installation {
         })
     }
 
-    pub fn refresh(&self) -> io::Result<()> {
+    pub fn refresh(&self, listed: Option<&str>) -> io::Result<()> {
         let current = fs::symlink_metadata(&self.path)?;
         if same_file(&self.original, &current) {
             return Ok(());
@@ -91,7 +91,12 @@ impl Installation {
         }
         // exec preserves the client's pipes, PID, parent and session. No
         // pending request is passed in arguments or replayed after a write.
-        Err(Command::new(&self.path).arg("--mission-mcp").exec())
+        let mut next = Command::new(&self.path);
+        next.arg("--mission-mcp");
+        if let Some(revision) = listed {
+            next.args(["--listed-revision", revision]);
+        }
+        Err(next.exec())
     }
 }
 

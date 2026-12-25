@@ -39,6 +39,39 @@ function installCopy(path, identifier = "com.sizo.agentcrew") {
   execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", identifier, path], {stdio:"pipe"});
 }
 
+test("a changed schema stays pending across updates until the client reads tools/list", {timeout:15000}, async t => {
+  const home = realpathSync(mkdtempSync("/tmp/ac-schema-"));
+  const app = join(home, "agent-crew");
+  t.after(() => rmSync(home, {recursive:true, force:true}));
+  installCopy(app);
+  // Simulate the exec handoff from a connector whose last tools/list predates this schema.
+  const child = spawn(app, ["--mission-mcp", "--listed-revision", "0000000000000000"],
+    {cwd:home, env:{HOME:home, PATH:"/usr/bin:/bin"}});
+  t.after(() => {if(child.exitCode == null) child.kill();});
+  const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const read = async () => JSON.parse((await lines.next()).value);
+  const send = (id,method) => child.stdin.write(JSON.stringify({jsonrpc:"2.0",id,method})+"\n");
+  const changed = {jsonrpc:"2.0",method:"notifications/tools/list_changed"};
+  send(1,"ping");
+  assert.deepEqual(await read(),changed);
+  assert.equal((await read()).id,1);
+  for (const id of [2,3]) {
+    renameSync(app,join(home,"old-"+id));
+    installCopy(app);
+    send(id,"ping");
+    if (id === 2) {
+      assert.deepEqual(await read(),changed);
+      assert.equal((await read()).id,id);
+      send(4,"tools/list");
+      assert.equal((await read()).result.tools[0].name,"mission");
+    } else {
+      assert.equal((await read()).id,id);
+    }
+  }
+  child.stdin.end();
+  assert.deepEqual(await once(child,"close"),[0,null]);
+});
+
 test("a running connector refuses untrusted replacements and recovers on the same pipes", { timeout: 15000 }, async t => {
   const home = realpathSync(mkdtempSync("/tmp/ac-mcp-"));
   const app = join(home, "agent-crew");

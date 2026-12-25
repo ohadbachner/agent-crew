@@ -16,7 +16,11 @@ pub(super) const OUTDATED: &str = "This chat still uses the Agent Crew tool from
 
 // These fields come from the client transport, never the tool arguments.
 // The socket host checks the actual provider, parent PID and live session.
-fn request(params: &Value, claude_session: Option<String>) -> Result<Request, &'static str> {
+fn request(
+    params: &Value,
+    claude_session: Option<String>,
+    listed: Option<&str>,
+) -> Result<Request, &'static str> {
     let meta = &params["_meta"];
     let (provider, session, call) = if let Some(id) = meta["threadId"].as_str() {
         let turn = &meta["x-codex-turn-metadata"];
@@ -46,7 +50,7 @@ fn request(params: &Value, claude_session: Option<String>) -> Result<Request, &'
             .as_str()
             .filter(|s| !s.is_empty() && s.len() <= 200)
             .map(str::to_owned),
-        tool: revision(),
+        tool: listed.map(str::to_owned).unwrap_or_else(revision),
         action,
     })
 }
@@ -161,7 +165,9 @@ pub(super) fn revision() -> String {
     format!("{:x}", Sha256::digest(schema.to_string()))[..16].into()
 }
 
-pub(super) fn handle(msg: &Value) -> Value {
+// Only mission helpers carry the last advertised schema across exec. A
+// refreshed executable does not imply a refreshed client tool catalog.
+fn handle(msg: &Value, listed: Option<&str>) -> Value {
     let id = &msg["id"];
     let result = match msg["method"].as_str().unwrap_or("") {
         "initialize" => {
@@ -174,18 +180,21 @@ pub(super) fn handle(msg: &Value) -> Value {
                     )
                 })
                 .unwrap_or("2025-11-25");
-            json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agent_crew","version":env!("CARGO_PKG_VERSION")}})
+            json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"agent_crew","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools":[tool()]}),
         "tools/call" if msg["params"]["name"] == "mission" => {
-            let response =
-                match request(&msg["params"], std::env::var("CLAUDE_CODE_SESSION_ID").ok()) {
-                    Ok(req) => {
-                        exchange(&req).unwrap_or_else(|e| json!({"error":e.message(&req.provider)}))
-                    }
-                    Err(e) => json!({"error":e}),
-                };
+            let response = match request(
+                &msg["params"],
+                std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
+                listed,
+            ) {
+                Ok(req) => {
+                    exchange(&req).unwrap_or_else(|e| json!({"error":e.message(&req.provider)}))
+                }
+                Err(e) => json!({"error":e}),
+            };
             let failed = response["error"].is_string();
             json!({"content":content(response),"isError":failed})
         }
@@ -196,24 +205,47 @@ pub(super) fn handle(msg: &Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 
+pub(super) fn linked_handshake(msg: &Value) -> Value {
+    let mut reply = handle(msg, None);
+    if msg["method"] == "initialize" {
+        reply["result"]["capabilities"]["tools"] = json!({});
+    }
+    reply
+}
+
 pub fn stdio() -> io::Result<()> {
-    serve_stdio(handle, true)
+    let mut args = std::env::args().skip(2);
+    let prior = (args.next().as_deref() == Some("--listed-revision"))
+        .then(|| args.next())
+        .flatten()
+        .filter(|r| r.len() == 16 && r.bytes().all(|b| b.is_ascii_hexdigit()));
+    serve_stdio(handle, true, prior)
 }
 
 pub(super) fn run(handle: impl Fn(&Value) -> Value) -> io::Result<()> {
     // Linked applications have a separate key and heartbeat.
-    serve_stdio(handle, false)
+    serve_stdio(|msg, _| handle(msg), false, None)
 }
 
-fn serve_stdio(handle: impl Fn(&Value) -> Value, _primary: bool) -> io::Result<()> {
+fn serve_stdio(
+    handle: impl Fn(&Value, Option<&str>) -> Value,
+    primary: bool,
+    mut listed: Option<String>,
+) -> io::Result<()> {
     use std::os::fd::AsFd;
     #[cfg(target_os = "macos")]
     use std::os::fd::AsRawFd;
     #[cfg(target_os = "macos")]
-    let installation = _primary.then(mcp_refresh::Installation::capture).flatten();
+    let installation = primary.then(mcp_refresh::Installation::capture).flatten();
     let stdin = io::stdin().as_fd().try_clone_to_owned()?;
     let mut input = BufReader::new(std::fs::File::from(stdin));
     let mut output = io::stdout().lock();
+    let current = primary.then(revision);
+    if listed.is_some() && listed != current {
+        let changed = json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"});
+        writeln!(output, "{changed}")?;
+        output.flush()?;
+    }
     #[cfg(target_os = "macos")]
     let mut available = true;
     #[cfg(not(target_os = "macos"))]
@@ -227,7 +259,7 @@ fn serve_stdio(handle: impl Fn(&Value) -> Value, _primary: bool) -> io::Result<(
                 if !mcp_refresh::wait_for_input(input.get_ref().as_raw_fd())? {
                     return Ok(());
                 }
-                available = installation.refresh().is_ok();
+                available = installation.refresh(listed.as_deref()).is_ok();
             }
         }
         let mut line = Vec::new();
@@ -242,35 +274,52 @@ fn serve_stdio(handle: impl Fn(&Value) -> Value, _primary: bool) -> io::Result<(
             continue;
         }
         let response = if available {
-            handle(&msg)
+            handle(&msg, listed.as_deref())
         } else {
             json!({"jsonrpc":"2.0","id":msg["id"],"error":{"code":-32603,
                 "message":"Could not verify the updated Agent Crew app. Reopen the original installation and try Reconnect again."}})
         };
         writeln!(output, "{response}")?;
         output.flush()?;
+        if primary && msg["method"] == "tools/list" && response["result"]["tools"].is_array() {
+            listed.clone_from(&current);
+        }
     }
 }
 
 #[test]
 fn no_session_from_arguments() {
     let mut p = json!({"arguments":{"action":"check","session":"invented"},"_meta":{"threadId":"a","callId":"i"}});
-    assert!(request(&p, None).is_err());
+    assert!(request(&p, None, None).is_err());
     p["arguments"] = json!({"action":"check"});
-    assert_eq!(request(&p, None).unwrap().session, "a");
+    assert_eq!(request(&p, None, None).unwrap().session, "a");
     p["_meta"]["x-codex-turn-metadata"] = json!({"thread_id":"b"});
-    assert!(request(&p, None).is_err());
+    assert!(request(&p, None, None).is_err());
     p["_meta"] = json!({"claudecode/toolUseId":"c"});
-    assert!(request(&p, None).is_err());
-    assert_eq!(request(&p, Some("real".into())).unwrap().session, "real");
+    assert!(request(&p, None, None).is_err());
+    assert_eq!(
+        request(&p, Some("real".into()), None).unwrap().session,
+        "real"
+    );
 }
 
 #[test]
 fn negotiate_only_supported_protocol_versions() {
     for (requested, expected) in [("2025-06-18", "2025-06-18"), ("unknown", "2025-11-25")] {
-        let reply =
-            handle(&json!({"id":1,"method":"initialize","params":{"protocolVersion":requested}}));
+        let reply = handle(
+            &json!({"id":1,"method":"initialize","params":{"protocolVersion":requested}}),
+            None,
+        );
         assert_eq!(reply["result"]["protocolVersion"], expected);
+        assert_eq!(
+            reply["result"]["capabilities"]["tools"]["listChanged"],
+            true
+        );
+        assert_eq!(
+            linked_handshake(&json!({"id":2,"method":"initialize"}))["result"]["capabilities"]
+                ["tools"],
+            json!({})
+        );
     }
 }
 
@@ -294,6 +343,7 @@ fn recovery_guidance_depends_on_client_and_failure_stage() {
 fn room_transport_sends_once_and_requires_a_complete_response() {
     let req = request(
         &json!({"_meta":{"threadId":"a","callId":"i"},"arguments":{"action":"invite","text":"Test"}}),
+        None,
         None,
     )
     .unwrap();
@@ -335,4 +385,16 @@ fn an_image_is_returned_as_a_picture_and_never_repeated_as_text() {
     for plain in [json!({"data":"Disconnected."}), json!({"error":UNVERIFIED})] {
         assert_eq!(content(plain).as_array().unwrap().len(), 1);
     }
+}
+
+#[test]
+fn pending_catalog_keeps_the_old_pipeline_fallback_until_relisted() {
+    let params = json!({"arguments":{"action":"update","text":"Passed","file":"pipeline://test/passed/abcdef0","reply_to":1},
+        "_meta":{"threadId":"thread","callId":"call"}});
+    let prior = request(&params, None, Some("0000000000000000")).unwrap();
+    let updated = request(&params, None, Some(&revision())).unwrap();
+    assert_eq!(prior.tool, "0000000000000000");
+    assert_ne!(prior.tool, updated.tool);
+    assert!(pipeline::compatible_update(prior.action, prior.tool == revision()).is_ok());
+    assert!(pipeline::compatible_update(updated.action, updated.tool == revision()).is_err());
 }
