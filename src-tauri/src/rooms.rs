@@ -469,6 +469,17 @@ pub fn fixture_host() -> io::Result<()> {
         let host = hub.clone();
         std::thread::spawn(move || {
             for line in io::stdin().lines().map_while(Result::ok) {
+                if line.trim() == "chat-listeners" {
+                    let links = host.0.lock().unwrap().0[0].link_view();
+                    let count = links
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|l| l["work"]["chatListening"] == true)
+                        .count();
+                    let _ = writeln!(pipe, "{count}");
+                    continue;
+                }
                 let (action, target, text) = match line.trim() {
                     "start-fixture" => ("start_work", "both", "Test the discount total"),
                     "helper-fixture" => ("invite_helper", "", ""),
@@ -477,6 +488,8 @@ pub fn fixture_host() -> io::Result<()> {
                     "antigravity" => ("link_app", "antigravity", ""),
                     "linked-start" => ("start_link_work", "", "Check the receipt totals"),
                     "devin-chat" => ("link_chat", "devin", ""),
+                    "antigravity-chat" => ("link_chat", "antigravity", ""),
+                    "everyone-message" => ("message", "both", "Is everyone here?"),
                     "devin-message" => ("message", "devin", "Did checkout pass?"),
                     "pause-fixture" => ("pause", "", ""),
                     _ => return,
