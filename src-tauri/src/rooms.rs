@@ -1,14 +1,18 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod agent_starts;
 mod automatic;
 mod brief;
 mod codex_call;
+pub mod connections;
 mod images;
 pub mod launch;
 pub mod link_setup;
 mod linked_work;
 mod links;
 mod mcp;
+#[cfg(target_os = "macos")]
+mod mcp_refresh;
 mod names;
 pub mod tracking;
 pub use links::stdio as link_stdio;
@@ -17,6 +21,7 @@ pub mod merge_review;
 pub mod merges;
 mod pipeline;
 mod plan;
+mod recovery;
 mod state;
 mod store;
 mod subcrews;
@@ -50,7 +55,11 @@ enum Job {
 }
 type Outbox = HashMap<String, VecDeque<Job>>;
 #[derive(Clone, Default)]
-pub struct Hub(Arc<Mutex<Rooms>>, Arc<Mutex<Outbox>>);
+pub struct Hub(
+    Arc<Mutex<Rooms>>,
+    Arc<Mutex<Outbox>>,
+    Arc<Mutex<connections::Monitor>>,
+);
 struct Ready;
 struct LinkReady;
 const UNVERIFIED: &str =
@@ -137,8 +146,37 @@ fn identify(
 }
 
 impl Hub {
-    fn agent(&self, chat: &Chat, request: mcp::Request) -> Result<Value, &'static str> {
-        if request.action.action == "join" {
+    fn agent(
+        &self,
+        chat: &Chat,
+        request: mcp::Request,
+        recovery: Option<recovery::SavedSeat>,
+    ) -> Result<Value, &'static str> {
+        // Called only after provider, session, and tool-use verification.
+        if request.action.action == "test_connection" {
+            if let Some(seat) = recovery {
+                let rooms = self.0.lock().map_err(|_| OFFLINE)?;
+                if !seat.allows(&rooms, chat, "test_connection") {
+                    return Err(UNVERIFIED);
+                }
+            }
+            let code = &request.action.code;
+            if request.action
+                != (Action {
+                    action: "test_connection".into(),
+                    code: code.clone(),
+                    ..Default::default()
+                })
+            {
+                return Err("Use only test_connection and the test code.");
+            }
+            return self
+                .2
+                .lock()
+                .map_err(|_| OFFLINE)?
+                .answer(chat.name(), code, chat.helper);
+        }
+        if request.action.action == "join" && recovery.is_none() {
             let origin = self
                 .0
                 .lock()
@@ -171,13 +209,21 @@ impl Hub {
             current,
         )?;
         let requesting_merge = action.action == "request_merge";
+        let jobs;
         let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
+            if recovery.is_some_and(|seat| !seat.allows(&rooms, chat, &action.action)) {
+                return Err(UNVERIFIED);
+            }
+            if let Ok(mut monitor) = self.2.lock() {
+                monitor.observe(chat.name(), chat.helper);
+            }
             // A reconnected chat is saved even when its action is refused.
             let outcome = rooms.process(chat, request.call, action);
             rooms.mark_tool(chat, current);
             rooms.save();
             let (result, notices) = outcome?;
+            jobs = automatic::agent_jobs(&mut rooms, chat);
             let tidy = rooms
                 .0
                 .iter()
@@ -185,6 +231,9 @@ impl Hub {
                 .map(|r| r.id.clone());
             (result, notices, tidy)
         };
+        for job in jobs {
+            job.launch(self.clone());
+        }
         if requesting_merge {
             self.start_merge_lookup(chat);
         }
@@ -344,7 +393,7 @@ impl Hub {
 
 fn serve(hub: Hub, listener: UnixListener, _lock: std::fs::File) {
     for mut stream in listener.incoming().flatten() {
-        let Some((provider, pid, helper)) = peer::provider_process(&stream) else {
+        let Some((provider, pid, helper, recovery)) = recovery::mission_peer(&stream) else {
             continue;
         };
         if stream.set_read_timeout(Some(TIMEOUT)).is_err()
@@ -367,7 +416,7 @@ fn serve(hub: Hub, listener: UnixListener, _lock: std::fs::File) {
             Err(UNVERIFIED)
         } else {
             identify(provider, pid, helper, &req.session, Some(&req))
-                .and_then(|chat| hub.agent(&chat, req))
+                .and_then(|chat| hub.agent(&chat, req, recovery))
         };
         let _ = writeln!(
             stream,
@@ -460,7 +509,11 @@ pub fn fixture_host() -> io::Result<()> {
     } else {
         println!("ready");
     }
-    let hub = Hub(Arc::new(Mutex::new(rooms)), Default::default());
+    let hub = Hub(
+        Arc::new(Mutex::new(rooms)),
+        Default::default(),
+        Default::default(),
+    );
     links::listen(hub.clone())?;
     // Exercise the same UI action, real delivery and MCP pickup in disposable
     // profiles. Only the local deterministic test models need a copy of the
@@ -469,6 +522,14 @@ pub fn fixture_host() -> io::Result<()> {
         let host = hub.clone();
         std::thread::spawn(move || {
             for line in io::stdin().lines().map_while(Result::ok) {
+                if let Some(target) = line.trim().strip_prefix("connection-") {
+                    let mut monitor = host.2.lock().unwrap();
+                    if target != "status" {
+                        monitor.start(target).unwrap();
+                    }
+                    let _ = writeln!(pipe, "{}", monitor.view());
+                    continue;
+                }
                 if line.trim() == "chat-listeners" {
                     let links = host.0.lock().unwrap().0[0].link_view();
                     let count = links

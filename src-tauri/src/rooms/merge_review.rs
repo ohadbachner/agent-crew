@@ -576,7 +576,11 @@ mod tests {
                 .iter()
                 .map(|m| (m.name.clone(), m.chat.session.id.clone()))
                 .collect();
-            let hub = Hub(Arc::new(Mutex::new(rooms)), Arc::default());
+            let hub = Hub(
+                Arc::new(Mutex::new(rooms)),
+                Arc::default(),
+                Default::default(),
+            );
             let get = github(json!([file(json!(PATCH))]), pr(), identity());
             let result = review_card(&hub, &id, &audience, &request, &sha(), |args| {
                 if args[0] == pull().api() {

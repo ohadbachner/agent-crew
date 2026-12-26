@@ -66,7 +66,13 @@ impl Room {
     }
 
     fn merge_result(&mut self, p: &Proposal, text: &str) -> Vec<Notice> {
-        let notify = !self.paused && self.members.iter().any(|m| m.connected && m.chat == p.chat);
+        // A reconnect changes the helper PID, not the original session and project.
+        // Never deliver to a different chat reusing the same name.
+        let notify = !self.paused
+            && self
+                .members
+                .iter()
+                .any(|m| m.connected && m.name == p.by && m.chat.session == p.chat.session);
         self.add("crew", "merge", text, &p.by, notify)
     }
 
@@ -584,6 +590,81 @@ mod tests {
         assert!(room.reviewable("other", &sha).is_err());
         room.paused = true;
         assert!(room.reviewable(&id, &sha).is_err());
+    }
+
+    fn in_flight() -> (Rooms, String) {
+        let (mut room, id, details) = checking();
+        let sha = details.sha.clone();
+        room.inspected(&id, Ok(details));
+        room.decide_merge(&id, &sha, true).unwrap();
+        let mut rooms = Rooms::default();
+        rooms.0.push(room);
+        (rooms, id)
+    }
+
+    #[test]
+    fn pending_merge_survives_close_leave_and_pause_until_github_answers() {
+        for success in [true, false] {
+            let (mut rooms, id) = in_flight();
+            let room = rooms.0[0].id.clone();
+            let action = |kind: &str| Action {
+                action: kind.into(),
+                ..Default::default()
+            };
+            for paused in [false, true] {
+                rooms.0[0].paused = paused;
+                assert!(rooms.human(&room, action("disconnect")).is_err());
+                for member in rooms.0[0].members.clone() {
+                    assert!(rooms
+                        .process(&member.chat, "exit".into(), action("leave"))
+                        .is_err());
+                }
+                assert!(rooms.restart_block().is_some());
+            }
+            let result = if success {
+                Ok("e".repeat(40))
+            } else {
+                Err(github::CHANGED)
+            };
+            assert!(rooms.0[0].completed(&id, result).is_empty());
+            assert!(rooms.0[0]
+                .entries
+                .last()
+                .unwrap()
+                .text
+                .contains(if success { "eeeeeeee" } else { github::CHANGED }));
+            assert!(rooms.restart_block().is_none());
+            rooms.human(&room, action("disconnect")).unwrap();
+            assert!(rooms.0.is_empty());
+        }
+    }
+
+    #[test]
+    fn merge_result_follows_the_same_session_after_reconnect_only_when_resumed() {
+        let (mut rooms, id) = in_flight();
+        let mut caller = rooms.0[0].members[0].chat.clone();
+        caller.helper += 1;
+        rooms
+            .process(
+                &caller,
+                "back".into(),
+                Action {
+                    action: "check".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let room = &mut rooms.0[0];
+        assert!(room.paused);
+        assert!(room.clone().completed(&id, Err(github::CHANGED)).is_empty());
+        room.paused = false;
+        let mut replaced = room.clone();
+        replaced.members[0].chat.session.id.push('x');
+        assert!(replaced.completed(&id, Err(github::CHANGED)).is_empty());
+        let notices = room.completed(&id, Ok("e".repeat(40)));
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].target, caller);
+        assert!(room.completed(&id, Ok("e".repeat(40))).is_empty());
     }
 
     #[test]

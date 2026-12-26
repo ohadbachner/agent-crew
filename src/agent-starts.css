@@ -1,0 +1,6 @@
+.rm-agent-starts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 21px; border-top: 1px solid var(--line); font-size: 13px; }
+.rm-agent-starts label { display: flex; align-items: center; gap: 8px; color: var(--ink); cursor: pointer; }
+.rm-agent-starts input { flex: none; width: auto; margin: 0; accent-color: var(--ok); }
+.rm-agent-starts small { color: var(--muted); font-size: 12px; }
+.rm-agent-starts button { margin-left: auto; }
+@container (max-width: 570px) { .rm-agent-starts { padding-inline: 14px; } }

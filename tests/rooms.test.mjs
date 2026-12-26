@@ -42,7 +42,7 @@ test("creating a room uses the app and requires a goal", () => {
   const html = renderToStaticMarkup(createElement(ui.Start, { command: "/app", create: async () => {}, cancel: () => {} }));
   assert.match(html, /Crew goal/);
   assert.match(html, /Which agent coordinates the chats/);
-  assert.match(html, /You own the plan/);
+  assert.match(html, /You approve merges/);
   for (const label of ["Plan only","Build &amp; review","Full release","Stages and leads","What does done look like?"])
     assert.ok(html.includes(label),label);
   assert.match(html, /type="submit"[^>]*disabled/);
@@ -125,6 +125,22 @@ test("a restored room names the missing chat and cannot resume without it", () =
   assert.doesNotMatch(ready, /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume/);
 });
 
+test("update help targets only missing chats and leaves sharing under owner control", () => {
+  const room = { ...fixture(), paused:true };
+  for (const m of room.members) m.connected = false;
+  const both = show(room);
+  assert.match(both, /choose Reconnect. Choose Resume once everyone is back/);
+  assert.match(both, /Still waiting after an update/);
+  assert.match(both, /Copy reconnect message/);
+  assert.match(both, /\/mcp/);
+  assert.match(both, /quit and reopen the desktop app once/);
+  room.members[1].connected = true;
+  assert.doesNotMatch(show(room), /\/mcp/);
+  room.members[0].connected = true;
+  assert.doesNotMatch(show(room), /Still waiting after an update/);
+  assert.match(show(room), /Sharing paused. Choose Resume/);
+});
+
 test("work view replaces counts and the shared task picker, assignments stay with the user", () => {
   const room = fixture();
   const html = show(room);
@@ -136,6 +152,10 @@ test("work view replaces counts and the shared task picker, assignments stay wit
   const invited = show({ ...room, architect_code: "ACACACACACAC" });
   assert.match(invited,/Join Agent Crew ACACACACACAC/);
   assert.match(invited,/Revoke code/);
+  const settings = html => html.slice(html.indexOf('class="rm-settings"'));
+  assert.ok(!settings(invited).includes("ACACACACACAC"), "an open invitation is never folded");
+  const pending = show({ ...room, links:[{app:"devin",code:"DEDEDEDEDEDE",status:"invited"}] });
+  assert.doesNotMatch(pending, /aria-label="Devin details"/);
   const watching=show({ ...room, architect:{provider:"codex",id:"observer",cwd:"/project"} });
   assert.match(watching,/Private messages stay hidden/);
   assert.doesNotMatch(watching,/Open seat/);
@@ -400,14 +420,21 @@ test("settings offer all seven app connectors while rooms only invite configured
   const {InviteApps,inviteOptions} = await server.ssrLoadModule("/src/RoomLinks.tsx");
   const catalog = renderToStaticMarkup(createElement(LinkedApps));
   assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI","Grok Build"]);
-  for(const name of Object.values(apps)) assert.ok(catalog.includes("Add "+name));
+  for(const name of [...Object.values(apps),"Codex","Claude Code"]) {
+    assert.ok(catalog.includes("Connection guide for "+name));
+    assert.ok(catalog.includes("Test connection with "+name));
+  }
+  assert.equal(catalog.match(/Test connection with /g).length,9);
+  assert.match(catalog,/xAI Grok Bot/);
+  assert.match(catalog,/Check app/);
+  assert.doesNotMatch(catalog,/Test connection with xAI Grok Bot/);
   assert.doesNotMatch(catalog,/Invite apps|Copy for/);
   const render = (ready,links=[]) => renderToStaticMarkup(createElement(InviteApps,{ready,links,disabled:false,post:async()=>true}));
   assert.equal(render([]),"");
   const panel = render(["antigravity","devin"]);
   assert.match(panel,/Add Antigravity to crew/);
   assert.match(panel,/Add Devin to crew/);
-  assert.match(catalog,/Codex and Claude Code/);
+  assert.doesNotMatch(catalog,/Codex and Claude Code/);
   const offline=render(["devin"],[{app:"devin",status:"offline",task:"Test the handoff",lastSeen:123}]);
   assert.match(offline,/Reconnect Devin/);
   assert.match(offline,/Test the handoff/);
@@ -651,4 +678,59 @@ test("a crew with only automatic agents shows both requests and no manual pickup
   assert.doesNotMatch(html,/Copy pickup|Listen for the next|hidden-[01]|Let Devin read|Turn on chat for/);
   assert.doesNotMatch(show({...room,paused:true},[]),/Allow Devin once|printf/);
   assert.match(show({...room,links:[{...links[0],work:{revision:"ready"}}]},[]),/Automatic pickup on/);
+});
+
+test("connection guides give each connector a scoped message with one test action", async ()=>{
+  const {testMessage,clients,guides,setupMessage,connectionStatus}=await server.ssrLoadModule("/src/connectionGuides.ts");
+  const setup={state:"manual",path:"/example/config",sample:{mcpServers:{agent_crew:{command:"/app",args:["--mission-link","devin"]}}}};
+  assert.equal(Object.keys(guides).length,10);
+  for (const [id,name] of Object.entries(clients)){
+    const test=testMessage(id,"TEST-1234");
+    assert.ok(test.includes(name));
+    assert.equal(test.match(/"action":"test_connection"/g).length,1);
+    assert.equal(test.match(/TEST-1234/g).length,1);
+    assert.ok(test.includes(["codex","claude"].includes(id) ? "tool mission once" : "tool mission_link once"));
+    assert.doesNotMatch(test,/"action":"(?:check|join|invite|assign|pickup)"/);
+    assert.match(guides[id].docs,/^https:/);
+    const msg=setupMessage(id,setup,"/app");
+    assert.match(msg,/Ask before changing settings/);
+    if(id==="codex"||id==="claude") {
+      assert.ok(msg.includes(id+" mcp add"));
+      assert.doesNotMatch(msg,/--mission-link/);
+    } else assert.ok(msg.includes("mcpServers"));
+  }
+  assert.match(testMessage("codex","TEST-1234"),/text\(\(await tools\.mcp__agent_crew__mission/);
+  assert.match(setupMessage("grok",{...setup,snippet:"[mcp_servers.agent_crew]"},"/app"),/TOML section/);
+  assert.equal(connectionStatus({state:"ready"},undefined,false),"Configured · unverified");
+  assert.equal(connectionStatus(setup,{status:"active",age:2,passedAgo:11},false),"Active · test passed 11s ago");
+  assert.equal(connectionStatus(setup,{status:"offline",age:2,passedAgo:2},false),"Connector closed");
+  assert.equal(connectionStatus(setup,{status:"idle",age:200},false),"Idle · last seen 3m ago");
+  assert.equal(connectionStatus(setup,{status:"active",code:"TEST-1234"},false),"Waiting for test");
+  assert.equal(connectionStatus(setup,{status:"unknown",expired:true},false),"Test expired");
+});
+
+test("a pending GitHub merge protects Delete crew even while the crew is paused", () => {
+  const room = {...fixture(), paused:true};
+  const pending = show({...room, mergeRequests:[{status:"merging"}]});
+  assert.match(pending, /Wait for the merge result before deleting/);
+  assert.match(pending, /<button[^>]*disabled=""[^>]*><span[^>]*>Delete crew<\/span><\/button>/);
+  const ready = show({...room, mergeRequests:[{status:"ready"}]});
+  assert.doesNotMatch(ready, /Wait for the merge result before deleting/);
+});
+
+test("Delete crew names one crew, warns that history is lost and waits for a merge", async () => {
+  const { DeleteCrew } = await server.ssrLoadModule("/src/DeleteCrew.tsx");
+  const dialog = room => renderToStaticMarkup(createElement(DeleteCrew, {room, close:()=>{}, remove:async()=>{}}));
+  const room = {...fixture(), id:"82c9b2ab55390001", links:[
+    {app:"devin",automatic:"/project",work:{current:{id:3,text:"x",picked:true}}},
+    {app:"antigravity",automatic:"/project",work:{current:{id:4,text:"x",picked:false}}}]};
+  const html = dialog(room);
+  for (const text of ["Delete “Check discounts”?", "/project", "#390001", "chat history", "generated MISSION.md", "You can’t undo this",
+    "Devin will stop the current task", "Your code and GitHub stay"]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /disabled=""|Antigravity/);
+  const merging = dialog({...room, mergeRequests:[{status:"merging"}]});
+  assert.match(merging, /role="alert">Wait for the merge result/);
+  assert.match(merging, /<button[^>]*disabled=""[^>]*><span[^>]*>Delete crew<\/span><\/button>/);
+  const list = renderToStaticMarkup(createElement(ui.RoomList, {rooms:[room,{...room,id:"82c9b2ab55390002",paused:true}], id:"", open:()=>{}, remove:()=>{}}));
+  for (const id of ["#390001","#390002"]) assert.ok(list.includes('aria-label="Delete crew Check discounts '+id+'"'), id);
 });

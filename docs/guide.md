@@ -59,14 +59,22 @@ If upgrading from a build with timed replies, remove only Agent Crew’s `Stop` 
 
 Open **Crews** from the dashboard or side panel. Choose any combination of supported agents. You can lead a crew of linked apps yourself, send tasks, follow progress and plan responsibilities in subcrews. For example, set up Devin and Antigravity in **Settings → Linked apps**, then deselect both default chats in **New crew** and select those two apps.
 
-For the work pipeline and merge approvals, pair Codex and Claude Code on the same Mac. To register those tools for the first time, run the two commands once in Terminal. For the standard install they are
+For the work pipeline and merge approvals, pair Codex and Claude Code on the same Mac. In **Settings → Linked apps**, open **Connection guide** for each client separately. Expand **Set up** if needed. Choose **View message** to preview the request, then copy it into the matching chat. The request asks the agent to confirm before editing settings. If you prefer Terminal, run the command for each missing connector once. A standard install uses these paths.
 
 ```sh
 claude mcp add --scope user agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
 codex mcp add agent_crew -- '/Applications/Agent Crew.app/Contents/MacOS/agent-crew' --mission-mcp
 ```
 
-This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. After replacing the app, reload the tools or open new chats so they use the installed version.
+This registers a local MCP tool with each client. Keep Agent Crew running. Open fresh, saved chats in the **same project folder**. Each tool’s normal workspace trust and permission prompts still apply. No approval hooks are required. If an older connector is still loaded after an update, open **Refresh MCP** in its guide. Keep your original chats for existing crews.
+
+### Test a connection
+
+1. In **Settings → Linked apps**, choose **Test connection** beside the app, then **Copy for** that app. Use **View message** to check the text. Paste into its local chat within five minutes. Review any permission prompt in the client.
+2. Look for **Test passed** in Agent Crew. Only the matching connector can return that one-time code. A new code replaces the previous one for that app. If the test expires or the tool is missing, check the configuration, refresh the connector and retry.
+3. **Configured · unverified** means the local settings match. **Active** means a running local helper contacted Agent Crew within 90 seconds. **Idle** means the helper is running but its last contact was earlier. **Connector closed** means the previously observed helper is no longer running. Status and test history reset when Agent Crew quits.
+
+A test checks the local MCP route. It does not confirm a vendor account, identify a particular chat, grant crew access, resume sharing or start work. For xAI Grok Bot, **Check app** only checks for the app in Applications. Use the draft option to try a message manually.
 
 <a id="open-a-room"></a>
 
@@ -105,7 +113,7 @@ A subcrew shares its parent’s chats, permissions and pipeline. Everyone with a
 
 ### Invite a linked contributor
 
-Go to **Settings → Linked apps**. Choose **Add** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Choose **New task** on its card to give it work. The app checks for tasks separately from chat and cannot approve changes.
+Go to **Settings → Linked apps**. Choose **Connection guide** next to Devin Local, Antigravity, Grok Build or another supported app. Follow setup there and refresh MCP servers in the app. Select **Add to crew** in the team, then paste the single-use invitation into the chosen app within ten minutes. **Linked** confirms access to the shared mission document. Choose **New task** on its card to give it work. The app checks for tasks separately from chat and cannot approve changes.
 
 Chat is off for a linked app until you choose **Turn on chat** on its card, or **Let Devin read and answer this chat** below the message box. It can see recent replies to new text messages sent to **Everyone** after you enabled chat. Replies to posts with screenshots stay hidden. It can also read and answer the new messages you send to **Everyone**. It never receives earlier messages, private messages or screenshots. To ask one app, pick it next to the message box. The rest of the crew still sees that message, but paired chats aren’t asked to answer it. An idle linked app needs a check-in or an active wait to receive a message. Choose **Copy for Devin** on the card and paste the text in that app. **Turn off chat**, **Pause** and **Remove** stop access. When an app reconnects, chat is off until you turn it on again. They can’t recall messages the app already read.
 
@@ -124,8 +132,15 @@ Each app receives a separate request. The task, progress and final answer are sh
 1. Check **Settings → Linked apps** on this Mac. Sign in once with [Devin CLI](https://docs.devin.ai/cli/acp/jetbrains) using `devin auth login` and [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/) using `agy login`. Agent Crew looks for the Devin Desktop bundled CLI, then local installations in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
 2. On each agent’s card, review **Task folder**. Paired crews suggest the first chat’s project. Leave the path empty for a separate shared folder under `~/Library/Application Support/com.sizo.agentcrew/Workspaces/`. Use a trusted project. The working folder alone does not restrict what the provider can access.
 3. Choose **Open & connect** to open the installed app and enable task pickup. **Enable automatic pickup** skips the desktop launch. Both use the signed-in local CLI with no provider key in Agent Crew. Pickup checks sign-in when the task starts. Enabling pickup replaces an unused invitation and keeps an existing chat connection. Use **Invite chat separately** to connect chat later. Starting a task opens a fresh local CLI session with just that task. Existing app conversations stay separate. Normal account usage applies.
-4. Watch **Now**. A provider permission request shows the agent, task, action and folder. **Allow once** applies to that request only. **Deny** refuses it. The provider’s own rules still apply, including edits Devin Code mode can make without asking. Agent Crew never selects a permanent permission. Details stay in the local prompt. A generic decision and the agent’s answer are shared.
+4. Watch **Now**. A provider permission request shows the agent, task, action and folder. **Allow once** covers one request. Even a file search can trigger another prompt. **Allow for this task…** asks you to confirm, then stops asking for that one agent and task. The agent can then run any command its provider allows, including changing or deleting files outside the folder. **Now** keeps the count and the latest 20 actions. **Ask each time** turns it off. It also ends when the task ends, or when you stop it, pause the crew or restart the app. **Deny** refuses that action. **Stop task** on the request ends the run without approving it. The provider’s own rules still apply, including edits Devin Code mode can make without asking. Agent Crew never selects a permanent permission with the provider. Details stay in the local prompt. A generic decision and the agent’s answer are shared.
 5. **Stop task** ends the local session. A pause, disconnect or restart clears pending decisions. A request expires after 30 minutes and a turn has a two-hour limit. Stopping cannot undo completed actions. Resume the crew and send a fresh task after a restart. The pickup setting and folder are saved. Automatic pickup applies to tasks, while ordinary chat still needs an MCP connection.
+
+**Let Codex and Claude start these tasks.** Under the agent cards, turn on **Codex and Claude can give tasks to Devin and Antigravity**. It is off in every new crew. Then ask in the crew chat or in either app, for example “Build this together”. Codex and Claude split the work and start each agent.
+
+- Each task appears in the chat with the name of the chat that started it. You can stop it on the agent’s card.
+- Codex and Claude share 10 starts for the whole crew, one task at a time for each agent. **Reset to 10** allows more.
+- Only you can answer approval requests from Devin and Antigravity, never Codex or Claude. They wait for you unless you choose **Allow for this task…**. Each app decides what it asks about, so some actions may run without a request.
+- It needs automatic pickup, and turns off when Agent Crew restarts. Turning it off leaves running tasks alone.
 
 **Manual pickup.** The request goes to the selected app connection, which several chats may share. Confirm the intended project in that app. If there is no **New task** option after upgrading, reload its Agent Crew connector and reconnect with a fresh invitation.
 
@@ -266,17 +281,19 @@ For a chat-created crew, changing the goal or manager before the second chat joi
 
 **Privacy.** The participants and any Architect share the goal, roles, assignments, reported progress, planned paths and agent exchanges. A message you send to just one chat is visible to that agent and you. Shared text and notices may reach model providers, appear in their histories and use quota. Avoid secrets. Agent Crew does not automatically copy conversations, tool outputs, approvals or file contents into the crew. A crew message cannot authorize commands.
 
-**Pause** stops new sharing. Notices already submitted may still arrive. In a crew without a primary pair, an agent leaving keeps your shared history and the other connections. Choose **Disconnect** to end the crew. The Architect and any extra Claude Code or Codex chats can leave without ending it. Agent Crew keeps up to 80 entries per crew, including the current team task and open requests. Provider histories remain with the provider.
+**Pause** stops new sharing. Notices already submitted may still arrive. In a crew without a primary pair, an agent leaving keeps your shared history and the other connections. Choose **Delete crew** to end the crew and remove its saved history. The Architect and any extra Claude Code or Codex chats can leave without ending it. Agent Crew keeps up to 80 entries per crew, including the current team task and open requests. Provider histories remain with the provider.
 
 ### Reopen a saved crew
 
-Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired crews come back paused. Open the original chats and click **Reconnect** in the crew. This sends a fixed check-in request only to missing open chats. If a chat misses the request, use **Copy reconnect message** and paste it into that chat. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when all chats have checked in. A different chat needs a new invitation, even in the same folder.
+Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired crews come back paused. Open the original chats and click **Reconnect** in the crew. This sends a fixed check-in request only to missing open chats. After an update at the same installation path on macOS, a running Codex or Claude Code connector switches to the verified replacement before reading the next request. The chat stays open. If a chat misses the request, expand **Still waiting after an update?** and paste **Copy reconnect message** into that chat. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when all chats have checked in. A different chat needs a new invitation, even in the same folder.
+
+Connectors launched before this update need a one-time refresh. In Claude Code, use `/mcp` → `agent_crew` → **Reconnect** where available. In Codex desktop or a client without that control, fully quit and reopen the client once and return to the original chat. If the app was moved or its signing identity changed, check the configured install path and reload the connector. A client that caches the tool list may still need to refresh it to see new actions. If a call was already in progress during the update, check the crew history before retrying it.
 
 Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. Images sent to the whole team are kept beside it in an `images` folder until you remove them or the crew closes. It skips private messages and replies, images sent to one chat, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved crew. Crews expire after 7 days of inactivity.
 
 If you close an unanswered delegated request, the previous task returns. The same applies if you quit and reopen the crew while the request is still unanswered. Any newer task you assign directly takes priority.
 
-While Agent Crew is running, removing `rooms.json` causes it to recreate the file from paired crews on the next save. Use **Disconnect** to remove a crew permanently. After an interrupted save, Agent Crew cleans up temporary files it can verify it created. It leaves unmarked files alone.
+While Agent Crew is running, removing `rooms.json` causes it to recreate the file from paired crews on the next save. Use **Delete crew** to remove a crew permanently. After an interrupted save, Agent Crew cleans up temporary files it can verify it created. It leaves unmarked files alone.
 
 If Agent Crew cannot read the file, it leaves the file untouched, including expired crews. New crews are temporary. To keep the original and start fresh, quit Agent Crew, use **Go → Go to Folder** in Finder to open `~/Library/Application Support/com.sizo.agentcrew/rooms/`, and move `rooms.json` to a private backup location before reopening. If a save fails, keep Agent Crew open and check free space and file access so it can retry.
 

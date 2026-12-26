@@ -1,4 +1,5 @@
-//! Tasks for linked MCP connections. Only the local window can issue a start.
+//! Tasks for linked MCP connections. The local window issues a start, or a
+//! crew chat does within the limit of the switch in agent_starts.rs.
 //! Each connector can collect its own task once. Window revisions prevent a
 //! stale draft from addressing a replacement connector. These are public
 //! freshness markers, independent of the secret connection key.
@@ -21,6 +22,7 @@ pub(super) struct Slot {
     chat_wait: Option<Instant>,
     task: Option<Task>,
     pub(super) permission: Option<super::automatic::Permission>,
+    pub(super) allowance: Option<super::automatic::Allowance>,
 }
 
 #[derive(Clone)]
@@ -29,6 +31,9 @@ struct Task {
     issued: Instant,
     picked: bool,
     text: String,
+    by: String,
+    // Set once by a crew chat's start and taken when its job is launched.
+    launch: bool,
 }
 
 impl Slot {
@@ -47,6 +52,17 @@ impl Slot {
 
     pub fn entry(&self) -> Option<u64> {
         self.task.as_ref().map(|t| t.id)
+    }
+
+    /// The user, or the crew chat that gave this app its task.
+    pub fn by(&self) -> Option<&str> {
+        self.task.as_ref().map(|t| t.by.as_str())
+    }
+
+    pub fn take_launch(&mut self) -> bool {
+        self.task
+            .as_mut()
+            .is_some_and(|t| std::mem::take(&mut t.launch))
     }
 
     pub fn pending(&self) -> bool {
@@ -70,10 +86,11 @@ impl Slot {
         json!({
             "revision": self.revision,
             "permission": self.permission.as_ref().and_then(|p|p.visible()),
+            "allowance": self.allowance.as_ref().map(|w|w.visible()),
             "chatListening":active && self.chat_wait.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
-                "id":t.id,"text":t.text,"picked":t.picked
+                "id":t.id,"text":t.text,"picked":t.picked,"by":t.by
             }))
         })
     }
@@ -141,22 +158,31 @@ impl Room {
             self.start_work(a)?
         };
         for i in selected {
-            let app = self.links[i].seat.app;
-            self.add("you", "linked_work", text, "both", false);
-            let entry = self.entries.last_mut().unwrap();
-            entry.app = Some(app);
-            entry.delivery = "pending".into();
-            let work = &mut self.links[i].work;
-            work.task = Some(Task {
-                id: entry.id,
-                issued: Instant::now(),
-                picked: false,
-                text: text.into(),
-            });
-            work.revision = None;
-            work.ready();
+            self.issue_link_work(i, "you", text);
         }
         Ok(outcome)
+    }
+
+    /// The caller has checked that this app is free and who may start it.
+    pub(super) fn issue_link_work(&mut self, i: usize, by: &str, text: &str) -> u64 {
+        let app = self.links[i].seat.app;
+        self.add(by, "linked_work", text, "both", false);
+        let entry = self.entries.last_mut().unwrap();
+        entry.app = Some(app);
+        entry.delivery = "pending".into();
+        let id = entry.id;
+        let work = &mut self.links[i].work;
+        work.task = Some(Task {
+            id,
+            issued: Instant::now(),
+            picked: false,
+            text: text.into(),
+            by: by.into(),
+            launch: by != "you",
+        });
+        work.revision = None;
+        work.ready();
+        id
     }
 
     pub(super) fn pickup_link_work(&mut self, i: usize, id: u64) -> Result<Value, &'static str> {
@@ -174,7 +200,7 @@ impl Room {
                 e.id == id
                     && e.kind == "linked_work"
                     && e.app == Some(link.seat.app)
-                    && e.from == "you"
+                    && e.from == task.by
                     && e.text == task.text
             })
             .ok_or(GONE)?;
@@ -237,6 +263,7 @@ impl Room {
                 entry.delivery = status.into();
             }
             work.permission = None;
+            work.allowance = None;
             work.revision = None;
             work.ready();
         }

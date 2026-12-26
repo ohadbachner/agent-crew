@@ -24,6 +24,16 @@ The app is in `src-tauri/target/release/bundle/macos/` unless you set `CARGO_TAR
 
 Board, Crew, Fleet, Timeline, and Same code use [affectUI Pro](https://www.affectui.com/pricing) components in official builds. Without a key, setup copies the MIT versions from `src/fallback/`. A maintainer with `AFFECTUI_TOKEN` set can run `npm run setup -- --require-pro` to download the Pro components. Keep those files and the token out of Git. Switch back with `npm run setup -- --fallback`.
 
+## Recover a chat opened before automatic refresh
+
+Current Codex and Claude Code helpers check the installed binary before the next request. An older helper may still be running from a previous bundle. Prefer reloading that connector in the client when available.
+
+For a local recovery build only, `AGENT_CREW_RECOVERY_PINS` can identify individual pre-refresh processes at compile time. Leave it unset for ordinary builds and releases. Never distribute a recovery build or include process or session details in the repository. The app ignores runtime changes to this variable.
+
+Each entry binds the exact helper PID, signed parent PID, process start seconds and microseconds, the macOS code directory hash of the verified previous executable, and the digest of the saved seat. Check the executable against a trusted pre-update backup. The same app identifier alone is insufficient. The seat digest covers the room ID, provider, session ID and project directory in order, separated by NUL bytes. A recovery build rejects a changed identity, an unpaired session and a displaced helper. It cannot recover a deleted room, grant new membership or resume sharing.
+
+Before replacing a recovery build, check whether either original helper is still open. If so, a subsequent local build needs the same verified bindings for those surviving helpers. Once the clients start current helpers, use ordinary builds. Validate the migration with the original chats and the saved history. A new CLI session only tests its own connection.
+
 ## Test and debug
 
 ```sh

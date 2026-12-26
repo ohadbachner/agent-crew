@@ -25,6 +25,11 @@
   border: 1px solid transparent; display: grid; gap: 4px; overflow-wrap: anywhere;
 }
 .rm-links button:hover { background: color-mix(in srgb, var(--panel) 65%, transparent); }
+.rm-row { position: relative; }
+.rm-row > button:first-child { width: 100%; }
+.rm-row strong { padding-right: 20px; }
+.rm-links .rm-row-delete { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 7px; color: var(--muted); opacity: .55; }
+.rm-links .rm-row-delete:is(:hover,:focus-visible) { color: var(--warn); background: var(--chip); opacity: 1; }
 .rm-links button[aria-current] { background: var(--panel); border-color: var(--line); box-shadow: inset 3px 0 var(--ok); }
 .rm-links strong, .rm-progress { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rm-links strong { font-size: 14px; font-weight: 590; }
@@ -136,6 +141,11 @@
 }
 .rm-alert { display: flex; flex-wrap: wrap; gap: 7px 14px; align-items: center; font-size: 13px; }
 .rm-alert .rm-actions { margin-left: auto; }
+.rm-reconnect > div { flex: 1 1 360px; }
+.rm-reconnect details { flex: 1 0 100%; color: var(--body); }
+.rm-reconnect summary { width: fit-content; cursor: pointer; font-weight: 550; }
+.rm-reconnect details > :not(summary) { margin-top: 7px; }
+.rm-reconnect details code { background: var(--panel); padding: 1px 4px; border-radius: 4px; }
 .rm-thread:not([hidden]) {
   display: flex; flex-direction: column; gap: 10px; position: sticky; top: 10px; padding: 13px;
   height: clamp(340px, calc(100vh - 272px), 840px); overflow: auto; font-size: 13px;
@@ -276,8 +286,6 @@
 .rm-steps li[data-history=true] { color: var(--muted); }
 .rm-steps time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .rm-steps strong { display: flex; align-items: center; gap: 7px; font-weight: 560; color: var(--ink); }
-.rm-seats { font-size: 13px; color: var(--body); }
-.rm-seats summary { cursor: pointer; padding: 6px 0; width: fit-content; }
 .rm-board .review-detail { gap: 5px; }
 .rm-board .review-detail textarea { width: 100%; }
 .rm-board .review-detail summary { font-size: 12px; color: var(--accent); cursor: pointer; }
@@ -337,14 +345,12 @@
 .rm .rm-roster input { margin:0 0 0 auto; flex: none; width: 15px; height: 15px; padding:0; accent-color:var(--ok); }
 .rm .rm-roster small + input { display:none; }
 .rm-mode { font-size: 13px; border-left: 3px solid var(--ok); padding-left: 12px; }
-.rm-mode p { margin-top: 2px; }
 
 .rm-linked .rm-work-body > button { justify-self: start; }
 .rm-linked details[open] > small { display:block; margin:6px 0; }
 .sc dd .personal-link { display:block; margin-top:4px; }
 
 .rm-names, .rm-team-settings { display:grid; min-width:0; gap:9px; padding:0; margin:0; border:0; }
-.rm-team-settings { padding:12px 14px; background:var(--panel); border:1px solid var(--line); border-radius:12px; }
 .rm-team-settings summary, .rm-names legend { cursor:pointer; font-size:13px; font-weight:600; padding:0; overflow-wrap:anywhere; }
 .rm-team-settings .rm-field, .rm-team-settings .rm-names { margin-top:12px; }
 .rm-names > div,.rm-names > form { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -358,7 +364,8 @@
 .rm-role strong { flex-basis:100%; overflow-wrap:anywhere; }
 .rm-role input { width:100%; min-width:0; }
 .rm-listeners { padding:8px 12px; font-size:12px; color:var(--body); }
-.rm-listeners summary { cursor:pointer; }
+.rm-listeners summary { cursor:pointer; overflow-wrap:anywhere; }
+.rm-listeners summary[data-idle=true] { color:var(--warn); }
 .rm-listeners small { display:block; margin:5px 0; }
 .rm-grok { padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--panel); font-size:13px; }
 .rm-grok summary { font-weight:600; cursor:pointer; }
@@ -366,3 +373,10 @@
 .rm-grok p { color:var(--body); line-height:1.45; }
 .rm-grok small { display:block; }
 .rm-grok input { min-width:0; }
+.rm-settings,.rm-customize { font-size: 13px; }
+.rm-settings { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 12px 15px; }
+:is(.rm-settings,.rm-customize) > summary { cursor: pointer; font-weight: 570; }
+:is(.rm-settings,.rm-customize) > :not(summary) { margin-top: 14px; }
+.rm-link-more { font-size: 12px; }
+.rm-link-more > summary { cursor: pointer; color: var(--body); font-weight: 530; width: fit-content; }
+.rm-link-more > :not(summary) { margin-top: 10px; }

@@ -238,8 +238,12 @@ impl Client<'_> {
                 if !msg["id"].is_null() {
                     if incoming == "session/request_permission" && ours && pending.is_none() {
                         let choice = Choice::parse(p)?;
-                        self.job.ask(self.hub, choice.detail.clone())?;
-                        pending = Some((msg["id"].clone(), choice));
+                        if self.job.ask(self.hub, choice.detail.clone())? {
+                            self.process
+                                .send(json!({"id":msg["id"],"result":choice.outcome(true)}))?;
+                        } else {
+                            pending = Some((msg["id"].clone(), choice));
+                        }
                     } else if incoming == "session/request_permission" {
                         // Never let another session or concurrent prompt reuse an answer.
                         self.process.send(
@@ -358,7 +362,14 @@ pub(super) fn run(job: &Job, hub: &Hub, task: &str) -> ResultOf<String> {
     } else {
         ""
     };
-    let prompt=format!("You are {} working on one user task from Agent Crew.{role} Follow normal tool permissions. Agent Crew handles progress, approvals and delivery. Do not call mission_link or contact other agents. Only your final answer is shared with the whole crew. Keep it concise, under 900 bytes, without credentials, raw tool output or private information. Do not retry a denied action.\n\nUser task:\n{}",job.display,task);
+    let (source, heading) = match &job.from {
+        Some(from) => (
+            format!("one task from Agent Crew. {from}, another agent in this crew, wrote it. The user allowed crew agents to give you tasks. That never approves an action, so ask for every permission as usual."),
+            format!("Task from {from}"),
+        ),
+        None => ("one user task from Agent Crew.".into(), "User task".into()),
+    };
+    let prompt=format!("You are {} working on {source}{role} Follow normal tool permissions. Agent Crew handles progress, approvals and delivery. Do not call mission_link or contact other agents. Only your final answer is shared with the whole crew. Keep it concise, under 900 bytes, without credentials, raw tool output or private information. Do not retry a denied action.\n\n{heading}:\n{}",job.display,task);
     let reply = client.call(
         4,
         "session/prompt",
@@ -491,6 +502,7 @@ mod tests {
         for (id, decision, option) in [
             (41, "allow_link_once", "this-time"),
             (42, "deny_link_once", "no"),
+            (43, "allow_link_task", "this-time"),
         ] {
             ask(id, "correct");
             let start = Instant::now();
@@ -544,6 +556,14 @@ mod tests {
                 )
                 .is_err());
         }
+        // Allowed for the task: answered at once, still with a one-time choice,
+        // and never for another session.
+        ask(44, "correct");
+        let reply = read();
+        assert_eq!(reply["id"], 44);
+        assert_eq!(reply["result"]["outcome"]["optionId"], "this-time");
+        ask(45, "wrong");
+        assert_eq!(read()["result"]["outcome"]["outcome"], "cancelled");
         for (kind, session, text) in [
             ("agent_thought_chunk", "correct", "private"),
             ("agent_message_chunk", "wrong", "other"),

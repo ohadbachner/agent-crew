@@ -512,7 +512,11 @@ fn delayed_notice_for_a_closed_recipient_stays_in_the_room() {
     // The synthetic Codex session has no writer lock and cannot be resumed.
     let (mut rooms, _, worker) = paired();
     let (_, notices) = rooms.process(&worker, "q".into(), action("ask")).unwrap();
-    let hub = Hub(Arc::new(Mutex::new(rooms)), Default::default());
+    let hub = Hub(
+        Arc::new(Mutex::new(rooms)),
+        Default::default(),
+        Default::default(),
+    );
     hub.dispatch(notices);
     for _ in 0..100 {
         let delivery = hub.0.lock().unwrap().0[0]
@@ -1932,7 +1936,11 @@ fn a_saved_task_is_not_a_start_request_after_restart() {
 fn reconnect_button_only_requests_checks_from_missing_chats_and_never_resumes() {
     let (mut rooms, c, w) = paired();
     let id = rooms.0[0].id.clone();
-    let hub = Hub(Arc::new(Mutex::new(Rooms::default())), Default::default());
+    let hub = Hub(
+        Arc::new(Mutex::new(Rooms::default())),
+        Default::default(),
+        Default::default(),
+    );
     assert!(rooms.process(&c, "x".into(), action("reconnect")).is_err());
     let saved = rooms.0[0].saved().unwrap();
     let restored = state::Room::restore(saved).unwrap();
@@ -3214,7 +3222,15 @@ fn both_chats_can_request_separate_tests_but_neither_can_approve() {
         assert!(rooms
             .process(agent, "duplicate".into(), merge_request("test"))
             .is_err());
-        for a in ["decide_merge", "approve", "merge", "mission_decide_merge"] {
+        for a in [
+            "decide_merge",
+            "approve",
+            "merge",
+            "mission_decide_merge",
+            "allow_link_once",
+            "allow_link_task",
+            "ask_link_again",
+        ] {
             assert!(rooms.process(agent, a.into(), action(a)).is_err());
         }
     }

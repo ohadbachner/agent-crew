@@ -8,7 +8,14 @@ use std::{
 };
 
 fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Result<Value> {
+    let primary = matches!(target, "codex" | "claude");
+    // Clients own these files. The user can run the per-client add command.
+    if primary && install {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let (subdir, filename): (&[&str], _) = match target {
+        "codex" => (&[".codex"], "config.toml"),
+        "claude" => (&[], ".claude.json"),
         "antigravity" => (&[".gemini", "config"], "mcp_config.json"),
         "devin" => (&[".config", "devin"], "mcp_config.json"),
         "copilot" => (&[".copilot"], "mcp-config.json"),
@@ -36,6 +43,9 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
     }
     let path = dir.join(filename);
     let mut helper = json!({"command":command,"args":["--mission-link",target]});
+    if primary {
+        helper["args"] = json!(["--mission-mcp"]);
+    }
     if target == "copilot" {
         helper["type"] = json!("stdio");
         helper["tools"] = json!(["mission_link"]);
@@ -61,12 +71,25 @@ fn settings(home: &Path, command: &Path, target: &str, install: bool) -> io::Res
         {
             return false;
         }
-        if target == "grok" {
-            toml::from_str::<Value>(&input).is_ok_and(|v| v["mcp_servers"]["agent_crew"] == helper)
+        let parsed = if matches!(target, "grok" | "codex") {
+            toml::from_str::<Value>(&input)
+                .ok()
+                .map(|v| v["mcp_servers"]["agent_crew"].clone())
         } else {
             serde_json::from_str::<Value>(&input)
-                .is_ok_and(|v| v["mcpServers"]["agent_crew"] == helper)
-        }
+                .ok()
+                .map(|v| v["mcpServers"]["agent_crew"].clone())
+        };
+        parsed.is_some_and(|v| {
+            if primary {
+                v["command"] == helper["command"]
+                    && v["args"] == helper["args"]
+                    && v["enabled"] != false
+                    && (v["type"].is_null() || v["type"] == "stdio")
+            } else {
+                v == helper
+            }
+        })
     };
     let file = fs::OpenOptions::new()
         .read(true)
@@ -130,7 +153,11 @@ pub fn mission_link_setup(
     target: String,
     install: bool,
 ) -> Result<Value, &'static str> {
-    if !approvals::trusted_window(&window) || window.try_state::<LinkReady>().is_none() {
+    let primary = matches!(target.as_str(), "codex" | "claude");
+    if !approvals::trusted_window(&window)
+        || window.try_state::<Ready>().is_none()
+        || (!primary && window.try_state::<LinkReady>().is_none())
+    {
         return Err(OFFLINE);
     }
     let mut setup = settings(
@@ -142,8 +169,10 @@ pub fn mission_link_setup(
     .map_err(|_| {
         "Couldn’t safely open these settings. Check the MCP configuration in the other app."
     })?;
-    setup["automatic"] =
-        json!(super::automatic::available().contains(&super::links::App::parse(&target)?));
+    if matches!(target.as_str(), "devin" | "antigravity") {
+        setup["automatic"] =
+            json!(super::automatic::available().contains(&super::links::App::parse(&target)?));
+    }
     Ok(setup)
 }
 
@@ -204,6 +233,38 @@ fn setup_creates_only_the_chosen_server_and_respects_user_files() {
         fs::remove_file(path).unwrap();
         symlink(exe, path).unwrap();
         assert!(setup(app, true).is_err());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn primary_setup_is_read_only_and_does_not_return_user_settings() {
+    let dir = std::env::temp_dir().join(format!("crew-prefs-{:032x}", rand::random::<u128>()));
+    fs::create_dir_all(dir.join(".codex")).unwrap();
+    for (target, path, contents) in [
+        (
+            "codex",
+            ".codex/config.toml",
+            "private='hidden'\n[mcp_servers.agent_crew]\ncommand='/app'\nargs=['--mission-mcp']\n",
+        ),
+        (
+            "claude",
+            ".claude.json",
+            r#"{"private":"hidden","mcpServers":{"agent_crew":{"type":"stdio","command":"/app","args":["--mission-mcp"],"env":{}}}}"#,
+        ),
+    ] {
+        let setup = |install| settings(&dir, Path::new("/app"), target, install);
+        assert_eq!(setup(false).unwrap()["state"], "empty");
+        assert!(setup(true).is_err());
+        assert!(!dir.join(path).exists());
+        fs::write(dir.join(path), contents).unwrap();
+        let v = setup(false).unwrap();
+        assert_eq!(v["state"], "ready");
+        assert!(!v.to_string().contains("hidden"));
+        assert!(setup(true).is_err());
+        assert_eq!(fs::read_to_string(dir.join(path)).unwrap(), contents);
+        fs::write(dir.join(path), contents.replace("/app", "/other")).unwrap();
+        assert_eq!(setup(false).unwrap()["state"], "manual");
     }
     fs::remove_dir_all(dir).unwrap();
 }
