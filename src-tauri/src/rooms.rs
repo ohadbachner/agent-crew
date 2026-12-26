@@ -254,7 +254,7 @@ impl Hub {
 
     // A window click can request a fresh check from the original open
     // sessions. No user-controlled text, transcript or task goes with it.
-    // The normal verified MCP handshake is still required before Resume.
+    // The normal verified MCP handshake is still required before sharing continues.
     fn request_checks(
         &self,
         id: &str,
@@ -278,7 +278,7 @@ impl Hub {
         let mut failed = false;
         for session in missing()? {
             if missing()?.contains(&session) {
-                failed |= !notify(&session, "[Agent Crew] The user clicked Reconnect. Use agent_crew mission action check once. Wait for the user to resume sharing. Do not start work or send a message.".into());
+                failed |= !notify(&session, "[Agent Crew] The user clicked Reconnect. Use agent_crew mission action check once. Do not start work or send a message.".into());
             }
         }
         if failed {

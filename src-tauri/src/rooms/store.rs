@@ -2,7 +2,8 @@
 //! paused and each original session must be verified again before it can resume.
 //! Private messages, codes, open requests, Architect access and the manager's
 //! permission to assign work are never written. A started task is saved, and
-//! continues only after the user resumes the room.
+//! continues only once every original chat is back and the user has not paused
+//! the room.
 use super::state::{Entry, Room, Rooms};
 use super::*;
 use rustix::fs::{fgetxattr, fremovexattr, fsetxattr, renameat_with, RenameFlags, XattrFlags, CWD};
@@ -62,6 +63,10 @@ pub(super) struct SavedRoom {
     pub aliases: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat_only: bool,
+    /// The user had not paused the crew, so sharing may continue once every
+    /// original chat is verified. Missing in older files, which stay paused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_resume: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subcrews: Vec<super::subcrews::Group>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

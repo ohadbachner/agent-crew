@@ -49,19 +49,36 @@ function Conversation({room,recipient,back}: {room: Room; recipient: Recipient; 
   const [unread, notify] = useState(false);
   const entries = panelThread(room,recipient);
   const last = entries.at(-1)?.id;
+  // The oldest message goes when a new one arrives, and WebKit has no scroll
+  // anchoring. Remember what is on screen and put it back in the same place.
+  const reading = useRef<[string,number][]>([]);
+  const remember = (log: HTMLElement) => {
+    reading.current = [...log.querySelectorAll<HTMLElement>("article")]
+      .filter(a=>a.offsetTop+a.offsetHeight > log.scrollTop)
+      .map(a=>[a.dataset.id!,a.offsetTop-log.scrollTop]);
+  };
   useLayoutEffect(()=>{
-    if (!thread.current) return;
-    if (follow.current) thread.current.scrollTop = thread.current.scrollHeight;
-    else notify(true);
-  },[last]);
+    const log = thread.current;
+    if (!log) return;
+    if (follow.current) log.scrollTop = log.scrollHeight;
+    else for (const [id,top] of reading.current) {
+      const kept = log.querySelector<HTMLElement>(`article[data-id="${id}"]`);
+      if (!kept) continue;
+      log.scrollTop = kept.offsetTop-top;
+      break;
+    }
+    remember(log);
+  });
+  useLayoutEffect(()=>{ if (!follow.current) notify(true); },[last]);
   const kinds: Record<string,string> = {ask:"Question",review:"Review",assign:"Assignment",work:"Task",linked_work:"Task",task:"Task",handoff:"Handoff"};
   return <section className="ap-conversation">
     {recipient !== "both" && <button onClick={back} className="ap-context">‹ Crew chat · {chatLabel(room,recipient)}</button>}
-    <div className="ap-thread" ref={thread} role="log" tabIndex={0} aria-label="Recent messages"
+    <div className="ap-thread" ref={thread} role="log" tabIndex={0} aria-label="Recent messages" style={{overflowAnchor:"none"}}
       onScroll={e=>{
         const log=e.currentTarget;
         follow.current=log.scrollHeight-log.scrollTop-log.clientHeight<32;
         if (follow.current) notify(false);
+        remember(log);
       }}>
       {entries.length ? entries.map(e=>{
         const linked = e.kind==="linked_update" ? (Object.keys(apps) as App[]).find(a=>e.text.startsWith(apps[a]+" · ")) :
@@ -69,7 +86,7 @@ function Conversation({room,recipient,back}: {room: Room; recipient: Recipient; 
         const from = linked ?? e.from;
         const to = e.to !== "both" ? e.to : e.from==="you" ? e.app : undefined;
         const text = linked && e.kind==="linked_update" ? e.text.slice(apps[linked].length+3) : e.text;
-        return <article key={e.id} data-mine={from==="you"}>
+        return <article key={e.id} data-id={e.id} data-mine={from==="you"}>
           <header>
             {from!=="you" && from!=="crew" && (isApp(from) ? <AppName target={from} size={17} iconOnly/> : harnessLogo(providerOf(from),17))}
             <b>{entryName(room,from,e.id)}</b>
@@ -139,9 +156,8 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
     if (previous.current !== roster) {
       if (previous.current) {
         input.current?.blur();
-        // Keep the shared conversation visible across chats. Private targets
-        // and task confirmations always belong to the previous roster.
-        if (view !== "menu" && !(follow.following && view === "chat" && previousRoom.current !== room?.id)) screen("activity");
+        // Only shared chat can follow the active conversation across roster changes.
+        if (view !== "menu" && !(view === "chat" && recipient === "both" && (follow.following || previousRoom.current === room?.id))) screen("activity");
         if (start || (room && !recipients.includes(recipient))) fail("Crew changed. Check recipients.");
       }
       review(undefined);
@@ -208,7 +224,7 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
       <button onClick={dashboard}>Open dashboard ↗</button>
       <button disabled={dirty} title={dirty?"Finish drafts first":undefined} onClick={classic}>Classic panel</button>
       <button onClick={hide}>Hide panel</button>
-    </section> : chat && room ? <Conversation key={room.id+targetKey} room={room} recipient={recipient} back={()=>choose("both")}/> : selected && room && !folded ? <section className="ap-detail">
+    </section> : chat && room ? <Conversation key={room.id+(recipient==="both" ? "" : targetKey)} room={room} recipient={recipient} back={()=>choose("both")}/> : selected && room && !folded ? <section className="ap-detail">
       <button onClick={()=>screen("activity")}>‹ Activity</button>
       <Person row={selected} click={()=>screen("activity")}/>
       {recentSteps(room,agents).filter(s=>s.provider===selected.id).slice(0,3).map((s,i)=><p key={i}>{s.label}</p>)}

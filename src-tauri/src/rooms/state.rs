@@ -261,6 +261,9 @@ pub struct Room {
     architect_invited: Option<Instant>,
     pub entries: Vec<Entry>,
     pub paused: bool,
+    /// Only the user's Resume ends this pause. Without it the crew continues
+    /// as soon as every original chat is verified again.
+    pub user_paused: bool,
     // At most one open request between any two chats.
     pub requests: Vec<u64>,
     #[serde(skip)]
@@ -568,6 +571,7 @@ impl Rooms {
             manager,
             entries: vec![],
             paused: false,
+            user_paused: false,
             requests: vec![],
             team: None,
             pipeline: None,
@@ -939,6 +943,7 @@ impl Rooms {
         match a.action.as_str() {
             "pause" => {
                 room.paused = true;
+                room.user_paused = true;
                 room.suspend_links();
                 room.starts.clear();
                 room.cancel_merges();
@@ -1122,7 +1127,10 @@ impl Rooms {
                 ));
             }
             "resume" if room.members.iter().any(|m| !m.connected) => return Err(WAITING),
-            "resume" => room.paused = false,
+            "resume" => {
+                room.paused = false;
+                room.user_paused = false;
+            }
             "roadmap" if !room.paused => room.set_roadmap(&a)?,
             // Also while paused, or after a chat has disconnected.
             "remove_image" => room.remove_image(a.reply_to)?,
@@ -1241,7 +1249,8 @@ impl Room {
 
     /// The host has already verified that `caller` is the live owner of its
     /// session. Only a new process for the same session and folder may return.
-    /// Sharing stays paused until the user resumes it.
+    /// Sharing continues once every chat is back, unless the user paused it.
+    /// Unanswered starts, invitations and approvals never carry over.
     fn reconnect(&mut self, caller: &Chat) -> bool {
         if !self.ready() {
             return false;
@@ -1258,15 +1267,25 @@ impl Room {
         let id = member.name.clone();
         let name = self.agent_label(&id);
         self.cancel_invites();
-        self.paused = true;
-        self.suspend_links();
+        let running = !self.paused;
+        self.paused = self.user_paused || self.members.iter().any(|m| !m.connected);
+        if !running {
+            self.suspend_links();
+        }
         self.starts.clear();
         self.cancel_merges();
         self.clear_architect_invite();
+        let state = if !self.paused {
+            "Sharing is on."
+        } else if self.user_paused {
+            "Sharing stays paused until the user resumes it."
+        } else {
+            "Sharing continues when every chat is back."
+        };
         self.add(
             "crew",
             "reconnected",
-            &format!("{name} reconnected. Sharing stays paused until the user resumes it."),
+            &format!("{name} reconnected. {state}"),
             "both",
             false,
         );
@@ -1276,6 +1295,7 @@ impl Room {
     pub(super) fn saved(&self) -> Option<SavedRoom> {
         self.ready().then(|| SavedRoom {
             chat_only: self.chat_only,
+            auto_resume: !self.user_paused,
             aliases: self.aliases.clone(),
             lead: self.lead.clone(),
             subcrews: self.subcrews.clone(),
@@ -1443,6 +1463,7 @@ impl Room {
             next: saved.next.max(last + 1),
             entries,
             paused: true,
+            user_paused: !saved.auto_resume,
             requests: vec![],
             pipeline,
             team: saved.team,

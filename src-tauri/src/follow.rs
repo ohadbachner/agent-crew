@@ -37,6 +37,7 @@ const TITLE_BAR: f64 = 52.0;
 #[derive(Clone, Debug)]
 struct Window {
     pid: i32,
+    id: i64,
     owner: String,
     own: bool,
     rect: Rect,
@@ -44,7 +45,7 @@ struct Window {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Front {
-    Host(Rect),
+    Host(i64, Rect),
     /// One of our own windows is in front, so nothing should move.
     Own,
     Other,
@@ -61,7 +62,7 @@ fn front(windows: &[Window]) -> Front {
             windows[..i].iter().any(|o| o.rect.overlap(host) > host.w * host.h / 2.0)
         };
         if HOSTS.contains(&w.owner.as_str()) && !covered(&w.rect) {
-            return Front::Host(w.rect);
+            return Front::Host(w.id, w.rect);
         }
     }
     Front::Other
@@ -151,33 +152,96 @@ enum Step {
     Hide,
 }
 
+/// A resized window counts once it holds still.
+const SETTLE: u64 = 150;
+/// Another app has to stay in front this long before the panel leaves or hides,
+/// so agents that bring their windows forward do not throw it around.
+const SWITCH: u64 = 1000;
+const HIDE: u64 = 500;
+/// After this long, windows that look shrunk really are that size.
+const OVERVIEW: u64 = 10_000;
+
 /// What the panel last did. It only ever moves when the window it follows does,
 /// so the user can still drag it away.
 #[derive(Default)]
 struct Follow {
-    at: Option<Rect>,
+    at: Option<(i64, Rect)>,
     hidden: bool,
+    next: Option<(Front, u64)>,
 }
 
 impl Follow {
-    fn step(&mut self, front: Front) -> Step {
+    fn step(&mut self, front: Front, now: u64) -> Step {
+        let delay = match (front, self.at) {
+            (Front::Host(id, rect), Some(at)) if at == (id, rect) && !self.hidden => None,
+            // Moving without a new size is a drag, which the panel follows live.
+            (Front::Host(id, rect), Some((was, old))) if id == was => {
+                Some(if (rect.w, rect.h) == (old.w, old.h) { 0 } else { SETTLE })
+            }
+            (Front::Host(..), Some(_)) => Some(if self.hidden { SETTLE } else { SWITCH }),
+            (Front::Host(..), None) => Some(0),
+            // Opened over another app, it stays until it has found a window.
+            (Front::Other, Some(_)) if !self.hidden => Some(HIDE),
+            _ => None,
+        };
+        let Some(delay) = delay else {
+            self.next = None;
+            return Step::Stay;
+        };
+        let since = match self.next {
+            Some((next, since)) if next == front => since,
+            _ => now,
+        };
+        self.next = Some((front, since));
+        if now.saturating_sub(since) < delay {
+            return Step::Stay;
+        }
+        self.next = None;
         match front {
-            Front::Host(rect) if self.hidden || self.at != Some(rect) => {
-                (self.at, self.hidden) = (Some(rect), false);
+            Front::Host(id, rect) => {
+                (self.at, self.hidden) = (Some((id, rect)), false);
                 Step::Show(rect)
             }
-            // Opened over another app, it stays until it has found a window.
-            Front::Other if self.at.is_some() && !self.hidden => {
+            _ => {
                 self.hidden = true;
                 Step::Hide
             }
-            _ => Step::Stay,
         }
     }
 }
 
+/// Mission Control shrinks every window and reports the small sizes. The panel
+/// must not chase them.
+#[derive(Default)]
+struct Overview {
+    sizes: std::collections::HashMap<i64, (f64, f64)>,
+    since: Option<u64>,
+}
+
+impl Overview {
+    fn active(&mut self, windows: &[Window], gone: bool, now: u64) -> bool {
+        // One window can be resized in proportion by hand. Two at once cannot.
+        let shrunk = windows.iter().filter(|w| {
+            self.sizes.get(&w.id).is_some_and(|&(width, height)| {
+                let (x, y) = (w.rect.w / width, w.rect.h / height);
+                x < 0.998 && y < 0.998 && (x - y).abs() < 0.01
+            })
+        });
+        if gone || shrunk.count() >= 2 {
+            let since = *self.since.get_or_insert(now);
+            if now.saturating_sub(since) < OVERVIEW {
+                return true;
+            }
+        }
+        self.since = None;
+        self.sizes = windows.iter().map(|w| (w.id, (w.rect.w, w.rect.h))).collect();
+        false
+    }
+}
+
+/// Open windows, and whether our own panel is among them.
 #[cfg(target_os = "macos")]
-fn windows() -> Vec<Window> {
+fn windows() -> (Vec<Window>, bool) {
     use core_foundation::base::{CFType, TCFType};
     use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
     use core_foundation::number::CFNumber;
@@ -189,10 +253,12 @@ fn windows() -> Vec<Window> {
     };
     let options = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
     let Some(list) = copy_window_info(options, kCGNullWindowID) else {
-        return vec![];
+        return (vec![], false);
     };
     let own = std::process::id() as i64;
-    list.iter()
+    let mut panel = false;
+    let windows = list
+        .iter()
         .filter_map(|item| {
             // SAFETY: the window list holds dictionaries with string keys.
             let info: CFDictionary<CFString, CFType> =
@@ -200,7 +266,10 @@ fn windows() -> Vec<Window> {
             let get = |key: &str| info.find(CFString::new(key));
             let number = |key: &str| get(key)?.downcast::<CFNumber>()?.to_i64();
             // Normal windows only. Panels, menus and the Dock use other layers.
-            if number("kCGWindowLayer")? != 0 {
+            let layer = number("kCGWindowLayer")?;
+            if layer != 0 {
+                // Our menu bar icon sits on layer 25.
+                panel |= (1..25).contains(&layer) && number("kCGWindowOwnerPID")? == own;
                 return None;
             }
             let bounds = get("kCGWindowBounds")?.downcast::<CFDictionary>()?;
@@ -211,28 +280,30 @@ fn windows() -> Vec<Window> {
             }
             Some(Window {
                 pid: number("kCGWindowOwnerPID")?.try_into().ok()?,
+                id: number("kCGWindowNumber")?,
                 owner: get("kCGWindowOwnerName")?.downcast::<CFString>()?.to_string(),
                 own: number("kCGWindowOwnerPID")? == own,
                 rect,
             })
         })
-        .collect()
+        .collect();
+    (windows, panel)
 }
 
 /// Do not infer focus from a session's last message. Only inspect the same
 /// host window that geometry chose, and reject ambiguous overlapping windows.
 #[cfg(target_os = "macos")]
 pub(crate) fn chat_host() -> Option<(i32, Rect)> {
-    let list = windows();
-    let Front::Host(rect) = front(&list) else { return None };
-    let host = list.iter().find(|w| w.rect == rect && HOSTS.contains(&w.owner.as_str()))?;
+    let (list, _) = windows();
+    let Front::Host(id, rect) = front(&list) else { return None };
+    let host = list.iter().find(|w| w.id == id && w.rect == rect && HOSTS.contains(&w.owner.as_str()))?;
     Some((host.pid, rect))
 }
 
 /// The agent window to attach to right now, for a panel that is just opening.
 pub(crate) fn host() -> Option<Rect> {
     #[cfg(target_os = "macos")]
-    if let Front::Host(rect) = front(&windows()) {
+    if let Front::Host(_, rect) = front(&windows().0) {
         return Some(rect);
     }
     None
@@ -245,17 +316,32 @@ pub(crate) fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use std::time::Duration;
     let app = app.clone();
     std::thread::spawn(move || {
+        let start = std::time::Instant::now();
         let mut follow = Follow::default();
+        let mut overview = Overview::default();
         loop {
             let mut wait = 250;
             if crate::windows::panel_open() {
-                match follow.step(front(&windows())) {
+                let now = start.elapsed().as_millis() as u64;
+                let (windows, panel) = windows();
+                // Mission Control also takes the panel itself off the screen.
+                let gone = follow.at.is_some() && !follow.hidden && !panel;
+                let step = if overview.active(&windows, gone, now) {
+                    follow.next = None;
+                    Step::Stay
+                } else {
+                    follow.step(front(&windows), now)
+                };
+                match step {
                     Step::Show(host) => {
                         crate::windows::attach_panel(&app, host);
                         wait = 16;
                     }
                     Step::Hide => crate::windows::detach_panel(&app),
                     Step::Stay => {}
+                }
+                if follow.next.is_some() {
+                    wait = 50;
                 }
             } else {
                 follow = Follow::default();
@@ -274,7 +360,7 @@ mod tests {
         Rect { x, y, w, h }
     }
     fn window(owner: &str, rect: Rect) -> Window {
-        Window { pid: 1, owner: owner.into(), own: owner == "Agent Crew", rect }
+        Window { pid: 1, id: owner.len() as i64, owner: owner.into(), own: owner == "Agent Crew", rect }
     }
 
     #[test]
@@ -340,7 +426,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[ignore = "reads the windows open on this Mac"]
     fn finds_open_agent_windows() {
-        let open = windows();
+        let open = windows().0;
         let hosts = open.iter().filter(|w| HOSTS.contains(&w.owner.as_str())).count();
         println!("{hosts} agent windows, front {:?}", front(&open));
         assert!(hosts > 0);
@@ -350,12 +436,12 @@ mod tests {
     fn follows_the_agent_window_in_use_and_nothing_else() {
         let (claude, codex) = (rect(-1920., 30., 1674., 1050.), rect(0., 30., 1920., 992.));
         let list = [window("ChatGPT", codex), window("Claude", claude)];
-        assert_eq!(front(&list), Front::Host(codex));
+        assert_eq!(front(&list), Front::Host(7, codex));
         let list = [window("Claude", claude), window("ChatGPT", codex)];
-        assert_eq!(front(&list), Front::Host(claude));
+        assert_eq!(front(&list), Front::Host(6, claude));
         // Safari covers Codex, while Claude is still visible beside it.
         let list = [window("Safari", codex), window("ChatGPT", codex), window("Claude", claude)];
-        assert_eq!(front(&list), Front::Host(claude));
+        assert_eq!(front(&list), Front::Host(6, claude));
         assert_eq!(front(&list[..2]), Front::Other);
         assert_eq!(front(&[window("Agent Crew", codex), window("Claude", claude)]), Front::Own);
         assert_eq!(front(&[window("Claude Duet", claude)]), Front::Other);
@@ -366,13 +452,70 @@ mod tests {
     fn moves_only_with_the_window_and_returns_after_another_app() {
         let (a, b) = (rect(0., 30., 1500., 900.), rect(50., 30., 1500., 900.));
         let mut f = Follow::default();
-        assert_eq!(f.step(Front::Other), Step::Stay);
-        assert_eq!(f.step(Front::Host(a)), Step::Show(a));
-        assert_eq!(f.step(Front::Host(a)), Step::Stay);
-        assert_eq!(f.step(Front::Own), Step::Stay);
-        assert_eq!(f.step(Front::Host(b)), Step::Show(b));
-        assert_eq!(f.step(Front::Other), Step::Hide);
-        assert_eq!(f.step(Front::Other), Step::Stay);
-        assert_eq!(f.step(Front::Host(b)), Step::Show(b));
+        assert_eq!(f.step(Front::Other, 0), Step::Stay);
+        assert_eq!(f.step(Front::Host(1, a), 0), Step::Show(a));
+        assert_eq!(f.step(Front::Host(1, a), 10), Step::Stay);
+        assert_eq!(f.step(Front::Own, 20), Step::Stay);
+        // A drag is followed at once.
+        assert_eq!(f.step(Front::Host(1, b), 30), Step::Show(b));
+        assert_eq!(f.step(Front::Other, 100), Step::Stay);
+        assert_eq!(f.step(Front::Other, 600), Step::Hide);
+        assert_eq!(f.step(Front::Other, 2000), Step::Stay);
+        assert_eq!(f.step(Front::Host(1, b), 2100), Step::Show(b));
+    }
+
+    #[test]
+    fn a_resized_window_counts_once_it_holds_still() {
+        let size = |w| Front::Host(1, rect(0., 30., w, 900.));
+        let mut f = Follow::default();
+        f.step(size(1500.), 0);
+        for (i, w) in [1400., 1300., 1200.].into_iter().enumerate() {
+            assert_eq!(f.step(size(w), 100 * (i as u64 + 1)), Step::Stay);
+        }
+        assert_eq!(f.step(size(1200.), 450), Step::Show(rect(0., 30., 1200., 900.)));
+    }
+
+    #[test]
+    fn a_window_that_only_flashes_forward_does_not_move_the_panel() {
+        let (a, b) = (rect(-1876., 30., 1674., 992.), rect(0., 30., 1532., 992.));
+        let mut f = Follow::default();
+        f.step(Front::Host(1, a), 0);
+        for t in 1..20 {
+            let front = if t % 2 == 0 { Front::Host(1, a) } else { Front::Host(2, b) };
+            assert_eq!(f.step(front, t * 500), Step::Stay);
+        }
+        assert_eq!(f.step(Front::Other, 10_000), Step::Stay);
+        assert_eq!(f.step(Front::Host(2, b), 10_100), Step::Stay);
+        assert_eq!(f.step(Front::Host(2, b), 11_100), Step::Show(b));
+    }
+
+    /// Sizes recorded while Mission Control opened and closed on two displays.
+    #[test]
+    fn mission_control_is_not_a_resize() {
+        let list = |claude, codex, other| {
+            vec![window("Claude", claude), window("ChatGPT", codex), window("Safari App", other)]
+        };
+        let real = list(rect(-1876., 30., 1674., 992.), rect(0., 30., 1532., 992.), rect(0., 30., 1920., 989.));
+        let mut o = Overview::default();
+        assert!(!o.active(&real, false, 0));
+        for (i, frame) in [
+            list(rect(-1877., 42., 1654., 980.), rect(10., 53., 1499., 971.), rect(41., 52., 1879., 968.)),
+            list(rect(-1900., 376., 1070., 635.), rect(302., 696., 560., 363.), rect(1201., 683., 702., 362.)),
+            list(rect(-1902., 406., 1018., 603.), rect(328., 753., 477., 309.), rect(1303., 739., 598., 308.)),
+            list(rect(-1879., 70., 1604., 951.), rect(35., 107., 1419., 920.), rect(140., 106., 1778., 917.)),
+        ].into_iter().enumerate() {
+            assert!(o.active(&frame, false, 100 * (i as u64 + 1)), "{i}");
+        }
+        assert!(!o.active(&real, false, 9000));
+        // One window resized in proportion is the user's own work.
+        let mut one = real.clone();
+        one[0].rect = rect(-1876., 30., 837., 496.);
+        assert!(!o.active(&one, false, 9100));
+        assert!(o.active(&one, true, 9150));
+        assert!(!o.active(&one, false, 9160));
+        // Never stuck, whatever changed the sizes.
+        let small = list(rect(0., 30., 400., 237.), rect(0., 30., 766., 496.), rect(0., 30., 960., 494.));
+        assert!(o.active(&small, false, 9200));
+        assert!(!o.active(&small, false, 19_200));
     }
 }

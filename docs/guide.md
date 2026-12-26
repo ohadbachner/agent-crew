@@ -6,7 +6,7 @@
 
 Open **Crews** to give your agents a task and follow their progress together. For example, type **Start work on expired discount codes at checkout** in the shared chat. One agent can fix the expiry check while the other tests midnight in the store’s time zone. Review their updates, ask questions and decide whether to approve a command.
 
-The dashboard and side panel open on **Crews**. Each remembers the last crew ID you viewed in that window on this Mac. If it closed, choose another crew. A restart leaves sharing paused until the original chats reconnect and you choose **Resume**.
+The dashboard and side panel open on **Crews**. Each remembers the last crew ID you viewed in that window on this Mac. If it closed, choose another crew. After a restart, sharing continues once every original chat reconnects. A crew you paused stays paused until you choose **Resume**.
 
 | View | What you can do |
 |------|-----------------|
@@ -292,7 +292,7 @@ For a chat-created crew, changing the goal or manager before the second chat joi
 
 ### Reopen a saved crew
 
-Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired crews come back paused. Open the original chats and click **Reconnect** in the crew. This sends a fixed check-in request only to missing open chats. After an update at the same installation path on macOS, a running Codex or Claude Code connector switches to the verified replacement before reading the next request. The chat stays open. If a chat misses the request, expand **Still waiting after an update?** and paste **Copy reconnect message** into that chat. Agent Crew verifies the provider, session, folder and running process. Choose **Resume** when all chats have checked in. A different chat needs a new invitation, even in the same folder.
+Before restarting to update, finish or cancel invitations and open agent requests. Save any private messages or drafts you need. Paired crews wait until every original chat reconnects, then sharing continues. A crew you paused stays paused, and a crew saved by an older version needs **Resume** once. Open the original chats and click **Reconnect** in the crew. This sends a fixed check-in request only to missing open chats. After an update at the same installation path on macOS, a running Codex or Claude Code connector switches to the verified replacement before reading the next request. The chat stays open. If a chat misses the request, expand **Still waiting after an update?** and paste **Copy reconnect message** into that chat. Agent Crew verifies the provider, session, folder and running process. Sharing continues when all chats have checked in. A different chat needs a new invitation, even in the same folder.
 
 Connectors launched before this update need a one-time refresh. In Claude Code, use `/mcp` → `agent_crew` → **Reconnect** where available. In Codex desktop or a client without that control, fully quit and reopen the client once and return to the original chat. If the app was moved or its signing identity changed, check the configured install path and reload the connector. A client that caches the tool list may still need to refresh it to see new actions. If a call was already in progress during the update, check the crew history before retrying it.
 

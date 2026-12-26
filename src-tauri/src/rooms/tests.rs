@@ -251,8 +251,8 @@ fn only_the_chosen_project_and_other_provider_can_use_a_code_once() {
         rooms
             .process(&restarted, "m".into(), action("check"))
             .unwrap()
-            .0,
-        json!({"paused":true})
+            .0["yourRole"],
+        "manager"
     );
     rooms.process(&a, "n".into(), action("leave")).unwrap();
     assert!(rooms.process(&b, "o".into(), action("check")).is_err());
@@ -535,7 +535,7 @@ fn delayed_notice_for_a_closed_recipient_stays_in_the_room() {
 }
 
 #[test]
-fn invitation_replacement_rotates_code_and_a_new_helper_pauses_but_cannot_switch_folder() {
+fn invitation_replacement_rotates_code_and_a_new_helper_returns_but_cannot_switch_folder() {
     let (mut rooms, a, b) = (Rooms::default(), chat("codex"), chat("claude"));
     let first = rooms.process(&a, "1".into(), action("invite")).unwrap().0;
     let same = rooms.process(&a, "2".into(), action("invite")).unwrap().0;
@@ -568,9 +568,13 @@ fn invitation_replacement_rotates_code_and_a_new_helper_pauses_but_cannot_switch
         rooms
             .process(&changed, "6".into(), action("check"))
             .unwrap()
-            .0,
-        json!({"paused":true})
+            .0["goal"],
+        "Changed"
     );
+    // The replaced process no longer speaks for this chat.
+    rooms
+        .human(&rooms.0[0].id.clone(), action("pause"))
+        .unwrap();
     assert!(rooms.process(&changed, "6b".into(), action("ask")).is_err());
     changed = a.clone();
     changed.session.cwd = "/".into();
@@ -1071,10 +1075,10 @@ fn two_rooms_in_one_folder_stay_separate_after_a_restart() {
         let check =
             |rooms: &mut Rooms, c: &Chat| rooms.process(c, "c".into(), action("check")).unwrap().0;
         assert_eq!(check(&mut rooms, &manager), paused);
-        // One verified chat is not enough to resume sharing.
+        // One verified chat is not enough to continue sharing.
         assert!(rooms.human(id, action("resume")).is_err());
-        assert_eq!(check(&mut rooms, &worker), paused);
-        rooms.human(id, action("resume")).unwrap();
+        assert_eq!(check(&mut rooms, &manager), paused);
+        assert_ne!(check(&mut rooms, &worker), paused);
         for c in [&manager, &worker] {
             let seen = check(&mut rooms, c).to_string();
             assert!(seen.contains(own));
@@ -1365,19 +1369,74 @@ fn replying_or_requesting_a_review_settles_the_previous_delegation() {
 }
 
 #[test]
-fn restarting_only_a_connector_pauses_until_the_user_resumes() {
+fn restarting_only_a_connector_keeps_a_running_crew_going() {
     let (mut rooms, manager, worker) = paired();
     let id = rooms.0[0].id.clone();
     let helper = Chat {
         helper: worker.helper + 1,
         ..worker.clone()
     };
-    assert!(rooms.process(&helper, "a".into(), action("ask")).is_err());
-    assert!(rooms.0[0].paused);
-    assert!(rooms.process(&manager, "b".into(), action("ask")).is_err());
-    rooms.human(&id, action("resume")).unwrap();
+    rooms.process(&helper, "a".into(), action("check")).unwrap();
+    assert!(!rooms.0[0].paused);
     let (_, notices) = rooms.process(&manager, "c".into(), action("ask")).unwrap();
     assert_eq!(notices[0].target, helper);
+
+    // The user's own Pause outlasts any reconnect.
+    rooms.human(&id, action("pause")).unwrap();
+    let again = Chat {
+        helper: helper.helper + 1,
+        ..helper
+    };
+    let state = rooms
+        .process(&again, "d".into(), action("check"))
+        .unwrap()
+        .0;
+    assert_eq!(state, json!({"paused":true}));
+    assert!(rooms.process(&manager, "e".into(), action("ask")).is_err());
+    rooms.human(&id, action("resume")).unwrap();
+    assert!(!rooms.0[0].paused);
+}
+
+#[test]
+fn a_crew_the_user_paused_or_an_older_file_waits_for_resume_after_a_restart() {
+    for (paused, older) in [(true, false), (false, true), (false, false)] {
+        let folder = Folder::new();
+        let (pair, codex, claude) = paired();
+        let mut rooms = Rooms::open(folder.file());
+        rooms.0 = pair.0;
+        let id = rooms.0[0].id.clone();
+        rooms.human(&id, action("agent_starts_on")).unwrap();
+        if paused {
+            rooms.human(&id, action("pause")).unwrap();
+        }
+        rooms.save();
+        if older {
+            let mut file: Value = serde_json::from_str(&folder.text()).unwrap();
+            let room = file["rooms"][0].as_object_mut().unwrap();
+            assert_eq!(room.remove("auto_resume"), Some(json!(true)));
+            store::write(&folder.file(), file.to_string().as_bytes(), true).unwrap();
+        }
+        // A second restart before anyone returns keeps the same choice.
+        for _ in 0..2 {
+            let mut again = Rooms::open(folder.file());
+            assert_eq!(again.0[0].user_paused, paused || older);
+            again.save();
+        }
+        let mut rooms = Rooms::open(folder.file());
+        for c in [&codex, &claude] {
+            assert!(rooms.0[0].paused);
+            rooms
+                .process(&restarted(c), "back".into(), action("check"))
+                .unwrap();
+        }
+        assert_eq!(rooms.0[0].paused, paused || older);
+        // Permission to start linked apps never returns by itself.
+        assert_eq!(rooms.0[0].agent_starts, None);
+        if rooms.0[0].paused {
+            rooms.human(&id, action("resume")).unwrap();
+            assert!(!rooms.0[0].paused);
+        }
+    }
 }
 
 #[test]
@@ -1604,13 +1663,13 @@ fn shared_images_survive_a_restart_until_removed_and_private_ones_are_never_writ
 
     let mut rooms = Rooms::open(folder.file());
     let (codex, claude) = (restarted(&codex), restarted(&claude));
-    // Neither chat can open it before reconnecting and the user's Resume.
-    for caller in [&codex, &claude] {
-        assert!(rooms
-            .process(caller, "v".into(), about("view", shared))
-            .is_err());
-    }
-    rooms.human(&id, action("resume")).unwrap();
+    // Neither chat can open it before both have reconnected.
+    assert!(rooms
+        .process(&codex, "v".into(), about("view", shared))
+        .is_err());
+    rooms
+        .process(&claude, "v".into(), about("view", shared))
+        .unwrap();
     assert!(rooms
         .process(&codex, "w".into(), about("view", shared))
         .is_ok());
@@ -1933,7 +1992,7 @@ fn a_saved_task_is_not_a_start_request_after_restart() {
 }
 
 #[test]
-fn reconnect_button_only_requests_checks_from_missing_chats_and_never_resumes() {
+fn reconnect_button_only_requests_checks_from_missing_chats() {
     let (mut rooms, c, w) = paired();
     let id = rooms.0[0].id.clone();
     let hub = Hub(
@@ -1968,8 +2027,7 @@ fn reconnect_button_only_requests_checks_from_missing_chats_and_never_resumes() 
     {
         let mut r = hub.0.lock().unwrap();
         r.process(&w, "back".into(), action("check")).unwrap();
-        assert!(r.0[0].paused);
-        r.human(&id, action("resume")).unwrap();
+        assert!(!r.0[0].paused);
     }
     assert!(hub.request_checks(&id, |_, _| panic!()).is_err());
 }
@@ -2368,7 +2426,7 @@ fn a_larger_team_survives_a_restart_paused_and_older_files_still_open() {
     assert_eq!(again.0[0].members.len(), 3);
     assert_eq!(again.0[0].snapshot()["team"]["parts"][2]["entry"], entry);
     assert!(again.human(&id, window("resume")).is_err());
-    for c in [&codex, &claude, &two] {
+    for c in [&codex, &claude] {
         let c = restarted(c);
         let state = again.process(&c, "back".into(), window("check")).unwrap().0;
         assert_eq!(state, json!({"paused":true}));
@@ -2376,7 +2434,11 @@ fn a_larger_team_survives_a_restart_paused_and_older_files_still_open() {
             .process(&c, "early".into(), text("say", "", "Go"))
             .is_err());
     }
-    again.human(&id, window("resume")).unwrap();
+    let state = again
+        .process(&restarted(&two), "back".into(), window("check"))
+        .unwrap()
+        .0;
+    assert_eq!(state["team"]["state"], "active");
     assert!(again.0[0].working("claude-2"));
 
     // A changed file cannot invent seats or parts.

@@ -44,7 +44,7 @@ type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text
 export type Room = {
   id: string; goal: string; manager: Seat | "you"; lead?: Lead|null; coordinator?:AgentId|null; aliases?:Aliases; queuedSeats?:Seat[]; chat_only?: boolean; pending_apps?: App[]; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; agent_starts?: number|null; conflicts: string[];
-  paused: boolean; pending: number | null;
+  paused: boolean; user_paused?: boolean; pending: number | null;
   requests?: number[];
   mergeRequests?: MergeRequest[];
   plan?: Plan | null;
@@ -757,7 +757,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
     {waiting ? <Invitations room={room} /> : <>
       {missing.length > 0 ? <div className="rm-alert rm-reconnect">
         <div role="status"><strong>Sharing paused</strong>
-          <p>Open the same {missing.map(m => agentName(room,seat(m))).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Choose Resume once everyone is back.</p>
+          <p>Open the same {missing.map(m => agentName(room,seat(m))).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. {room.user_paused === false ? "Sharing continues when everyone is back." : "Choose Resume once everyone is back."}</p>
         </div>
         <Button size="sm" disabled={busy || requested} onClick={async()=>{
           if (await post({action:"reconnect"})) setRequested(true);
@@ -767,7 +767,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           <p>Try pasting the reconnect message into the original chat. Older connectors may need a one-time restart.</p>
           {missing.some(m => m.provider === "claude") && <p><strong>Claude Code</strong> · Where available, type <code>/mcp</code>, select <code>agent_crew</code> and choose Reconnect. Otherwise reopen Claude and return to this chat.</p>}
           {missing.some(m => m.provider === "codex") && <p><strong>Codex</strong> · If the old connector still fails, quit and reopen the desktop app once. Return to the same chat and choose Reconnect here.</p>}
-          <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this crew. Wait for me to resume sharing."/>
+          <Copy label="Copy reconnect message" value="Use the Agent Crew mission tool to check this crew."/>
         </details>
       </div> : room.paused && <div className="rm-alert">Sharing paused. Choose Resume to continue. Notices already submitted may still arrive.</div>}
       <CrewSplit open={chatOpen} compact={compact}>

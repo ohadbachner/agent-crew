@@ -139,7 +139,7 @@ function Connection({target,report,refresh,unavailable}:{
           <Button variant="secondary" size="sm" disabled={busy} onClick={()=>void configure()}>Check again</Button>
         </div>
       </details>
-      {!pending && <p>{primary?"Saved crew? Choose Reconnect, check in from the original chat, then Resume.":"To join, choose Add to crew and paste the invitation into "+name+"."}</p>}
+      {!pending && <p>{primary?"Saved crew? Choose Reconnect, then check in from the original chat.":"To join, choose Add to crew and paste the invitation into "+name+"."}</p>}
       <details>
         <summary>Refresh MCP</summary>
         <p>{guides[target].step}</p>

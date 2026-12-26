@@ -640,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_result_follows_the_same_session_after_reconnect_only_when_resumed() {
+    fn merge_result_follows_the_same_session_after_reconnect_unless_paused() {
         let (mut rooms, id) = in_flight();
         let mut caller = rooms.0[0].members[0].chat.clone();
         caller.helper += 1;
@@ -655,9 +655,10 @@ mod tests {
             )
             .unwrap();
         let room = &mut rooms.0[0];
-        assert!(room.paused);
-        assert!(room.clone().completed(&id, Err(github::CHANGED)).is_empty());
-        room.paused = false;
+        assert!(!room.paused);
+        let mut stopped = room.clone();
+        stopped.paused = true;
+        assert!(stopped.completed(&id, Err(github::CHANGED)).is_empty());
         let mut replaced = room.clone();
         replaced.members[0].chat.session.id.push('x');
         assert!(replaced.completed(&id, Err(github::CHANGED)).is_empty());

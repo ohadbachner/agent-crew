@@ -122,13 +122,22 @@ for (const { manager, codeMode = false, firstJoin, replace = false } of [
   { manager: "codex", firstJoin: "claude" }, { manager: "codex", firstJoin: "codex", codeMode: true },
   { manager: "codex", firstJoin: "codex", codeMode: true, replace: true },
 ]) {
-  const scenario = replace ? "both live clients reconnect after replacing the Agent Crew executable and stay paused" : firstJoin
+  const scenario = replace ? "both live clients reconnect after replacing the Agent Crew executable and continue by themselves" : firstJoin
     ? `App room with ${firstJoin} joining first keeps invitations private, delivers Start work and reconnects both chats`
     : manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room";
   test(scenario, { timeout: 45000 }, async (t) => {
     // Short path stays within macOS's Unix socket limit.
     const home = realpathSync(mkdtempSync("/tmp/acm-"));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
+    // Codex can still write its own database files for a moment after it exits.
+    t.after(async () => {
+      for (let tries = 0; ; tries++) {
+        try { return rmSync(home, { recursive: true, force: true }); }
+        catch (error) {
+          if (error.code !== "ENOTEMPTY" || tries >= 20) throw error;
+          await new Promise(done => setTimeout(done, 100));
+        }
+      }
+    });
     const app = replace ? join(home,"agent-crew") : binary;
     if (replace) installCopy(app);
     const env = {
@@ -143,6 +152,7 @@ for (const { manager, codeMode = false, firstJoin, replace = false } of [
       symlinkSync(execFileSync("/usr/bin/which", [cli], { encoding: "utf8" }).trim(), join(home, ".local/bin", cli));
     }
     const children = [];
+    const returned = [];
     let setup, roomId, signals;
     async function start(seed = false) {
       const hostEnv = seed ? { ...env, AGENT_CREW_TEST_CREATE_ROOM: manager, AGENT_CREW_TEST_START: "1" } : env;
@@ -438,7 +448,7 @@ for (const { manager, codeMode = false, firstJoin, replace = false } of [
               restarted.resolve();
               return { action: "check" };
             }
-            assert.deepEqual(state, { paused: true });
+            returned.push(state);
           } else {
             if (step === 1) return { action: "join", code: await invite.promise };
             if (step === 2) {
@@ -469,7 +479,7 @@ for (const { manager, codeMode = false, firstJoin, replace = false } of [
               await restarted.promise;
               return { action: "check" };
             }
-            assert.deepEqual(state, { paused: true });
+            returned.push(state);
           }
         } catch (error) {
           failure.reject(error);
@@ -506,6 +516,11 @@ approval_mode = "approve"
     try {
       await Promise.race([failure.promise, Promise.all([client("claude"), client("codex"), done.promise])]);
       for (const name of ["Claude Code", "Codex"]) assert.ok(saved().includes(name + " reconnected"));
+      // The first chat back waits. The second one continues the crew without Resume.
+      assert.equal(returned.length, 2);
+      assert.deepEqual(returned[0], { paused: true });
+      assert.equal(returned[1].goal, JSON.parse(saved()).rooms[0].goal);
+      assert.match(returned[1].recent[0].text, /reconnected\. Sharing is on\./);
     } finally {
       gates.forEach(g => g.resolve(null));
       for (const child of children) if (child.exitCode == null) child.kill("SIGKILL");

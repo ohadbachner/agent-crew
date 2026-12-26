@@ -130,6 +130,9 @@ test("update help targets only missing chats and leaves sharing under owner cont
   for (const m of room.members) m.connected = false;
   const both = show(room);
   assert.match(both, /choose Reconnect. Choose Resume once everyone is back/);
+  const automatic = show({ ...room, user_paused:false });
+  assert.match(automatic, /Sharing continues when everyone is back/);
+  assert.doesNotMatch(automatic, /Choose Resume/);
   assert.match(both, /Still waiting after an update/);
   assert.match(both, /Copy reconnect message/);
   assert.match(both, /\/mcp/);
