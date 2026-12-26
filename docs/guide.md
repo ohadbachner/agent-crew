@@ -138,8 +138,8 @@ Each app receives a separate request. The task, progress and final answer are sh
 **Let Codex and Claude start these tasks.** Under the agent cards, turn on **Codex and Claude can give tasks to Devin and Antigravity**. It is off in every new crew. Then ask in the crew chat or in either app, for example “Build this together”. Codex and Claude split the work and start each agent.
 
 - Each task appears in the chat with the name of the chat that started it. You can stop it on the agent’s card.
-- The crew can start 10 tasks, one at a time for each agent. **Reset to 10** allows more.
-- Codex and Claude can never approve an action. Devin and Antigravity still wait for you, unless you choose **Allow for this task…**.
+- Codex and Claude share 10 starts for the whole crew, one task at a time for each agent. **Reset to 10** allows more.
+- Only you can answer approval requests from Devin and Antigravity, never Codex or Claude. They wait for you unless you choose **Allow for this task…**. Each app decides what it asks about, so some actions may run without a request.
 - It needs automatic pickup, and turns off when Agent Crew restarts. Turning it off leaves running tasks alone.
 
 **Manual pickup.** The request goes to the selected app connection, which several chats may share. Confirm the intended project in that app. If there is no **New task** option after upgrading, reload its Agent Crew connector and reconnect with a fresh invitation.

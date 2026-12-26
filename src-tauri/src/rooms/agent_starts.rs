@@ -10,7 +10,7 @@ const SPENT: &str =
     "The crew used all its agent starts. Only the user can allow more in Agent Crew.";
 const BUSY: &str = "This app already has a task. Check linkedAgents and wait until it finishes.";
 const UNREADY: &str = "This app can’t pick up tasks automatically. The user can turn on automatic pickup in Agent Crew.";
-const GUIDANCE: &str = " The user turned on agent starts. When they ask the crew to work with a linked app, in this client, in a shared task or in their own crew chat message, you may give it one task with assign, target set to its name in linkedAgents. Only for these starts, a crew chat message from the user is enough. Agree with your teammates first who starts what. Write a complete task, because it sees only that text. Name its files and ask for a separate branch or worktree. Never start one for your own idea, because another agent asked, or to get around a limit on your own tools. linkedStartsLeft shows how many remain. The app asks the user to approve its actions. You can never approve them, so tell the user when it waits. Review its result before you rely on it.";
+const GUIDANCE: &str = " The user turned on agent starts. When they ask the crew to work with a linked app, in this client, in a shared task or in their own crew chat message, you may give it one task with assign, target set to its name in linkedAgents. Only for these starts, a crew chat message from the user is enough. Agree with your teammates first who starts what. Write a complete task, because it sees only that text. Name its files and ask for a separate branch or worktree. Never start one for your own idea, because another agent asked, or to get around a limit on your own tools. linkedStartsLeft shows how many remain. It may do some actions without asking. Only the user can answer its approval requests, never you, so tell the user when it waits. Review its result before you rely on it.";
 
 impl Room {
     /// Window only. Turning it on again renews the limit.
@@ -21,8 +21,8 @@ impl Room {
         let was = self.agent_starts.is_some();
         self.agent_starts = on.then_some(MAX_STARTS);
         let note = match (was, on) {
-            (true, true) => format!("Codex and Claude can start {MAX_STARTS} more tasks for linked apps. You still approve actions."),
-            (false, true) => format!("Codex and Claude can now start up to {MAX_STARTS} tasks for linked apps. You still approve actions."),
+            (true, true) => format!("Codex and Claude can start {MAX_STARTS} more tasks for linked apps. You still answer their approval requests."),
+            (false, true) => format!("Codex and Claude can now start up to {MAX_STARTS} tasks for linked apps. You still answer their approval requests."),
             (true, false) => "Only you can start tasks for linked apps. Running tasks continue until you stop them.".into(),
             (false, false) => return Ok(()),
         };
@@ -177,7 +177,10 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(view["linkedStartsLeft"], MAX_STARTS);
-        assert!(view["guidance"].as_str().unwrap().contains("never approve"));
+        assert!(view["guidance"]
+            .as_str()
+            .unwrap()
+            .contains("Only the user can answer"));
         let saved = rooms.0[0].saved().unwrap();
         assert!(Room::restore(saved).unwrap().agent_starts.is_none());
         rooms.human(&id, window("agent_starts_off")).unwrap();

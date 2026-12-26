@@ -32,7 +32,7 @@ test("Agent starts are off and name exactly who can start whom", () => {
 test("The limit stays visible and only the user can reset it", () => {
   const full = render(AgentStarts, room({ agent_starts: 10 }));
   assert.match(full, /checked/);
-  assert.match(full, /10 of 10 starts left. You still approve their actions./);
+  assert.match(full, /10 of 10 starts left. You still answer their approval requests./);
   assert.doesNotMatch(full, /Reset/);
   const none = render(AgentStarts, room({ agent_starts: 0 }));
   assert.match(none, /No starts left/);

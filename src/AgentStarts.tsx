@@ -21,7 +21,7 @@ export function AgentStarts({room, disabled, post}: {room:Room; disabled:boolean
       <span>{list(chats)} can give tasks to {list(apps) || "linked apps"}</span>
     </label>
     <small role="status">{!on ? "Off. Only you start their tasks."
-      : left ? left + " of " + LIMIT + " starts left. You still approve their actions."
+      : left ? left + " of " + LIMIT + " starts left. You still answer their approval requests."
       : "No starts left."}</small>
     {on && left < LIMIT && <Button size="sm" variant="secondary" disabled={disabled}
       onClick={() => post({action:"agent_starts_on"})}>Reset to {LIMIT}</Button>}
