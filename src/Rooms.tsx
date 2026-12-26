@@ -23,6 +23,7 @@ import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges"
 import { reviewContext } from "./ReviewPeople";
 import { AutomaticApprovals } from "./AutomaticTasks";
 import { TaskAllowances } from "./TaskApproval";
+import { AgentStarts, type AgentStartEdit } from "./AgentStarts";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
@@ -40,7 +41,7 @@ type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: strin
 type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: (Seat | App)[]; app?: App; image?: RoomImage };
 export type Room = {
   id: string; goal: string; manager: Seat | "you"; lead?: Lead|null; coordinator?:AgentId|null; aliases?:Aliases; queuedSeats?:Seat[]; chat_only?: boolean; pending_apps?: App[]; members: Member[]; entries: Entry[];
-  architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
+  architect: Chat | null; architect_code: string | null; delegate: boolean; agent_starts?: number|null; conflicts: string[];
   paused: boolean; pending: number | null;
   requests?: number[];
   mergeRequests?: MergeRequest[];
@@ -59,7 +60,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "reconnect" } |
+type Action = AgentStartEdit | RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -427,6 +428,7 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
       {room.members.map((m,i) => <Person key={draftKey(room, seat(m))} inActivity={!!rows[i].report} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
       {room.links && <InviteApps room={room} newTask={newTask} links={room.links} ready={ready} disabled={disabled} post={post}/>}
     </div>
+    <AgentStarts room={room} disabled={disabled} post={post}/>
     {!room.chat_only && <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
         <span role="status">{connectionLabel(room)}</span>
@@ -502,7 +504,7 @@ function receipt(room:Room,entry: Entry) {
 }
 
 function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
-  if (entry.kind==="linked_work" && entry.from==="you")
+  if (entry.kind==="linked_work")
     return <small>{workLabel(entry.delivery)}</small>;
   if (entry.kind === "work" && entry.from === "you") {
     return <div className="rm-receipts">{room.members.map(member=>{
@@ -827,7 +829,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           }}>
           <span className="rm-avatar">{e.app && e.kind === "linked_reply" ? <AppName target={e.app} size={17} iconOnly/> : e.kind === "linked_update" ? "↗" : e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(providerOf(e.from),17)}</span>
           <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? reportAuthor(room,e) : e.kind === "linked_reply" && e.app ? entryName(room,e.app,e.id) : entryName(room,e.from,e.id)}</strong>
-            {e.from === "you" && e.app && <span>→ {entryName(room,e.app,e.id)}</span>}
+            {(e.from === "you" || e.kind === "linked_work") && e.app && <span>→ {entryName(room,e.app,e.id)}</span>}
             {e.to !== "both" && <span>→ {entryName(room,e.to,e.id)}</span>}
             {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
             {e.kind==="plan" ? <small>Crew plan</small> : kinds[e.kind] && <small>{kinds[e.kind]}</small>}
