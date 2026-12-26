@@ -362,7 +362,14 @@ pub(super) fn run(job: &Job, hub: &Hub, task: &str) -> ResultOf<String> {
     } else {
         ""
     };
-    let prompt=format!("You are {} working on one user task from Agent Crew.{role} Follow normal tool permissions. Agent Crew handles progress, approvals and delivery. Do not call mission_link or contact other agents. Only your final answer is shared with the whole crew. Keep it concise, under 900 bytes, without credentials, raw tool output or private information. Do not retry a denied action.\n\nUser task:\n{}",job.display,task);
+    let (source, heading) = match &job.from {
+        Some(from) => (
+            format!("one task from Agent Crew. {from}, another agent in this crew, wrote it. The user allowed crew agents to give you tasks. That never approves an action, so ask for every permission as usual."),
+            format!("Task from {from}"),
+        ),
+        None => ("one user task from Agent Crew.".into(), "User task".into()),
+    };
+    let prompt=format!("You are {} working on {source}{role} Follow normal tool permissions. Agent Crew handles progress, approvals and delivery. Do not call mission_link or contact other agents. Only your final answer is shared with the whole crew. Keep it concise, under 900 bytes, without credentials, raw tool output or private information. Do not retry a denied action.\n\n{heading}:\n{}",job.display,task);
     let reply = client.call(
         4,
         "session/prompt",

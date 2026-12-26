@@ -1,5 +1,6 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod agent_starts;
 mod automatic;
 mod brief;
 mod codex_call;
@@ -208,6 +209,7 @@ impl Hub {
             current,
         )?;
         let requesting_merge = action.action == "request_merge";
+        let jobs;
         let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
             if recovery.is_some_and(|seat| !seat.allows(&rooms, chat, &action.action)) {
@@ -221,6 +223,7 @@ impl Hub {
             rooms.mark_tool(chat, current);
             rooms.save();
             let (result, notices) = outcome?;
+            jobs = automatic::agent_jobs(&mut rooms, chat);
             let tidy = rooms
                 .0
                 .iter()
@@ -228,6 +231,9 @@ impl Hub {
                 .map(|r| r.id.clone());
             (result, notices, tidy)
         };
+        for job in jobs {
+            job.launch(self.clone());
+        }
         if requesting_merge {
             self.start_merge_lookup(chat);
         }

@@ -5,13 +5,13 @@ import { PickupSetting } from "./AutomaticTasks";
 import { Button } from "./affect/button";
 import { apps, appIds, Copy, AppName, type App } from "./LinkedApps";
 import { linkedStatus, lastLinkedTask, workLabel } from "./linkedWork";
-import { chatLinks,agentName,coordinator } from "./roomTeam";
+import { chatLinks,agentName,coordinator,type Seat } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export type AppLink = {
   app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
   automatic?:string|null; chatConnected?:boolean;
-  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
+  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean;by?:Seat|"you"}|null};
   lastSeen: number; sinceEntry: number; cardRevision?:number; task?: string | null; chatSince?: number | null;
 };
 // A runner can keep its task history when a different optional chat joins.

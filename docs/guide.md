@@ -135,6 +135,13 @@ Each app receives a separate request. The task, progress and final answer are sh
 4. Watch **Now**. A provider permission request shows the agent, task, action and folder. **Allow once** covers one request. Even a file search can trigger another prompt. **Allow for this task…** asks you to confirm, then stops asking for that one agent and task. The agent can then run any command its provider allows, including changing or deleting files outside the folder. **Now** keeps the count and the latest 20 actions. **Ask each time** turns it off. It also ends when the task ends, or when you stop it, pause the crew or restart the app. **Deny** refuses that action. **Stop task** on the request ends the run without approving it. The provider’s own rules still apply, including edits Devin Code mode can make without asking. Agent Crew never selects a permanent permission with the provider. Details stay in the local prompt. A generic decision and the agent’s answer are shared.
 5. **Stop task** ends the local session. A pause, disconnect or restart clears pending decisions. A request expires after 30 minutes and a turn has a two-hour limit. Stopping cannot undo completed actions. Resume the crew and send a fresh task after a restart. The pickup setting and folder are saved. Automatic pickup applies to tasks, while ordinary chat still needs an MCP connection.
 
+**Let Codex and Claude start these tasks.** Under the agent cards, turn on **Codex and Claude can give tasks to Devin and Antigravity**. It is off in every new crew. Then ask in the crew chat or in either app, for example “Build this together”. Codex and Claude split the work and start each agent.
+
+- Each task appears in the chat with the name of the chat that started it. You can stop it on the agent’s card.
+- The crew can start 10 tasks, one at a time for each agent. **Reset to 10** allows more.
+- Codex and Claude can never approve an action. Devin and Antigravity still wait for you, unless you choose **Allow for this task…**.
+- It needs automatic pickup, and turns off when Agent Crew restarts. Turning it off leaves running tasks alone.
+
 **Manual pickup.** The request goes to the selected app connection, which several chats may share. Confirm the intended project in that app. If there is no **New task** option after upgrading, reload its Agent Crew connector and reconnect with a fresh invitation.
 
 - **Awaiting pickup** means the app has not collected the request. Choose **Copy pickup** and paste into the intended chat if it’s idle. You can also use **Listen for the next task or message** before sending. The `wait` call listens for up to 40 seconds. It ends on a message, task or timeout. The connection’s heartbeat checks availability only.

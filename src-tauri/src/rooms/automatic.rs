@@ -1,4 +1,5 @@
-//! Only a local Start action can dispatch an ACP turn. The link's MCP process
+//! Only a local Start action, or a crew chat within the owner's switch in
+//! agent_starts.rs, can dispatch an ACP turn. The link's MCP process
 //! can still share chat, but never sees the turn's permission requests.
 use super::{
     links::App,
@@ -104,7 +105,7 @@ pub(super) struct Permission {
     answer: Option<bool>,
 }
 impl Permission {
-    fn new(detail: String) -> Self {
+    pub(super) fn new(detail: String) -> Self {
         Self {
             token: format!("{:032x}", rand::random::<u128>()),
             detail,
@@ -248,6 +249,8 @@ pub(super) struct Job {
     folder: PathBuf,
     display: String,
     coordinator: bool,
+    /// The crew chat that gave this task, or none when the user did.
+    from: Option<String>,
 }
 
 // Collect only the selected tasks from this successful window action, while
@@ -259,16 +262,43 @@ pub(super) fn jobs(rooms: &Rooms, id: &str, targets: &[(String, String)]) -> Vec
     room.links
         .iter()
         .filter(|l| l.work.pending() && targets.iter().any(|(a, _)| l.is(a)))
-        .filter_map(|l| {
-            Some(Job {
-                room: id.into(),
-                app: l.seat.app,
-                coordinator: room.coordinates(json!(l.seat.app).as_str().unwrap()),
-                display: room.agent_label(json!(l.seat.app).as_str().unwrap()),
-                id: l.work.entry()?,
-                folder: l.seat.automatic.clone()?,
-            })
-        })
+        .filter_map(|l| job(room, l))
+        .collect()
+}
+
+fn job(room: &Room, l: &super::links::Link) -> Option<Job> {
+    let name = json!(l.seat.app).as_str()?.to_owned();
+    Some(Job {
+        room: room.id.clone(),
+        app: l.seat.app,
+        coordinator: room.coordinates(&name),
+        display: room.agent_label(&name),
+        id: l.work.entry()?,
+        folder: l.seat.automatic.clone()?,
+        from: l
+            .work
+            .by()
+            .filter(|by| *by != "you")
+            .map(|by| room.agent_label(by)),
+    })
+}
+
+/// Tasks a crew chat just started. Each one is handed out once, so a repeated
+/// call or a later action can never launch it again.
+pub(super) fn agent_jobs(rooms: &mut Rooms, chat: &Chat) -> Vec<Job> {
+    let Some(room) = rooms
+        .0
+        .iter_mut()
+        .find(|r| !r.paused && r.members.iter().any(|m| m.chat == *chat))
+    else {
+        return vec![];
+    };
+    let started: Vec<_> = (0..room.links.len())
+        .filter(|i| room.links[*i].work.take_launch())
+        .collect();
+    started
+        .into_iter()
+        .filter_map(|i| job(room, &room.links[i]))
         .collect()
 }
 
@@ -370,8 +400,11 @@ impl Job {
             Err(msg) => ("failed", msg.to_string()),
         };
         self.report(r, &text);
+        let notices = r.tell_starter(i);
         r.end_link_work(i, status);
         rooms.save();
+        drop(rooms);
+        hub.dispatch(notices);
     }
     pub(super) fn launch(self, hub: Hub) {
         let task = self.clone();

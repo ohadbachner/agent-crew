@@ -46,7 +46,7 @@ export function AutomaticApprovals({room,disabled,post}: Props & {room:Room}) {
       action,target,reply_to:task.id,code:permission.token,
     });
     return [<section key={permission.token} className="rm-auto-approval" aria-label={agentName(room,target)+" approval"}>
-      <header><strong><AppName target={target} size={18} iconOnly/>{agentName(room,target)}</strong><span>Approval needed · Task #{task.id}{permission.secondsLeft!=null && " · "+(permission.secondsLeft<60?permission.secondsLeft+"s":Math.ceil(permission.secondsLeft/60)+" min")+" left"}</span></header>
+      <header><strong><AppName target={target} size={18} iconOnly/>{agentName(room,target)}</strong><span>Approval needed · Task #{task.id}{task.by && task.by!=="you" && " from "+agentName(room,task.by)}{permission.secondsLeft!=null && " · "+(permission.secondsLeft<60?permission.secondsLeft+"s":Math.ceil(permission.secondsLeft/60)+" min")+" left"}</span></header>
       {task.text.length > 100
         ? <details><summary>Task details</summary><p>{task.text}</p></details>
         : <p>{task.text}</p>}
