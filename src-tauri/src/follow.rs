@@ -1,8 +1,8 @@
 //! Keeps the side panel attached to the Claude or Codex window in use.
 //!
 //! macOS lists the position and app name of open windows without a permission
-//! prompt. Titles and contents are never requested, so the panel does not know
-//! which chat is open.
+//! prompt. Geometry uses neither titles nor contents. Optional conversation
+//! matching is isolated in rooms/panel_chat.rs.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rect {
@@ -36,6 +36,7 @@ const TITLE_BAR: f64 = 52.0;
 
 #[derive(Clone, Debug)]
 struct Window {
+    pid: i32,
     owner: String,
     own: bool,
     rect: Rect,
@@ -209,12 +210,23 @@ fn windows() -> Vec<Window> {
                 return None;
             }
             Some(Window {
+                pid: number("kCGWindowOwnerPID")?.try_into().ok()?,
                 owner: get("kCGWindowOwnerName")?.downcast::<CFString>()?.to_string(),
                 own: number("kCGWindowOwnerPID")? == own,
                 rect,
             })
         })
         .collect()
+}
+
+/// Do not infer focus from a session's last message. Only inspect the same
+/// host window that geometry chose, and reject ambiguous overlapping windows.
+#[cfg(target_os = "macos")]
+pub(crate) fn chat_host() -> Option<(i32, Rect)> {
+    let list = windows();
+    let Front::Host(rect) = front(&list) else { return None };
+    let host = list.iter().find(|w| w.rect == rect && HOSTS.contains(&w.owner.as_str()))?;
+    Some((host.pid, rect))
 }
 
 /// The agent window to attach to right now, for a panel that is just opening.
@@ -262,7 +274,7 @@ mod tests {
         Rect { x, y, w, h }
     }
     fn window(owner: &str, rect: Rect) -> Window {
-        Window { owner: owner.into(), own: owner == "Agent Crew", rect }
+        Window { pid: 1, owner: owner.into(), own: owner == "Agent Crew", rect }
     }
 
     #[test]

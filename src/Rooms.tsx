@@ -1,3 +1,4 @@
+import { usePanelChat } from "./usePanelChat";
 import { ActivityPanel } from "./ActivityPanel";
 import {GrokBot} from "./DirectApps";
 import { ComposerTask } from "./ComposerTask";
@@ -985,7 +986,8 @@ export function RoomList({ rooms, id, open, remove }: { rooms: Room[]; id: strin
 }
 
 // A stale selection must never silently open a different conversation.
-export function selectedRoom(rooms: Room[], id: string) {
+export function selectedRoom(rooms: Room[], id: string, follow?: { id?: string }) {
+  if (follow) return rooms.find(r => r.id === follow.id);
   return id ? rooms.find(r => r.id === id) : rooms[0];
 }
 
@@ -1059,15 +1061,18 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     if (requestedRoom.id) open(requestedRoom.id);
     else setCreating(true);
   }, [requestedRoom, open]);
-  const selected = !creating && data ? selectedRoom(data.rooms, id) : undefined;
+  const follow = usePanelChat(!!classic);
+  // Never fall back to the first or last room for an unknown conversation.
+  const selected = !creating && data ? selectedRoom(data.rooms, id, follow.following ? follow.selection : undefined) : undefined;
   const missing = !creating && !!id && !!data && !selected;
   const showList = data && (data.rooms.length > 1 || (!selected && !!data.rooms.length));
   useEffect(() => {
+    if (follow.following) return;
     if (missing && previousRoom(dashboard) === id) rememberRoom("",dashboard);
     if (!selected) return;
     if (previousRoom(dashboard) !== selected.id) rememberRoom(selected.id,dashboard);
     if (!id) select(selected.id);
-  }, [selected, id, missing,dashboard]);
+  }, [selected, id, missing,dashboard,follow.following]);
   const currentId = selected?.id;
   const latestId = selected?.entries.at(-1)?.id ?? 0;
   useEffect(() => {
@@ -1097,6 +1102,9 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   };
   const send: Send = async action => {
     if (!selected || offline) throw Error();
+    if (follow.following && await call<string>("panel_chat") !== selected.id) {
+      throw "Chat changed. Check the crew before sending.";
+    }
     const current = {id: selected.id, audience: recipientSessions(selected)};
     if (action.action === "decide_merge") {
       const { request, sha, approve } = action;
@@ -1111,7 +1119,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     await refresh(()=>true);
   };
   const recentAgents = Date.now() - scannedAt < 15_000 ? agents : [];
-  if (classic) return <ActivityPanel rooms={data?.rooms} room={selected} offline={offline}
+  if (classic) return <ActivityPanel follow={follow} rooms={data?.rooms} room={selected} offline={offline}
     warning={data?.storageWarning} agents={recentAgents} open={open} send={send} classic={classic} hide={close}/>;
   const single = dashboard && !offline && selected && !showList;
   return <div className="rm" ref={top} data-single={!!single}>

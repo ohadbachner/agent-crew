@@ -75,3 +75,15 @@ test("Activity follows leadership and only labels verified requests Review",()=>
   r.paused=true;
   assert.ok(rows().every(x=>x.tone==="quiet" && x.label==="Paused"));
 });
+
+test("Follow active chat overrides manual selection without a fallback for unknown chats", async()=>{
+  const {selectedRoom}=await server.ssrLoadModule("/src/Rooms.tsx");
+  const a=sample(), b={...sample(),id:"other"};
+  const rooms=[a,b];
+  assert.equal(selectedRoom(rooms,a.id,{id:b.id}),b);
+  assert.equal(selectedRoom(rooms,b.id,{id:a.id}),a);
+  assert.equal(selectedRoom(rooms,a.id,{}),undefined);
+  assert.equal(selectedRoom(rooms,"",{id:"removed"}),undefined);
+  assert.equal(selectedRoom(rooms,a.id),a);
+  assert.notEqual(model.panelAudience(a),model.panelAudience(b));
+});

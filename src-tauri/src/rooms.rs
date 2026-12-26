@@ -19,6 +19,7 @@ pub use links::stdio as link_stdio;
 mod merge_github;
 pub mod merge_review;
 pub mod merges;
+pub mod panel_chat;
 mod pipeline;
 mod plan;
 mod recovery;

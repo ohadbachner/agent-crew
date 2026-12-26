@@ -52,7 +52,7 @@ export function activityRows(room: Room, agents: Agent[], requests: Request[]): 
 
 // Even public drafts belong to the audience the user saw when typing.
 export function panelAudience(room: Room) {
-  return JSON.stringify([audience(room),recipientSessions(room)]);
+  return JSON.stringify([room.id,audience(room),recipientSessions(room)]);
 }
 export function chatLabel(room: Room, target: Recipient) {
   if (target === "both") return "Everyone";

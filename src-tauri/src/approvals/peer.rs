@@ -68,7 +68,7 @@ pub fn connected(socket: &UnixStream) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn executable(pid: i32) -> Option<PathBuf> {
+pub(crate) fn executable(pid: i32) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     let mut bytes = [0u8; 4096];
     let len = unsafe { libc::proc_pidpath(pid, bytes.as_mut_ptr().cast(), bytes.len() as u32) };

@@ -18,6 +18,7 @@ import "./activity.css";
 
 const EDGE = "agentCrew.panelEdge";
 type Props = {
+  follow: ReturnType<typeof import("./usePanelChat").usePanelChat>;
   rooms?: Room[]; room?: Room; agents: Agent[]; offline: boolean; warning?: string | null;
   open: (id: string) => void; send: Send; classic: () => void; hide: () => void;
 };
@@ -83,7 +84,7 @@ function Conversation({room,recipient,back}: {room: Room; recipient: Recipient; 
   </section>;
 }
 
-export function ActivityPanel({ rooms, room, agents, offline, warning, open, send, classic, hide }: Props) {
+export function ActivityPanel({ follow, rooms, room, agents, offline, warning, open, send, classic, hide }: Props) {
   const [{top,folded}, resize] = useState(measure);
   const [view, show] = useState<View>("activity");
   const [detail, inspect] = useState<Row["id"]>();
@@ -97,6 +98,7 @@ export function ActivityPanel({ rooms, room, agents, offline, warning, open, sen
   const input = useRef<HTMLTextAreaElement>(null);
   const roster = room && panelAudience(room);
   const previous = useRef(roster);
+  const previousRoom = useRef(room?.id);
   const rows = room && !offline ? activityRows(room,agents,approvals) : [];
   const selected = rows.find(r=>r.id===detail);
   const recipients = room ? targets(room) : [];
@@ -137,12 +139,15 @@ export function ActivityPanel({ rooms, room, agents, offline, warning, open, sen
     if (previous.current !== roster) {
       if (previous.current) {
         input.current?.blur();
-        screen("activity");
+        // Keep the shared conversation visible across chats. Private targets
+        // and task confirmations always belong to the previous roster.
+        if (view !== "menu" && !(follow.following && view === "chat" && previousRoom.current !== room?.id)) screen("activity");
         if (start || (room && !recipients.includes(recipient))) fail("Crew changed. Check recipients.");
       }
       review(undefined);
       choose("both");
       previous.current = roster;
+      previousRoom.current = room?.id;
     }
   },[rooms,roster]);
   function change(value:string) {
@@ -174,7 +179,7 @@ export function ActivityPanel({ rooms, room, agents, offline, warning, open, sen
     if (canChat && text.trim()) void post({action:"message",target:recipient,text});
   }
   const empty = offline ? "Can’t reach crews" : !rooms ? "Checking crews…" : !room ?
-    rooms.length ? "Choose a crew" : "New crew" : !rows.length ? "Invite agents" : "";
+    follow.following ? follow.selection.hint ?? "No crew for this chat" : rooms.length ? "Choose a crew" : "New crew" : !rows.length ? "Invite agents" : "";
   const menu = view==="menu" && !folded;
   const chat = view==="chat" && !folded;
   return <main className="activity-panel" aria-label="Crew activity" data-top={top} data-fold={folded}>
@@ -197,6 +202,9 @@ export function ActivityPanel({ rooms, room, agents, offline, warning, open, sen
       <label>Position<select aria-label="Panel position" value={top?"top":"right"} onChange={e=>void position(e.target.value==="top"?"top":"right")}>
         <option value="right">Right</option><option value="top">Top</option>
       </select></label>
+      <label>Follow active chat<input type="checkbox" checked={follow.following} disabled={busy}
+        onChange={e=>follow.toggle(e.target.checked)}/></label>
+      <small>Uses macOS Accessibility to match the open chat to its crew on this Mac.</small>
       <button onClick={dashboard}>Open dashboard ↗</button>
       <button disabled={dirty} title={dirty?"Finish drafts first":undefined} onClick={classic}>Classic panel</button>
       <button onClick={hide}>Hide panel</button>
@@ -206,7 +214,7 @@ export function ActivityPanel({ rooms, room, agents, offline, warning, open, sen
       {recentSteps(room,agents).filter(s=>s.provider===selected.id).slice(0,3).map((s,i)=><p key={i}>{s.label}</p>)}
       {recipients.includes(selected.id) && <button disabled={busy} onClick={()=>{choose(selected.id); screen("chat"); input.current?.focus();}}>Message</button>}
       <button onClick={dashboard}>Open crew ↗</button>
-    </section> : empty ? <button className="ap-empty" disabled={!rooms} onClick={folded?fold:dashboard}>{folded?"…":empty}</button> :
+    </section> : empty ? <button className="ap-empty" disabled={!rooms} onClick={folded?fold:follow.following ? ()=>screen("menu") : dashboard}>{folded?"…":empty}</button> :
     <div className="ap-tree" data-led={rows[0]?.lead}>
       {rows.map(row=><Person key={row.id} row={row} click={()=>{
         if (row.tone==="review") return dashboard();
@@ -218,10 +226,11 @@ export function ActivityPanel({ rooms, room, agents, offline, warning, open, sen
       {(error || warning) && <div className="ap-alert" role="alert">{error || warning}</div>}
       {!!rooms?.length && <div className="ap-crew">
         <select disabled={busy} aria-label="Crew" title={room?.goal} value={room?.id??""}
-          onChange={e=>{screen("activity"); open(e.target.value);}}>
+          onChange={e=>{if (follow.following) follow.toggle(false); screen("activity"); open(e.target.value);}}>
           {!room && <option value="" disabled>Choose a crew</option>}
           {rooms.map(r=><option key={r.id} value={r.id}>{r.goal}</option>)}
         </select>
+        {follow.following && <button className="ap-follow" title="Following active chat. Choosing a crew switches to manual." aria-label="Following active chat" onClick={()=>screen("menu")}>◎</button>}
         <button onClick={dashboard} aria-label="Open crew in dashboard" title="Open crew in dashboard">↗</button>
       </div>}
       {room && !menu && (available ? <>

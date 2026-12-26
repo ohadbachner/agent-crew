@@ -203,3 +203,6 @@
   [data-top=false] .ap-controls { grid-template-columns:1fr; }
   [data-top=false] .ap-tabs { margin:5px 5px 0; }
 }
+.ap-menu small { color:var(--muted); padding:4px 6px; line-height:1.4; }
+.ap-menu input { accent-color:var(--accent); }
+.activity-panel .ap-follow { color:var(--accent); font-size:16px; }
