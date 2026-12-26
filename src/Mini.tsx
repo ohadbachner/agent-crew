@@ -35,6 +35,7 @@ function ago(ms: number) {
 }
 
 export default function Mini() {
+  const [classic, setClassic] = useState(false);
   const [page, setPage] = useState<Page>("rooms");
   const [roomId, setRoomId] = useState<string | null>(null);
   const [expandFailed, setExpandFailed] = useState(false);
@@ -138,8 +139,11 @@ export default function Mini() {
     body.current?.scrollTo(0, 0);
   }
 
+  if (!classic) return <Rooms agents={agents ?? []} scannedAt={snapshot?.scannedAt ?? 0}
+    close={hide} onRoomChange={setRoomId} classic={() => setClassic(true)}/>;
   return (
     <div className="mini">
+      <button className="ap-back" disabled={sending} onClick={() => setClassic(false)}>‹ Activity</button>
       <header className="mini__bar" data-tauri-drag-region>
         <SegmentedControl<Mode | "rooms">
           size="sm"

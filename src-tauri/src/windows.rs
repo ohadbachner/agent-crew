@@ -1,9 +1,19 @@
 //! The side panel ("mini" window), the menu bar icon and the ⌥⌘J shortcut.
 
+use crate::follow::{self, Edge, Rect};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Monitor, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, Runtime, WebviewWindow};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+/// The user opened the panel. It can still be hidden while another app is used.
+static OPEN: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn panel_open() -> bool {
+    OPEN.load(Ordering::Relaxed)
+}
 
 const TRAY_ID: &str = "agent-crew";
 
@@ -83,7 +93,112 @@ fn show_edge<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Where the panel is attached, and the user's own choice to fold or open it.
+/// The choice lasts until the window gains or loses room for an open panel.
+struct Dock {
+    host: Option<Rect>,
+    tight: bool,
+    folded: Option<bool>,
+    edge: Edge,
+}
+static DOCK: Mutex<Dock> = Mutex::new(Dock {
+    host: None,
+    tight: false,
+    folded: None,
+    edge: Edge::Right,
+});
+
+/// Shows the panel next to a window without taking the keyboard from it.
+pub(crate) fn attach_panel<R: Runtime>(app: &AppHandle<R>, host: Rect) {
+    let Some(panel) = app.get_webview_window("mini") else { return };
+    let centre = (host.x + host.w / 2.0, host.y + host.h / 2.0);
+    let Ok(Some(monitor)) = panel.monitor_from_point(centre.0, centre.1) else { return };
+    let area = monitor.work_area();
+    let at = area.position.to_logical::<f64>(monitor.scale_factor());
+    let room = area.size.to_logical::<f64>(monitor.scale_factor());
+    let area = Rect { x: at.x, y: at.y, w: room.width, h: room.height };
+    let to = {
+        let mut dock = DOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tight = follow::no_room(host, area, dock.edge);
+        if dock.host.is_some() && dock.tight != tight {
+            dock.folded = None;
+        }
+        (dock.host, dock.tight) = (Some(host), tight);
+        follow::attach(host, area, dock.edge, dock.folded)
+    };
+    let _ = panel.set_size(LogicalSize::new(to.w, to.h));
+    let _ = panel.set_position(LogicalPosition::new(to.x, to.y));
+    // The user may have closed it since this check began.
+    if panel_open() && !panel.is_visible().unwrap_or(true) && panel.show().is_ok() {
+        if let Some(edge) = app.get_webview_window("edge") { let _ = edge.hide(); }
+    }
+}
+
+/// The fold button in the panel. The page picks its layout from its own size.
+#[tauri::command]
+pub fn fold_panel(window: WebviewWindow, folded: bool) {
+    if window.label() != "mini" { return; }
+    DOCK.lock().unwrap_or_else(|e| e.into_inner()).folded = Some(folded);
+    refit(&window);
+}
+
+/// Which side of the agent window the panel sits on. Changing it drops the fold
+/// choice, because the other side has its own amount of room.
+#[tauri::command]
+pub fn set_panel_edge(window: WebviewWindow, edge: String) -> Result<(), String> {
+    if window.label() != "mini" { return Err("Only the side panel can move itself.".into()); }
+    let edge = Edge::parse(&edge).ok_or("Choose top or right.")?;
+    {
+        let mut dock = DOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if dock.edge == edge { return Ok(()); }
+        (dock.edge, dock.folded) = (edge, None);
+    }
+    refit(&window);
+    Ok(())
+}
+
+fn refit<R: Runtime>(panel: &WebviewWindow<R>) {
+    let host = DOCK.lock().unwrap_or_else(|e| e.into_inner()).host;
+    match host {
+        Some(host) => attach_panel(panel.app_handle(), host),
+        None => alone(panel),
+    }
+}
+
+/// No Claude or Codex window to attach to: the panel sits at the screen edge.
+fn alone<R: Runtime>(panel: &WebviewWindow<R>) {
+    let (edge, folded) = {
+        let dock = DOCK.lock().unwrap_or_else(|e| e.into_inner());
+        (dock.edge, dock.folded.unwrap_or(false))
+    };
+    let (w, h) = match edge {
+        Edge::Right => (if folded { follow::FOLDED } else { follow::OPEN }, 780.0),
+        Edge::Top => (follow::TOP_INSET, if folded { follow::TOP_FOLDED } else { follow::TOP_OPEN }),
+    };
+    let _ = panel.set_size(LogicalSize::new(w, h));
+    dock(panel);
+    if edge == Edge::Top {
+        if let Ok(Some(monitor)) = panel.current_monitor() {
+            let scale = monitor.scale_factor();
+            let area = monitor.work_area();
+            let at = area.position.to_logical::<f64>(scale);
+            let room = area.size.to_logical::<f64>(scale);
+            let _ = panel.set_position(LogicalPosition::new(at.x + (room.width - w) / 2.0, at.y));
+        }
+    }
+}
+
+/// Another app covers Claude and Codex. The panel returns with them.
+pub(crate) fn detach_panel<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(panel) = app.get_webview_window("mini") {
+        let _ = panel.hide();
+    }
+    show_edge(app);
+}
+
 pub fn collapse<R: Runtime>(app: &AppHandle<R>) {
+    OPEN.store(false, Ordering::Relaxed);
+    DOCK.lock().unwrap_or_else(|e| e.into_inner()).host = None;
     if let Some(panel) = app.get_webview_window("mini") {
         let _ = panel.hide();
     }
@@ -95,8 +210,13 @@ pub fn toggle_mini<R: Runtime>(app: &AppHandle<R>) {
     if w.is_visible().unwrap_or(false) {
         collapse(app);
     } else {
-        dock(&w);
+        if let Some(host) = follow::host() {
+            attach_panel(app, host);
+        } else {
+            alone(&w);
+        }
         if w.show().is_ok() {
+            OPEN.store(true, Ordering::Relaxed);
             if let Some(edge) = app.get_webview_window("edge") { let _ = edge.hide(); }
             let _ = w.set_focus();
         }

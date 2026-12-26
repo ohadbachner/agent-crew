@@ -1,3 +1,4 @@
+import { ActivityPanel } from "./ActivityPanel";
 import {GrokBot} from "./DirectApps";
 import { ComposerTask } from "./ComposerTask";
 import { DeleteCrew, TrashIcon, isMerging, mergeWait } from "./DeleteCrew";
@@ -73,7 +74,7 @@ type Action = AgentStartEdit | RosterEdit | GroupEdit | LinkEdit | MergeDecision
   { action: "cancel" | "remove_image"; reply_to: number } |
   { action: "message"; text: string; target: Recipient; image?: string } |
   { action: "handoff"; file: string; target: Seat };
-type Send = (action: Action) => Promise<void>;
+export type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
 const kinds: Record<string, string> = { linked_work:"New task", subcrew:"Subcrew plan", linked_update:"Linked app report", linked_reply:"Reply", link_chat:"Linked app chat", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
@@ -1011,8 +1012,9 @@ type RoomsProps = {
   requestedRoom?: RoomRequest;
   onRoomChange?: (id: string | null) => void;
   dashboard?: boolean;
+  classic?: () => void;
 };
-export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, dashboard }: RoomsProps) {
+export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, dashboard, classic }: RoomsProps) {
   const [data, setData] = useState<Snapshot>();
   const [offline, setOffline] = useState(false);
   const [id, select] = useState(() => requestedRoom?.id ?? previousRoom(dashboard));
@@ -1093,6 +1095,24 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     if (previousRoom(dashboard) === room.id) rememberRoom("",dashboard);
     select(previous => previous === room.id ? "" : previous);
   };
+  const send: Send = async action => {
+    if (!selected || offline) throw Error();
+    const current = {id: selected.id, audience: recipientSessions(selected)};
+    if (action.action === "decide_merge") {
+      const { request, sha, approve } = action;
+      await call("mission_decide_merge", { ...current, request, sha, approve });
+    } else if (action.action === "message" && action.image) {
+      await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
+    } else {
+      const link = "target" in action ? selected.links?.find(l=>l.app===action.target) : undefined;
+      const linkRevision = linkCardRevision(link);
+      await call("mission_action", { ...current, linkRevision, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
+    }
+    await refresh(()=>true);
+  };
+  const recentAgents = Date.now() - scannedAt < 15_000 ? agents : [];
+  if (classic) return <ActivityPanel rooms={data?.rooms} room={selected} offline={offline}
+    warning={data?.storageWarning} agents={recentAgents} open={open} send={send} classic={classic} hide={close}/>;
   const single = dashboard && !offline && selected && !showList;
   return <div className="rm" ref={top} data-single={!!single}>
     {!single && <header className="rm-title">
@@ -1111,20 +1131,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking crews…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open} remove={setDeleting}/>}
-        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} onDelete={() => setDeleting(selected.id)} agents={Date.now() - scannedAt < 15_000 ? agents : []} send={async action => {
-          const current = {id: selected.id, audience: recipientSessions(selected)};
-          if (action.action === "decide_merge") {
-            const { request, sha, approve } = action;
-            await call("mission_decide_merge", { ...current, request, sha, approve });
-          } else if (action.action === "message" && action.image) {
-            await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
-          } else {
-            const link = "target" in action ? selected.links?.find(l=>l.app===action.target) : undefined;
-            const linkRevision = linkCardRevision(link);
-            await call("mission_action", { ...current, linkRevision, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
-          }
-          await refresh(()=>true);
-        }}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
+        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} onDelete={() => setDeleting(selected.id)} agents={recentAgents} send={send}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
       </div>}
   </div>;
 }

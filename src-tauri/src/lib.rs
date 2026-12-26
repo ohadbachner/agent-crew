@@ -3,6 +3,7 @@ mod claude;
 mod codex;
 mod cursor;
 mod daily;
+mod follow;
 mod local;
 mod linear;
 mod model;
@@ -192,6 +193,8 @@ pub fn run() {
         .manage(rooms::Hub::default())
         .setup(|app| {
             windows::setup(app.handle())?;
+            #[cfg(target_os = "macos")]
+            follow::start(app.handle());
             approvals::listen(app.handle());
             rooms::listen(app.handle());
             Ok(())
@@ -209,7 +212,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, open_main, set_tray_status,
+            get_crew, daily::daily_report, get_sources, app_icon, toggle_mini, windows::move_edge, windows::fold_panel, windows::set_panel_edge, open_main, set_tray_status,
             rooms::tracking::linear_tracking, rooms::tracking::track_room,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             rooms::merge_review::mission_merge_review,

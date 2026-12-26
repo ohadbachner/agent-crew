@@ -45,10 +45,12 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
   </section>;
 }
 
-export function StartWork({room, initial, busy, error, close, start}: {
+export function StartWork({room, initial, busy, error, close, start, bar, expand}: {
+  bar?: boolean; expand?: () => void;
   room: Room; initial: {target: Target | ""; linked?:LinkedTarget[]; text: string}; busy: boolean; error: string;
   close: () => void; start: (choice: WorkChoice, text: string) => Promise<void>;
 }) {
+  const [confirm, setConfirm] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
   const [target, choose] = useState(initial.target);
   const [linked, setLinked] = useState<LinkedTarget[]>(initial.linked ?? []);
@@ -70,9 +72,13 @@ export function StartWork({room, initial, busy, error, close, start}: {
     dialog.querySelector("textarea")?.focus();
     return () => dialog.close();
   }, []);
+  const ready = !busy && !blocked && !waiting && !invalid && !!clean && !problem && !!participants.length;
+  const editing = bar && !confirm;
   return <dialog ref={modal} className="rm-start-work" aria-label="Start work" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+    {expand ? <button onClick={expand} aria-label="Expand task">↗</button> : <>
     <h2>Start work</h2>
-    <small>{room.goal}{room.members[0]?.cwd && " · "+room.members[0].cwd}</small>
+    {!bar && <small>{room.goal}{room.members[0]?.cwd && " · "+room.members[0].cwd}</small>}
+    {(!bar || editing) && <>
     <fieldset disabled={busy}>
       <legend>Who should start?</legend>
       <div>{!room.chat_only && (["both", ...room.members.map(seat)] as Target[]).map(p =>
@@ -92,21 +98,31 @@ export function StartWork({room, initial, busy, error, close, start}: {
       <textarea disabled={busy} value={text} onChange={e=>change(e.target.value)} rows={3}
         placeholder="For example, check the checkout totals and report any differences."/>
     </label>
+    </>}
+    <div className="rm-audience-check">
+    {bar && <strong>{room.goal}{room.members[0]?.cwd && " · "+room.members[0].cwd}</strong>}
+    {bar && confirm && <p>{clean}</p>}
+    {!editing && <>
     <small aria-live="polite">{participants.length ? "Shared with the crew. Sending to "+participants.join(", ")+". Normal permissions apply." : "Choose at least one agent."}</small>
     {linked.map(([app])=>{
       const folder=room.links?.find(l=>l.app===app)?.automatic;
       return folder && <small key={app} style={{overflowWrap:"anywhere"}}>{agentName(room,app)} · Automatic pickup in <code>{folder}</code>. Review requests here. {app.startsWith("devin") && "Devin Code mode can edit files without prompting."}</small>;
     })}
     {linked.some(([app])=>!room.links?.find(l=>l.app===app)?.automatic) && <small>Manually linked apps pick up tasks at check-in. Any chat sharing the connection can collect the task. Check the project in each app.</small>}
+    </>}
     {invalid && <p role="alert">Use one line of up to 1,000 bytes without credentials.</p>}
     {problem ? <p role="alert">{problem}</p> : blocked ? <p role="alert">Reconnect all chats and resume sharing first.</p> :
       waiting ? <p role="alert">A selected chat has a pending start. Wait for pickup or cancel it first.</p> :
       error && <p role="alert">{error}</p>}
-    <div className="rm-actions">
-      <Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>
-      <Button key={label} disabled={busy || blocked || waiting || invalid || !clean || !!problem || !participants.length} onClick={()=>start({target,linked_targets:linked},clean)}>
-        {label}
-      </Button>
     </div>
+    <div className="rm-actions">
+      {bar && confirm ? <Button variant="ghost" disabled={busy} onClick={()=>setConfirm(false)}>Back</Button> :
+        <Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>}
+      {editing ? <Button key="review" disabled={!ready} onClick={()=>setConfirm(true)}>Review</Button> :
+      <Button key={label} disabled={!ready} onClick={()=>start({target,linked_targets:linked},clean)}>
+        {label}
+      </Button>}
+    </div>
+    </>}
   </dialog>;
 }

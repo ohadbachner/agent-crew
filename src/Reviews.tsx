@@ -72,6 +72,7 @@ export function Edge() {
 }
 
 const EMPTY: Request[] = [];
+export function usePendingApprovals() { return useLive("pending_approvals", EMPTY); }
 
 // Open the first live request directly in a room. Never swap the decision
 // under someone's pointer when a request expires or the queue reorders.
@@ -89,7 +90,7 @@ export function Reviews({ agents = [], only, room = false, roomName }: {
   roomName?: (request: Request) => string | undefined;
 }) {
   const title = (r: Request) => room ? undefined : agents.find(a => a.source === r.provider && a.id === r.session && a.cwd === r.cwd)?.title;
-  const all = useLive("pending_approvals", EMPTY);
+  const all = usePendingApprovals();
   const pending = only ? all.filter(only) : all;
   const [notice, setNotice] = useState("");
   const [automatic, setAutomatic] = useState("");

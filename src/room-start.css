@@ -63,3 +63,5 @@
   .rm-start-work .rm-actions { position:sticky; bottom:-12px; padding:8px 0; background:var(--panel); }
   .rm-start-work .rm-actions > button { padding-inline:8px; }
 }
+
+.rm-audience-check { display: contents; }

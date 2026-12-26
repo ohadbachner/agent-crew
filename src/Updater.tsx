@@ -12,6 +12,7 @@ const EVERY = 6 * 60 * 60_000;
 const STATUS = "agentCrew.update";
 const READ = "agentCrew.releaseRead";
 const COMMAND = "crew-update-request";
+export const ACTIVITY_DRAFTS = "agentCrew.activityUnsent";
 export const DRAFTS = "agentCrew.unsent";
 
 export function startUpdates() {
@@ -23,7 +24,7 @@ export function startUpdates() {
     restart: relaunch,
     restartBlock: async () => {
       if (await call<number>("review_count")) return "Finish your pending reviews before restarting.";
-      if (readLocal(DRAFTS) === "true") return "Send or clear your side panel drafts before restarting.";
+      if (readLocal(DRAFTS) === "true" || readLocal(ACTIVITY_DRAFTS) === "true") return "Send or clear your side panel drafts before restarting.";
       return call<string | null>("mission_restart_block");
     },
   });

@@ -19,7 +19,12 @@ The dashboard and side panel open on **Crews**. Each remembers the last crew ID 
 
 The time window limits local session activity. Open crews stay accessible even when their chats have no matching logs in that window. A finished turn can still leave an assigned task waiting for the next step. Private crew replies and raw command arguments stay out of the new lists.
 
-**Side panel** opens from the green tab, the menu bar icon or **⌥⌘J**. Drag the tab up or down the right edge. Choose **Crews** for shared work, **Map** for code and outputs, **Graph** for handoffs or **Agents** to go straight to individual sessions. Map follows the dashboard filter. Daily report and settings are available in Map, Graph and Agents.
+**Side panel** opens from the green tab, the menu bar icon or **⌥⌘J**. On Mac it follows the visible Claude or Codex window. Open **Agent Crew → Position** to choose **Right** or **Top**. The right panel matches the window height. Top spans the window when there’s space above. Close to the menu bar it folds into a short strip below the title bar. Click the split rectangle to expand or collapse. Moving between apps keeps your selected crew. Check the crew name before sending.
+
+- **Activity** shows the selected crew’s agents. Click an agent for details or **Review** to check an approval in the dashboard.
+- **Chat** shows messages shared in the crew, including questions and replies between agents. Choose **Everyone** to see the whole exchange. Direct Codex and Claude messages are private. Messages addressed to linked apps are shared. Press Enter to send a message. A message never starts work or grants permission.
+- **＋ Task** opens a separate form. Choose the agents and write a shared task. Check the recipients and permissions before clicking **Start**. With Top, choose **Review** first.
+- **Agent Crew → Classic panel** opens the previous Crews, Map, Graph and Agents views. Map follows the dashboard filter. Choose **Activity** to return.
 
 ## Personal settings and daily reports
 
