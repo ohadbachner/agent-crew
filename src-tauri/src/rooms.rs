@@ -1,12 +1,15 @@
 //! Mission traffic has a separate socket from approvals. The app owns all
 //! room state. Stdio helpers only forward individual, provider-bound calls.
+mod automatic;
 mod brief;
 mod codex_call;
 mod images;
+pub mod launch;
 pub mod link_setup;
 mod linked_work;
 mod links;
 mod mcp;
+mod names;
 pub mod tracking;
 pub use links::stdio as link_stdio;
 mod merge_github;
@@ -466,6 +469,17 @@ pub fn fixture_host() -> io::Result<()> {
         let host = hub.clone();
         std::thread::spawn(move || {
             for line in io::stdin().lines().map_while(Result::ok) {
+                if line.trim() == "chat-listeners" {
+                    let links = host.0.lock().unwrap().0[0].link_view();
+                    let count = links
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|l| l["work"]["chatListening"] == true)
+                        .count();
+                    let _ = writeln!(pipe, "{count}");
+                    continue;
+                }
                 let (action, target, text) = match line.trim() {
                     "start-fixture" => ("start_work", "both", "Test the discount total"),
                     "helper-fixture" => ("invite_helper", "", ""),
@@ -474,6 +488,8 @@ pub fn fixture_host() -> io::Result<()> {
                     "antigravity" => ("link_app", "antigravity", ""),
                     "linked-start" => ("start_link_work", "", "Check the receipt totals"),
                     "devin-chat" => ("link_chat", "devin", ""),
+                    "antigravity-chat" => ("link_chat", "antigravity", ""),
+                    "everyone-message" => ("message", "both", "Is everyone here?"),
                     "devin-message" => ("message", "devin", "Did checkout pass?"),
                     "pause-fixture" => ("pause", "", ""),
                     _ => return,
@@ -543,12 +559,16 @@ pub fn fixture_host() -> io::Result<()> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Keep the optional Tauri fields backwards compatible.
 pub fn mission_create(
     window: WebviewWindow,
     hub: State<'_, Hub>,
     goal: String,
     manager: String,
     plan: Option<plan::Plan>,
+    lead: Option<String>,
+    aliases: Option<std::collections::BTreeMap<String, String>>,
+    extras: Option<Vec<String>>,
     providers: Option<Vec<String>>,
     apps: Option<Vec<String>>,
 ) -> Result<String, &'static str> {
@@ -558,12 +578,26 @@ pub fn mission_create(
     let providers = providers.unwrap_or_else(|| vec!["codex".into(), "claude".into()]);
     let apps = apps.unwrap_or_default();
     for app in &apps {
-        if link_setup::mission_link_setup(window.clone(), app.clone(), false)?["state"] != "ready" {
+        if link_setup::mission_link_setup(window.clone(), links::setup_target(app)?, false)?
+            ["state"]
+            != "ready"
+        {
             return Err("Finish setting up the selected apps in Settings first.");
         }
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
-    let id = rooms.create_roster(goal, manager, plan, &providers, apps)?;
+    let id = rooms.create_roster(goal, manager, plan, &providers, apps.clone())?;
+    if let Err(error) = Rooms::configure_roster(
+        rooms.0.last_mut().unwrap(),
+        &providers,
+        &apps,
+        &extras.unwrap_or_default(),
+        aliases.unwrap_or_default(),
+        lead,
+    ) {
+        rooms.0.pop();
+        return Err(error);
+    }
     rooms.save();
     Ok(id)
 }
@@ -578,6 +612,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
     rooms.save();
     let linking = window.try_state::<LinkReady>().is_some();
     let exe = std::env::current_exe().map_err(|_| OFFLINE)?;
+    let automatic = automatic::available();
     let snapshot = rooms
         .0
         .iter()
@@ -588,6 +623,7 @@ pub fn mission_rooms(window: WebviewWindow, hub: State<'_, Hub>) -> Result<Value
                 row["chatAudience"] = json!(room.chat_audience());
                 if linking {
                     row["links"] = room.link_view();
+                    row["automaticApps"] = json!(automatic);
                 }
                 row["brief"] = rooms.1.briefs.view(room, rooms.storage_warning().is_none());
             }
@@ -620,6 +656,46 @@ fn verify_audience(
     Err("The team changed. Check the recipients before trying again.")
 }
 
+// Only the local window sees invitation codes. Do not let an outdated
+// app card change a new connection, invitation or task session.
+type LinkRevision = (u64, Option<String>, Option<String>);
+fn verify_link(
+    rooms: &Rooms,
+    id: &str,
+    action: &Action,
+    shown: Option<LinkRevision>,
+) -> Result<(), &'static str> {
+    if !matches!(
+        action.action.as_str(),
+        "link_app"
+            | "unlink_app"
+            | "revoke_link"
+            | "automatic_on"
+            | "automatic_off"
+            | "link_chat"
+            | "unlink_chat"
+            | "add_devin"
+    ) {
+        return Ok(());
+    }
+    let room = rooms.0.iter().find(|r| r.id == id).ok_or(OFFLINE)?;
+    let current = room
+        .links
+        .iter()
+        .find(|l| l.is(&action.target) && l.valid())
+        .map(|l| {
+            (
+                l.card_revision,
+                l.pending().map(str::to_owned),
+                l.work.revision.clone(),
+            )
+        });
+    if current != shown {
+        return Err("The connection changed. Check the current app card and try again.");
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn mission_action(
     window: WebviewWindow,
@@ -627,12 +703,15 @@ pub async fn mission_action(
     id: String,
     action: Action,
     audience: Vec<(String, String)>,
+    link_revision: Option<LinkRevision>,
 ) -> Result<(), &'static str> {
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
     }
-    if action.action == "link_app"
-        && link_setup::mission_link_setup(window, action.target.clone(), false)?["state"] != "ready"
+    if (action.action == "link_app" || (action.action == "add_devin" && action.file.is_none()))
+        && link_setup::mission_link_setup(window, links::setup_target(&action.target)?, false)?
+            ["state"]
+            != "ready"
     {
         return Err("Set up this app in Settings before inviting it.");
     }
@@ -646,15 +725,24 @@ pub async fn mission_action(
         .await
         .map_err(|_| OFFLINE)?;
     }
-    let notices = {
+    let (notices, jobs) = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
         if !matches!(action.action.as_str(), "pause" | "stop_work") {
             verify_audience(&rooms, &id, &audience)?;
         }
+        verify_link(&rooms, &id, &action, link_revision)?;
+        let starts = (action.action == "start_link_work").then(|| action.linked_targets.clone());
         let outcome = rooms.human(&id, action);
         rooms.save();
-        outcome?.1
+        let notices = outcome?.1;
+        let jobs = starts
+            .map(|targets| automatic::jobs(&rooms, &id, &targets))
+            .unwrap_or_default();
+        (notices, jobs)
     };
+    for job in jobs {
+        job.launch(hub.inner().clone());
+    }
     hub.dispatch(notices);
     Ok(())
 }

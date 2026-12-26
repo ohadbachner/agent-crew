@@ -6,7 +6,7 @@
 - **See everything.** Follow each agent’s latest action and the steps they report, from plan to install. Agents outside a crew show up too.
 - **Stay in charge.** Commands still need the permissions you set. A message from an agent never counts as your approval.
 
-Build a crew with any combination of the nine supported apps. For work and approvals, pair **Codex** and **Claude Code** in the same project. You can invite up to three more Claude Code chats. Other lineups can chat and plan responsibilities together.
+Build a crew with any combination of the nine supported apps. Devin and Antigravity can pick up tasks automatically and ask for permission in the crew. For the review pipeline and GitHub merge approvals, pair **Codex** and **Claude Code** in the same project. Use up to four agents each from Codex, Claude Code and Devin. Give them distinct names and choose a manager, automatic selection or no manager.
 
 **Designed to stay light on your Mac.** The Rust monitor remembers where it left off in Claude Code and Codex logs and reads new entries as they arrive. Tauri displays the dashboard using macOS’s built-in WebKit.
 
@@ -89,8 +89,8 @@ These commands run the [one-time installer](installer/) from GitHub Releases. Th
 
 1. In **Settings → Linked apps**, set up any extra apps you plan to invite.
 2. Open **Crews → New crew**, write a goal and pick your agents. You can uncheck both defaults and choose just Devin and Antigravity. Click **Create crew**.
-3. Paste each invitation in its own trusted chat. If you selected Codex or Claude Code, connect those first. Choose **Turn on chat** if you also want an app to read new shared messages.
-4. Choose **New task** on Devin’s card to start with Devin alone, or select both linked apps in the task picker. You can also type `/work @devin Check the checkout totals` in Crew chat. Each app picks up work when it checks in.
+3. Connect any selected primary chats first. For Devin and Antigravity, sign in to the local CLIs once and choose **Open & connect** on each card. Choose **Enable automatic pickup** to skip opening the desktop app. Shared chat uses a separate invitation to a trusted chat.
+4. Choose **New task** on Devin’s card to start with Devin alone, or select both linked apps in the task picker. You can also type `/work @devin Check the checkout totals` in Crew chat. Automatic sessions start immediately. Review any permission requests above Recent activity.
 5. Drag the divider between Work and Chat. The app remembers your split. Double-click the divider to reset it.
 
 The [crew guide](docs/guide.md#mission-crews) covers connecting the tools, adding more chats and sharing screenshots.
@@ -107,13 +107,13 @@ Go to **Settings → Linked apps**. Choose **Add** next to a tool you use on thi
 
 Supported local connections include [Antigravity](https://antigravity.google/docs/mcp/), [Devin Local](https://docs.devin.ai/desktop/devin-local/customizations), [GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) with its default home directory, [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [Cursor](https://cursor.com/guides/coding-agent-mcp), [Grok Build](https://docs.grok.com/build/features/mcp-servers) and [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). The Claude Desktop connection is separate from the Claude Code seat.
 
-Grok Build uses the local `[mcp_servers.agent_crew]` section in `~/.grok/config.toml`. Keep existing settings. [Grok Bot](https://docs.grok.com/grok-bot/mcp) runs tools on its cloud computer and cannot launch this Mac’s helper.
+Grok Build uses the local `[mcp_servers.agent_crew]` section in `~/.grok/config.toml`. Keep existing settings. For xAI Grok Bot, use **External draft** in your crew. Only text entered there goes into the [draft link](https://docs.grok.com/grok-bot/deep-links). Review and send it yourself in Grok Bot. Its [cloud tools](https://docs.grok.com/grok-bot/mcp) cannot launch this Mac’s helper.
 
-Select an app in **New crew** or choose **Add to crew** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, crew chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
+For manual delivery, select an app in **New crew** or choose **Add to crew** on an available agent’s card and paste the invitation into a trusted chat within ten minutes. Keep the invitation private. Anyone with the code and the matching local connector can use it once. Chats sharing that MCP process can read the shared `MISSION.md` with `mission_link` action `check` and post a short public report with `update`. Include `task` to set the task shown on the card and in Now. An empty task clears it. Reports appear in Recent activity, crew chat and the generated document. These app labels identify the invited connector. They do not verify the author of a report.
 
 Chat is off for each linked app until you choose **Turn on chat** on its card. The app can then read new messages you send to everyone or to that app, and answer each one once with action `reply`. It also sees recent replies to text-only messages sent to **Everyone** since you opted in. An idle chat needs a check-in. Use **Listen for the next task or message** on its card to prepare a single wait. A replacement connection starts with chat off.
 
-**Tasks work independently of chat.** You can select linked apps without Codex or Claude Code. Each start is shared with the crew. Any chat sharing the selected app’s MCP connection can collect that app’s request once. Check the project in each app. Only the paired chats support the review pipeline and approvals. See [task pickup and cancellation](docs/guide.md#start-work-from-the-crew).
+**Tasks work independently of chat.** You can select linked apps without Codex or Claude Code. Each start is shared with the crew. Automatic pickup starts a fresh local session in the folder shown on the card. The provider’s normal permission rules apply. Choose **Allow once** or **Deny** on requests the provider sends. For manual pickup, any chat sharing the selected app’s MCP connection can collect that app’s request once. See [task pickup and cancellation](docs/guide.md#start-work-from-the-crew).
 
 The connector has no access to private messages, screenshots or approvals. The shared document includes assignments, planned files, progress and recent decisions. Review it before inviting an app. Choose **Remove** on the card to revoke access. Pausing suspends sharing. Joined agents stay on the team without an idle timer. Closing the connector leaves its card offline. After Agent Crew restarts and the crew resumes, the same running connector can check in again. A replacement process needs **Reconnect** and a fresh invitation. The connector checks in every 30 seconds. After three missed check-ins the card shows Offline. A live connector can return without a new invitation. The normal crew retention period still applies. To remove the tool entirely, remove only the `agent_crew` server from that app’s MCP settings.
 
@@ -134,7 +134,7 @@ The connector has no access to private messages, screenshots or approvals. The s
 | Approve once or reject a command | Open **Settings → Set up approvals**. Only verified live requests have decision buttons. [Connect the optional hooks](docs/guide.md#optional-approvals-on-macos) |
 | Review today or yesterday | **Daily report** groups saved Claude Code and Codex activity by project. |
 
-Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Direct messaging outside crews and approval prompts are available for supported local Claude Code and Codex sessions only.
+Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Direct messaging outside crews and hook-based approvals support local Claude Code and Codex sessions. Automatic Devin and Antigravity tasks use the crew’s own approval cards.
 
 ## Updates and removal
 

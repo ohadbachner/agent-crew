@@ -133,7 +133,7 @@ pub fn mission_link_setup(
     if !approvals::trusted_window(&window) || window.try_state::<LinkReady>().is_none() {
         return Err(OFFLINE);
     }
-    settings(
+    let mut setup = settings(
         &dirs::home_dir().ok_or(OFFLINE)?,
         &std::env::current_exe().map_err(|_| OFFLINE)?,
         &target,
@@ -141,7 +141,10 @@ pub fn mission_link_setup(
     )
     .map_err(|_| {
         "Couldn’t safely open these settings. Check the MCP configuration in the other app."
-    })
+    })?;
+    setup["automatic"] =
+        json!(super::automatic::available().contains(&super::links::App::parse(&target)?));
+    Ok(setup)
 }
 
 #[test]

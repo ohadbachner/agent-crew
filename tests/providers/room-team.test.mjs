@@ -1,4 +1,4 @@
-// Three real CLIs share one started task in a disposable, local-only profile.
+// Each scenario uses installed CLIs with deterministic models in a disposable, local-only profile.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -10,7 +10,7 @@ import { model } from "./model.mjs";
 
 const app = resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/agent-crew");
 
-test("Codex and two Claude chats split, answer and finish a started task without the user", { timeout: 60000 }, async t => {
+async function fixture(t) {
   const home = realpathSync(mkdtempSync("/tmp/act-"));
   const env = {
     HOME: home, TMPDIR: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"),
@@ -37,10 +37,153 @@ test("Codex and two Claude chats split, answer and finish a started task without
   const { setup, room } = await read();
   const saved = () => readFileSync(join(home, "Library/Application Support/com.sizo.agentcrew/rooms/rooms.json"), "utf8");
 
+  const failure = Promise.withResolvers();
+  async function client(name, scripts) {
+    const claude = name !== "codex";
+    let finished = false;
+    const { url } = await model(t, claude ? "claude" : "codex", async (body, step) => {
+      try {
+        // A queued inbox notice can trigger a final model turn after the
+        // scripted reply has been verified. Never answer that notice twice.
+        if (finished) return null;
+        let state;
+        if (step > 1) {
+          const result = claude ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content
+            : body.input.findLast(c => c.type === "function_call_output")?.output;
+          const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
+          assert.ok(text?.startsWith("{"), name + " has no room response at step " + step + ": " + JSON.stringify(result));
+          state = JSON.parse(text.split("\n")[0]);
+          assert.equal(state.room, room);
+        }
+        const action = await scripts[name][step - 1](state);
+        finished = step === scripts[name].length;
+        return action ?? null;
+      } catch (error) { failure.reject(error); return null; }
+    });
+    const config = { command: app, args: ["--mission-mcp"] };
+    if (!claude) writeFileSync(join(env.CODEX_HOME, "config.toml"), `model = "gpt-5.4"
+model_provider = "fixture"
+[model_providers.fixture]
+name = "fixture"
+base_url = "${url}/v1"
+wire_api = "responses"
+[mcp_servers.agent_crew]
+command = ${JSON.stringify(app)}
+args = ["--mission-mcp"]
+required = true
+[mcp_servers.agent_crew.tools.mission]
+approval_mode = "approve"
+`);
+    const args = claude ? ["-p", "Test the team", "--strict-mcp-config", "--tools", "",
+      "--mcp-config", JSON.stringify({ mcpServers: { agent_crew: config } }),
+      "--allowedTools", "mcp__agent_crew__mission", "--model", "claude-sonnet-4-6"]
+      : ["exec", "--skip-git-repo-check", "Test the team"];
+    const child = spawn(cli(claude ? "claude" : "codex"), args, {
+      cwd: home, timeout: 50000,
+      env: claude ? { ...env, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "local-test-only" } : env,
+    });
+    children.push(child);
+    child.stdin.end();
+    child.stdout.resume();
+    child.stderr.resume();
+    assert.deepEqual(await once(child, "close"), [0, null]);
+    assert.ok(finished, name + " exited before its last check");
+  }
+
+  function companion(name) {
+    const child=spawn(app, ["--mission-link", name], {cwd:home,env});
+    children.push(child);
+    const replies=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+    let id=0;
+    return async (method, params={}) => {
+      child.stdin.write(JSON.stringify({jsonrpc:"2.0",id:++id,method,params})+"\n");
+      const msg=JSON.parse((await replies.next()).value);
+      assert.equal(msg.id,id);
+      return msg.result;
+    };
+  }
+
+  const run = scripts => Promise.race([
+    failure.promise, Promise.all(Object.keys(scripts).map(name=>client(name, scripts))),
+  ]);
+  return {home, setup, room, tell, saved, run, companion};
+}
+
+test("one Everyone message gets four replies through separate processes without a task", { timeout: 60000 }, async t => {
+  const {setup, tell, saved, run, companion} = await fixture(t);
+  const first = Promise.withResolvers(), paired = Promise.withResolvers(), notified = Promise.withResolvers();
+  const clients = Object.fromEntries(["codex","claude"].map(name => [name, [
+    async () => {
+      if (name === "claude") await first.promise;
+      return {action:"join", code:setup[name]};
+    },
+    async () => {
+      (name === "codex" ? first : paired).resolve();
+      const alerts = await notified.promise;
+      assert.match(alerts[name], /New user chat message/);
+      return {action:"check"};
+    },
+    state => {
+      assert.equal(state.userTask, undefined);
+      assert.equal(state.awaitingYourReply.length, 1);
+      const [message] = state.awaitingYourReply;
+      assert.equal(message.text, "Is everyone here?");
+      return {action:"reply", reply_to:message.id, text:name+" here"};
+    },
+    state => assert.deepEqual(state.awaitingYourReply, []),
+  ]]));
+
+  async function listeners() {
+    await paired.promise;
+    const chats = [];
+    for (const name of ["devin","antigravity"]) {
+      const send = companion(name);
+      const call = args => send("tools/call", {name:"mission_link", arguments:args});
+      const {code} = await tell(name);
+      assert.equal((await call({action:"join",code})).isError, false);
+      assert.equal((await call({action:"listen"})).isError, true);
+      await tell(name+"-chat");
+      chats.push({name,call});
+    }
+    // Both helpers must be actively waiting before the window sends the message.
+    const answers = chats.map(async ({name,call}) => {
+      const result = await call({action:"listen"});
+      assert.equal(result.isError, false);
+      const data = JSON.parse(result.content[0].text);
+      for (const key of ["mission","pendingWork","userTask"]) assert.equal(data[key], undefined);
+      assert.equal(data.chat.awaitingYourReply.length, 1);
+      const [message] = data.chat.awaitingYourReply;
+      assert.equal(message.text, "Is everyone here?");
+      const reply = {action:"reply", reply_to:message.id, text:name+" here"};
+      assert.equal((await call(reply)).isError, false);
+      assert.equal((await call(reply)).isError, true);
+    });
+    async function broadcast() {
+      for (let i = 0; await tell("chat-listeners") !== 2; i++) {
+        assert.ok(i < 100, "Both linked helpers must be listening");
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      notified.resolve(await tell("everyone-message"));
+    }
+    await Promise.all([...answers, broadcast()]);
+  }
+
+  await Promise.all([run(clients), listeners()]);
+  const [room] = JSON.parse(saved()).rooms;
+  const messages = room.entries.filter(e => e.kind === "message");
+  assert.equal(messages.length, 1);
+  const replies = room.entries.filter(e => e.reply_to === messages[0].id && e.to === "both");
+  assert.deepEqual(replies.map(e => e.app ?? e.from).sort(), ["antigravity","claude","codex","devin"]);
+  assert.ok(!room.team && !room.pipeline);
+  assert.ok(!room.entries.some(e => ["work","linked_work","assign"].includes(e.kind)));
+});
+
+test("Codex and two Claude chats split, answer and finish a started task without the user", { timeout: 60000 }, async t => {
+  const {home, setup, room, tell, saved, run, companion} = await fixture(t);
   const delivered = /codex · queued, claude · inbox, claude-2 · inbox/;
   const gate = () => Promise.withResolvers();
   const ready = { codex: gate(), claude: gate(), "claude-2": gate() };
-  const started = gate(), assigned = gate(), answered = gate(), last = gate(), failure = gate();
+  const started = gate(), assigned = gate(), answered = gate(), last = gate();
   const picked = { codex: gate(), claude: gate(), "claude-2": gate() };
   const everyone = gates => Promise.all(Object.values(gates).map(g => g.promise));
 
@@ -103,52 +246,7 @@ test("Codex and two Claude chats split, answer and finish a started task without
     ],
   };
 
-  async function client(name) {
-    const claude = name !== "codex";
-    const { url } = await model(t, claude ? "claude" : "codex", async (body, step) => {
-      try {
-        let state;
-        if (step > 1) {
-          const result = claude ? body.messages.at(-1).content.find(c => c.type === "tool_result")?.content
-            : body.input.findLast(c => c.type === "function_call_output")?.output;
-          const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
-          assert.ok(text?.startsWith("{"), name + " has no room response at step " + step + ": " + JSON.stringify(result));
-          state = JSON.parse(text.split("\n")[0]);
-          assert.equal(state.room, room);
-        }
-        return await scripts[name][step - 1]?.(state) ?? null;
-      } catch (error) { failure.reject(error); return null; }
-    });
-    const config = { command: app, args: ["--mission-mcp"] };
-    if (!claude) writeFileSync(join(env.CODEX_HOME, "config.toml"), `model = "gpt-5.4"
-model_provider = "fixture"
-[model_providers.fixture]
-name = "fixture"
-base_url = "${url}/v1"
-wire_api = "responses"
-[mcp_servers.agent_crew]
-command = ${JSON.stringify(app)}
-args = ["--mission-mcp"]
-required = true
-[mcp_servers.agent_crew.tools.mission]
-approval_mode = "approve"
-`);
-    const args = claude ? ["-p", "Test the team", "--strict-mcp-config", "--tools", "",
-      "--mcp-config", JSON.stringify({ mcpServers: { agent_crew: config } }),
-      "--allowedTools", "mcp__agent_crew__mission", "--model", "claude-sonnet-4-6"]
-      : ["exec", "--skip-git-repo-check", "Test the team"];
-    const child = spawn(cli(claude ? "claude" : "codex"), args, {
-      cwd: home, timeout: 50000,
-      env: claude ? { ...env, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "local-test-only" } : env,
-    });
-    children.push(child);
-    child.stdin.end();
-    child.stdout.resume();
-    child.stderr.resume();
-    assert.deepEqual(await once(child, "close"), [0, null]);
-  }
-
-  await Promise.race([failure.promise, Promise.all(Object.keys(scripts).map(client))]);
+  await run(scripts);
   const [stored] = JSON.parse(saved()).rooms;
   assert.deepEqual(stored.members.map(m => m.name), ["codex", "claude", "claude-2"]);
   assert.ok(stored.team.parts.every(p => p.done));
@@ -156,18 +254,6 @@ approval_mode = "approve"
 
   // Exercise the installed stdio protocol against the same temporary room.
   // No external app, model, account or global config participates.
-  function companion(name) {
-    const child=spawn(app, ["--mission-link", name], {cwd:home,env});
-    children.push(child);
-    const replies=createInterface({input:child.stdout})[Symbol.asyncIterator]();
-    let id=0;
-    return async (method, params={}) => {
-      child.stdin.write(JSON.stringify({jsonrpc:"2.0",id:++id,method,params})+"\n");
-      const msg=JSON.parse((await replies.next()).value);
-      assert.equal(msg.id,id);
-      return msg.result;
-    };
-  }
   const links=[];
   for(const name of ["antigravity","devin","grok"]) {
     const send=companion(name);

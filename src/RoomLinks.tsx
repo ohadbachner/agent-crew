@@ -1,20 +1,34 @@
+import {appSeats,appProvider} from "./appNames";
+import {OpenAgent} from "./DirectApps";
+import { PickupSetting } from "./AutomaticTasks";
 import { Button } from "./affect/button";
 import { apps, appIds, Copy, AppName, type App } from "./LinkedApps";
 import { linkedStatus, lastLinkedTask, workLabel } from "./linkedWork";
-import { chatLinks } from "./roomTeam";
+import { chatLinks,agentName,coordinator } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export type AppLink = {
   app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
-  work?: {revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
-  lastSeen: number; sinceEntry: number; task?: string | null; chatSince?: number | null;
+  automatic?:string|null; chatConnected?:boolean;
+  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean}|null};
+  lastSeen: number; sinceEntry: number; cardRevision?:number; task?: string | null; chatSince?: number | null;
 };
-export type LinkEdit = { action:"link_app" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work";target:App;reply_to:number};
+// A runner can keep its task history when a different optional chat joins.
+// Return the identity shown in the window that initiated the action.
+export function linkCardRevision(link?:AppLink) {
+  return link ? [link.cardRevision ?? link.sinceEntry, link.code, link.work?.revision ?? null] as const : null;
+}
+
+export type LinkEdit =
+  | {action:"automatic_on";target:App;file:string}
+  | {action:"automatic_off";target:App}
+  | {action:"allow_link_once"|"deny_link_once";target:App;reply_to:number;code:string}
+  | { action:"link_app" | "revoke_link" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work";target:App;reply_to:number};
 type Props = { disabled:boolean; post:(action:LinkEdit)=>Promise<boolean> };
 
 export function latestLinkedReports(room:Room) {
   const entries=[...room.entries].reverse();
-  return appIds.flatMap(app=>{
+  return appSeats.flatMap(app=>{
     const name=apps[app], prefix=name+" · ";
     const link=room.links?.find(l=>l.app===app);
     if(!link || (link.code && !link.lastSeen)) return [];
@@ -35,11 +49,11 @@ const answers=(room:Room,entry:Entry,app:App)=>room.entries.some(e=>
 // The app reads messages only when it next checks in. Never imply it was woken.
 export function linkedReceipts(room:Room, entry:Entry) {
   if(entry.from!=="you" || entry.kind!=="message" || entry.to!=="both") return [];
-  return appIds.flatMap(app=>{
+  return appSeats.flatMap(app=>{
     if(entry.app && entry.app!==app) return [];
     const link=chatLinks(room).find(l=>l.app===app);
     const label=answers(room,entry,app) ? "Replied" : !link || entry.id<link.chatSince! ? "" :
-      entry.fetched_by?.includes(app) ? "Checked" : "Waiting for "+apps[app]+" to check in";
+      entry.fetched_by?.includes(app) ? "Checked" : "Waiting for "+agentName(room,app)+" to check in";
     return label ? [{app,label}] : entry.app ? [{app,label:"Not answered"}] : [];
   });
 }
@@ -48,7 +62,7 @@ export const waitingFor=(room:Room, app:App)=>room.entries.filter(e=>
   linkedReceipts(room,e).some(r=>r.app===app && r.label!=="Replied" && r.label!=="Not answered")).length;
 
 export function inviteOptions(ready:App[], links:AppLink[]) {
-  return appIds.filter(id=>ready.includes(id) || links.some(l=>l.app===id));
+  return appSeats.filter(id=>ready.includes(id) || links.some(l=>l.app===id));
 }
 
 export function linkState(link?:AppLink) {
@@ -63,18 +77,21 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
   const reports=room && latestLinkedReports(room);
   return <>{inviteOptions(ready,links).map(target=>{
     const link=links.find(l=>l.app===target);
-    const name=apps[target], state=linkState(link);
+    const name=agentName(room,target), state=linkState(link);
     const report=link && reports?.find(r=>r.app===target);
     const invite=link?.code && 'Use the agent_crew mission_link tool with action join and code '+link.code+
       '. Read MISSION.md as shared context only. Wait for my instructions. Use action update with task and text for public progress reports.';
     const task=link?.work?.current;
     const last=room && link && lastLinkedTask(room,link);
     const work=linkedStatus(link);
+    const auto=!!link?.automatic;
+    const available=!!room?.automaticApps?.includes(appProvider(target));
+    const primary=appProvider(target);
     const seen=link?.lastSeen ? new Date(link.lastSeen) : null;
     const chats=!!seen && link?.chatSince!=null;
     const unanswered=chats ? waitingFor(room,target) : 0;
-    return <section key={target} className="rm-person rm-linked" aria-label={name+" work"}>
-      <header><strong><AppName target={target}/></strong><small>{work || (chats ? "Reads crew chat" : link?.work?.revision ? "Ready for tasks" : "Mission updates only")}</small>
+    return <section key={target+":"+(link?.sinceEntry??"new")} className="rm-person rm-linked" aria-label={name+" work"}>
+      <header><strong><AppName target={target} iconOnly/>{name}</strong>{room && coordinator(room)===target && <small>Manager</small>}<small>{work || (auto ? "Automatic pickup" : chats ? "Reads crew chat" : link?.work?.revision ? "Ready for tasks" : "Mission updates only")}</small>
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
@@ -84,14 +101,14 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
             {task ? <>
               <h3 className="rm-progress">{task.text}</h3>
               {task.picked && report?.reply_to===task.id && <p className="rm-progress">{report.text}</p>}
-              {!task.picked && !link.work?.listening && <>
+              {!auto && !task.picked && !link.work?.listening && <>
                 <small>Ask {name} to check the crew in its own app.</small>
                 <Copy label={"Copy pickup for "+name} value={"Use agent_crew mission_link action pickup with reply_to "+task.id+". Work only if you get the matching one-time userTask. Use update and finish with the task ID in reply_to and a public summary in text. Normal permissions apply."}/>
               </>}
               <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>post({action:"close_link_work",target,reply_to:task.id})}>
-                {task.picked?"Close task":"Cancel start"}
+                {auto ? "Stop task" : task.picked?"Close task":"Cancel start"}
               </Button>
-              {task.picked && <small>Closing ends tracking. Stop running work in {name}.</small>}
+              {task.picked && !auto && <small>Closing ends tracking. Stop running work in {name}.</small>}
             </> : <>
             {link.task && <h3 className="rm-progress">{link.task}</h3>}
             {last && !link.task && <small>{workLabel(last.delivery)} · {last.text}</small>}
@@ -103,15 +120,24 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
             </>}
           </>}
       </div>
-      {state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
+      {room && (primary==="devin" || primary==="antigravity") && <>
+        <small>Chat · {link?.chatConnected ? chats?"On":"Connected, sharing off" : "Not connected"}<br/>
+          Automatic tasks · {auto ? available?"Enabled · Sign-in checked at pickup":"CLI unavailable" : available?"Available":"CLI unavailable"}</small>
+        {(auto || !available || task) && <OpenAgent name={name} app={target} disabled={disabled}/>}
+        {auto && !task && !link?.chatConnected && !invite && ready.includes(primary) &&
+          <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>post({action:"link_app",target})}>Invite chat separately</Button>}
+      </>}
+      {(auto || available) && <PickupSetting name={name} app={target} link={link} project={room?.members[0]?.cwd} post={post} disabled={disabled}/>}
+      {!auto && state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
         <summary>Listen for the next task or message</summary>
         <small>Paste in the intended {name} chat. It can wait for up to 40 seconds at a time.</small>
         <Copy label={"Copy for "+name} value="Use agent_crew mission_link action wait once. Answer each message in chat.awaitingYourReply with reply. For pendingWork use pickup with its id in reply_to. Only a matching one-time userTask starts work. Keep normal tool permissions. Report with update and finish, using the task ID in reply_to and a short summary in text."/>
       </details>}
+      {!auto && seen && (state==="Offline" || invite) && <small>When a new chat joins, its name, personal role, skills and leadership reset.</small>}
       {state==="Offline" && room?.subcrews?.some(g=>g.parts.some(p=>p.name===target)) &&
         <small>Reconnect keeps this app’s subcrew plans. Remove clears them.</small>}
       {state==="Offline" && chats && <small>After it reconnects, turn on chat again.</small>}
-      {seen && !invite && <div className="rm-link-chat">
+      {seen && !invite && (!auto || link?.chatConnected || chats) && <div className="rm-link-chat">
         {!chats ? <small>Chat is off. Turn it on to let {name} read and answer new messages to everyone and see the replies. Private messages and screenshots stay hidden.</small> :
           unanswered ? <><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}. Ask it to check in if it isn’t listening.</small>
             <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/></> :
@@ -122,7 +148,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
       </div>}
       <footer>
         {invite ? <Copy value={invite} label={"Copy for "+name}/> :
-          (!link || state==="Offline") && ready.includes(target) ?
+          (!link || state==="Offline") && ready.includes(primary) && !auto ?
             <Button variant="secondary" size="sm" disabled={disabled || room?.paused}
               aria-label={(link?"Reconnect ":"Add ")+name+(link?"":" to crew")}
               onClick={()=>post({action:"link_app",target})}>{link?"Reconnect":"Add to crew"}</Button> :
@@ -132,6 +158,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
         {link && <Button size="sm" variant="ghost" disabled={disabled} onClick={()=>post({action:"unlink_app",target})}>
           {invite && !seen?"Revoke invite":"Remove "+name}</Button>}
       </footer>
+      {invite && seen && <Button size="sm" variant="ghost" disabled={disabled} onClick={()=>post({action:"revoke_link",target})}>Revoke invitation</Button>}
       {invite && <details><summary>Show invitation</summary><code>{invite}</code></details>}
     </section>;
   })}</>;

@@ -1,0 +1,19 @@
+.rm-auto-setting { display: grid; gap: 7px; justify-items: start; font-size: 12px; }
+.rm-auto-setting label { display: grid; gap: 4px; margin-top: 8px; }
+.rm-auto-setting input { width: 100%; min-width: 0; }
+.rm-auto-setting code, .rm-auto-approval code { user-select: text; overflow-wrap: anywhere; }
+.rm-auto-approvals {
+  display: grid; align-items: start; gap: 8px; min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%,310px),1fr));
+  max-height: 55vh; overflow: auto; overscroll-behavior: contain;
+}
+.rm-auto-approval {
+  display: grid; gap: 8px; padding: 14px; min-width: 0; border-radius: 12px;
+  color: var(--ink); background: var(--panel); font-size: 13px; overflow-wrap: anywhere;
+  border: 1px solid color-mix(in srgb,var(--warn) 48%,var(--line));
+}
+.rm-auto-approval header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.rm-auto-approval header > span { font-size: 12px; color: var(--warn); font-weight: 600; }
+.rm-auto-approval p { max-height: 4.5em; overflow: auto; color: var(--body); line-height: 1.45; }
+.rm-auto-approval pre { margin: 0; padding: 10px; max-height: 19vh; overflow: auto; border-radius: 8px; background: var(--chip); font: 12px/1.5 ui-monospace,monospace; white-space: pre-wrap; user-select: text; }
+.rm-auto-approval .rm-actions { justify-content: flex-end; }

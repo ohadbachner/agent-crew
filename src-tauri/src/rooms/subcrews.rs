@@ -1,7 +1,7 @@
 //! Owner-authored work plans inside a crew. A plan never issues a start,
 //! posts a notification or changes the parent pipeline's permissions.
 use super::{
-    state::{clean, label, Room},
+    state::{clean, Room},
     *,
 };
 
@@ -11,7 +11,7 @@ const STALE: &str = "This subcrew or its members changed. Reopen the plan to edi
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Part {
-    name: String,
+    pub(super) name: String,
     since: u64,
     pub task: String,
 }
@@ -29,21 +29,11 @@ pub(super) struct Group {
     pub done: bool,
 }
 
-impl Part {
-    pub fn display(&self) -> String {
-        super::links::App::ALL
-            .into_iter()
-            .find(|app| json!(app) == self.name)
-            .map(|app| app.name().to_owned())
-            .unwrap_or_else(|| label(&self.name))
-    }
-}
-
 impl Group {
     fn valid(&self) -> bool {
         clean(&self.name, 64)
             && clean(&self.goal, 240)
-            && self.parts.len() <= 12
+            && self.parts.len() <= 8 + super::links::App::SEATS.len()
             && self.parts.iter().enumerate().all(|(i, p)| {
                 clean(&p.task, 240) && !self.parts[..i].iter().any(|v| v.name == p.name)
             })

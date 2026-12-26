@@ -1,3 +1,4 @@
+import {agentName} from "./roomTeam";
 import type { Room } from "./Rooms";
 import type { AppLink } from "./RoomLinks";
 import { apps, type App } from "./appNames";
@@ -14,14 +15,14 @@ export const linkedTargets = (room:Room):LinkedTarget[] =>
   (room.links ?? []).flatMap(l => l.work?.revision && l.status==="linked"
     ? [[l.app, l.work.revision] as LinkedTarget] : []);
 
-export const linkedNames = (targets:LinkedTarget[]) => targets.map(([app])=>apps[app]).join(", ");
+export const linkedNames = (targets:LinkedTarget[], room?:Room) => targets.map(([app])=>agentName(room,app)).join(", ");
 
 export function linkedProblem(room:Room, targets:LinkedTarget[]) {
   for(const [app, revision] of targets) {
     const link=room.links?.find(l=>l.app===app);
     if(!link || link.status!=="linked" || link.work?.revision!==revision)
-      return apps[app]+" changed or disconnected. Review your selection.";
-    if(link.work?.current) return apps[app]+" already has a task. Finish or close it first.";
+      return agentName(room,app)+" changed or disconnected. Review your selection.";
+    if(link.work?.current) return agentName(room,app)+" already has a task. Finish or close it first.";
   }
 }
 
@@ -33,13 +34,15 @@ export function startAction(target:Target | "", linked_targets:LinkedTarget[], t
 
 export const workLabel = (status:string) => ({
   pending:"Awaiting pickup", picked:"Picked up", closed:"Closed", expired:"Expired",
-  finished:"Finished", interrupted:"Interrupted",
+  finished:"Finished", failed:"Failed", interrupted:"Interrupted",
 }[status] ?? "Check task");
 
 export function linkedStatus(link?:AppLink) {
   const task=link?.work?.current;
+  if(task && link?.work?.permission) return "Approval needed";
+  if(task && link?.automatic) return task.picked ? "Working" : "Starting";
   if(task) return task.picked ? "Picked up" : "Awaiting pickup";
-  return link?.work?.listening ? "Listening" : "";
+  return !link?.automatic && link?.work?.listening ? "Listening" : "";
 }
 
 export function lastLinkedTask(room:Room, link:AppLink) {

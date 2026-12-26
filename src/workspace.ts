@@ -1,3 +1,4 @@
+import {agentName} from "./roomTeam";
 import type { Room } from "./Rooms";
 import type { Agent } from "./types";
 import { lastLinkedTask, linkedStatus } from "./linkedWork";
@@ -74,21 +75,23 @@ export function workRows(rooms: Room[], agents: Agent[], filter: Filter, now = D
     const project = room.members[0]?.cwd ?? "";
     if (!room.members.length && !room.links?.length && matches("waiting",filter,true)) {
       result.push({...base,key:room.id,taskKey:room.id,folder:room.id,project:"No project folder",
-        title:room.goal,state:"waiting",status:room.chat_only ? room.setup ? "Invite " + names[room.manager] : "Connect chat" : "Invite both chats",at:0});
+        title:room.goal,state:"waiting",status:room.chat_only ? room.setup ? "Invite " + agentName(room,room.manager) : "Connect chat" : "Invite both chats",at:0});
     }
     for (const link of room.links ?? []) {
       const current=link.work?.current;
       const last=lastLinkedTask(room,link);
       const done=last?.delivery==="finished" && !link.task && !current;
-      const title=current?.text || link.task || (done && last.text) || room.goal;
-      const state = room.paused ? "idle" : link.status!=="linked" ? "waiting" :
+      const failed=last?.delivery==="failed" && !link.task && !current;
+      const title=current?.text || link.task || ((done || failed) && last.text) || room.goal;
+      const folder=link.automatic || project;
+      const state = room.paused ? "idle" : link.status!=="linked" || link.work?.permission ? "waiting" : failed ? "failed" :
         current?.picked ? "active" : done ? "done" : "idle";
       if (!matches(state,filter,true)) continue;
       const status = room.paused ? "Sharing paused" : link.status==="invited" ? "Invitation ready" :
-        link.status==="offline" ? "Reconnect" : done ? "Finished" :
+        link.status==="offline" ? "Reconnect" : failed ? "Failed" : done ? "Finished" :
           linkedStatus(link) || (link.chatSince ? "Chat on" : link.work?.revision ? "Ready for tasks" : "Mission updates only");
       result.push({...base,key:JSON.stringify([room.id,link.app]),taskKey:JSON.stringify([room.id,title]),
-        folder:project || room.id,project:project ? projectName(project) : "No project folder",name:apps[link.app],
+        folder:folder || room.id,project:folder ? projectName(folder) : "No project folder",name:agentName(room,link.app),
         title,state,status,at:link.lastSeen});
     }
     const activity = activityByChat(room,all,now);
@@ -113,7 +116,7 @@ export function workRows(rooms: Room[], agents: Agent[], filter: Filter, now = D
       const row = activity[i];
       result.push({...base, key:JSON.stringify([room.id,member]),
         taskKey:JSON.stringify([room.id,entry,title]), project:projectName(project),folder:project || room.id,
-        source:m.provider, name:names[member], agent:agent && identity(agent), title,state,status,
+        source:m.provider, name:agentName(room,member), agent:agent && identity(agent), title,state,status,
         step:tracked ? stageName[focus.step] + " · " + stateName[focus.state] : undefined,
         stepState:tracked ? focus.state : undefined,
         progress:active && !pending ? row.report?.text : undefined,

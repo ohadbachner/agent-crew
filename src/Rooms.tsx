@@ -1,3 +1,4 @@
+import {GrokBot} from "./DirectApps";
 import { CrewSplit } from "./CrewSplit";
 import { Subcrews, type Subcrew, type GroupEdit } from "./Subcrews";
 import {defaultPlan, planError, type Plan} from "./pipelineView";
@@ -18,19 +19,23 @@ import "./rooms.css";
 import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
+import { AutomaticApprovals } from "./AutomaticTasks";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
 import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
-import { InviteApps, latestLinkedReports, linkedReceipts, type AppLink, type LinkEdit } from "./RoomLinks";
+import { InviteApps, latestLinkedReports, linkedReceipts, linkCardRevision, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import type { Pipeline } from "./pipelineView";
 
 import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target, type Recipient, chatLinks, isApp, recipientName } from "./roomTeam";
+import {agentName, entryName, managerChoice, coordinator, type Aliases, type Lead, type AgentId} from "./roomTeam";
+import {appProvider} from "./appNames";
+import {Leadership, Roster, TeamSettings, suggestedNames, type RosterEdit} from "./Roster";
 type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; outdated?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
 type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: (Seat | App)[]; app?: App; image?: RoomImage };
 export type Room = {
-  id: string; goal: string; manager: Provider | "you"; chat_only?: boolean; pending_apps?: App[]; members: Member[]; entries: Entry[];
+  id: string; goal: string; manager: Seat | "you"; lead?: Lead|null; coordinator?:AgentId|null; aliases?:Aliases; queuedSeats?:Seat[]; chat_only?: boolean; pending_apps?: App[]; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; conflicts: string[];
   paused: boolean; pending: number | null;
   requests?: number[];
@@ -39,17 +44,18 @@ export type Room = {
   pipeline?: Pipeline | null;
   brief?: Brief;
   links?: AppLink[];
+  automaticApps?: App[];
   chatAudience?: string[][];
   subcrews?: Subcrew[];
   tracking?: Tracking | null;
   team?: { state: "active" | "limit" | "stopped" | "finished"; messagesLeft: number; parts: {name: Seat; entry: number; done: boolean}[] } | null;
-  helperInvite?: { code: string; expiresInSeconds: number } | null;
+  helperInvite?: { provider:Provider; alias:string; seat:Seat; code: string; expiresInSeconds: number } | null;
   pendingStarts?: {entry:number; provider:Provider; name?:Seat; secondsLeft:number}[];
   setup?: Partial<Record<Provider, string>> & { expiresInSeconds: number };
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
+type Action = RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "disconnect" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -72,7 +78,7 @@ const receipts: Record<string, string> = {
 
 export { instructions } from "./LinkedApps";
 
-type Create = (goal: string, manager: Provider, plan:Plan | null, primary: Provider[], linked: App[]) => Promise<void>;
+type Create = (goal: string, manager: Provider, plan:Plan | null, primary: Provider[], linked: App[], extras:Seat[], aliases:Aliases, lead:Lead) => Promise<void>;
 const providers = ["codex", "claude"] as const;
 
 export function Start({ create, cancel, storageWarning }: { create: Create; cancel?: () => void; storageWarning?: string | null }) {
@@ -80,21 +86,27 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
   const [primary, select] = useState<Provider[]>([...providers]);
   const [linked, include] = useState<App[]>([]);
   const work = primary.length === 2;
-  const count = primary.length + linked.length;
-  const unavailable = linked.some(a => !ready.includes(a));
-  const [manager, choose] = useState<Provider>("codex");
-  const [goal, change] = useState("");
+  const unavailable = linked.some(a => !ready.includes(appProvider(a)));
+  const [manager, choose] = useState<Lead>("auto");
+  const [extras, extra] = useState<Seat[]>([]);
+  const [aliases, rename] = useState<Aliases>(suggestedNames);
+  const count = primary.length + linked.length + extras.length;
   const [plan,design]=useState(defaultPlan);
+  const chosen = [...primary,...extras,...linked];
+  const lead = manager==="auto" || manager==="none" || chosen.includes(manager) ? manager : "none";
+  const roster = Object.fromEntries(chosen.map(id=>[id,aliases[id]?.trim()??""]));
+  const visiblePlan = {...plan,roles:Object.fromEntries(chosen.flatMap(id=>plan.roles?.[id]?[[id,plan.roles[id]]]:[])),stages:plan.stages.map(s=>s.lead==="team" || chosen.includes(s.lead) ? s : {...s,lead:"team" as const})};
+  const [goal, change] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const invalid = redact(goal) !== goal || new TextEncoder().encode(goal.trim()).length > 160;
-  const blocked = busy || invalid || !count || unavailable || (work && !!planError(plan)) || !goal.trim();
+  const blocked = busy || invalid || !count || unavailable || !!planError(visiblePlan) || !goal.trim();
   return <form className="rm-start rm-create" onSubmit={async e => {
     e.preventDefault();
     if (blocked) return;
     setBusy(true);
     setError("");
-    try { await create(goal.trim(), manager, work ? plan : null, primary, linked); }
+    try { await create(goal.trim(), lead==="claude" ? "claude" : "codex", visiblePlan, primary, linked, extras, roster, lead); }
     catch (e) { setError(typeof e === "string" ? e : "Check your crew list before trying again."); }
     finally { setBusy(false); }
   }}>
@@ -109,15 +121,16 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
         {providers.map(p => <label key={p}>
           {harnessLogo(p,19)}{names[p]}
           <input type="checkbox" checked={primary.includes(p)} onChange={e =>
-            select(e.target.checked ? [...primary,p] : primary.filter(x => x!==p))}/>
+            {select(e.target.checked ? [...primary,p] : primary.filter(x => x!==p)); if(!e.target.checked) extra(extras.filter(id=>providerOf(id)!==p));}}/>
         </label>)}
         {appIds.map(a => <label key={a}>
           <AppName target={a} size={19}/>
           {!ready.includes(a) && !linked.includes(a) && <small>Set up</small>}
           <input type="checkbox" checked={linked.includes(a)} disabled={!ready.includes(a) && !linked.includes(a)}
-            onChange={e => include(e.target.checked ? [...linked,a] : linked.filter(x => x!==a))}/>
+            onChange={e => include(e.target.checked ? [...linked,a] : linked.filter(x => appProvider(x)!==a))}/>
         </label>)}
       </div>
+      <small>xAI Grok Bot is available for external drafts inside the crew.</small>
       {ready.length < appIds.length && <small>Set up more apps in Settings → Linked apps.</small>}
       {unavailable && <p role="alert">Reconnect the unavailable apps in Settings or deselect them.</p>}
     </fieldset>
@@ -125,18 +138,17 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
       <div className="rm-mode" role="status">
         <strong>{work || linked.length ? "Work and chat" : "Chat only"}</strong>
         <p>{work ? "Codex and Claude Code can start work and request approvals." :
-          linked.length ? "You lead this crew. Give linked apps tasks directly. The paired approval pipeline is off." : "Share messages and plan responsibilities."}</p>
-        {!!linked.length && <p>Linked apps pick up tasks when they check in. Turn on chat separately to share new messages.</p>}
+          linked.length ? "Give linked apps tasks directly. The paired approval pipeline is off." : "Share messages and plan responsibilities."}</p>
+        {!!linked.length && <p>Enable automatic pickup on a Devin or Antigravity card, or invite a chat to check in manually.</p>}
       </div>}
-    {work && <><fieldset className="rm-manager">
-      <legend>Which agent coordinates the chats?</legend>
-      <div>{providers.map(p =>
-        <button type="button" key={p} disabled={busy} aria-pressed={manager === p} onClick={() => choose(p)}>
-          {harnessLogo(p,19)}{names[p]}{manager === p && <span aria-hidden="true">✓</span>}
-        </button>)}</div>
-      <small>You own the plan and decide who gets work.</small>
-    </fieldset>
-    <PlanFields plan={plan} change={design} disabled={busy}/></>}
+    {!!count && <>
+      <Roster ids={chosen} aliases={aliases} rename={rename} disabled={busy} toggle={id=>{
+        if(isApp(id)) include(linked.includes(id)?linked.filter(a=>a!==id):[...linked,id]);
+        else extra(extras.includes(id)?extras.filter(s=>s!==id):[...extras,id]);
+      }}/>
+      <Leadership ids={chosen} aliases={aliases} selected={lead} choose={choose} disabled={busy}/>
+      <PlanFields plan={visiblePlan} ids={chosen} aliases={aliases} change={design} disabled={busy}/>
+    </>}
     <div className="rm-actions">
       <Button type="submit" disabled={blocked}>Create crew</Button>
       {cancel && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>}
@@ -151,22 +163,24 @@ function Invitations({ room }: {room: Room}) {
   const first = room.members[0];
   const other = first?.provider === "codex" ? "claude" : "codex";
   return <section className="rm-start">
-    <div><h3>{room.chat_only ? "Connect your chat" : first ? "Waiting for " + names[other] : "Connect your two chats"}</h3>
-      <p>{room.chat_only ? "Paste the invitation into your chosen chat." : first ? "Paste the remaining invitation into a chat in the folder above." :
+    <div><h3>{room.chat_only ? "Connect your chat" : first ? "Waiting for " + agentName(room,other) : "Connect your two chats"}</h3>
+      <p>{room.chat_only ? "Paste the invitation into a fresh chat in this project." : first ? "Paste the remaining invitation into a chat in the folder above." :
         "Open the same project folder in Codex and Claude Code. Paste each invitation into its own chat, in either order."}</p>
     </div>
-    {!!room.pending_apps?.length && <p>Invitations for {room.pending_apps.map(a=>apps[a]).join(", ")} will appear when {room.chat_only ? "this chat joins" : "both chats join"}.</p>}
+    {!!room.queuedSeats?.length && <p>Extra chat invitations follow one at a time after setup.</p>}
+    {!!room.pending_apps?.length && <p>Invitations for {room.pending_apps.map(a=>agentName(room,a)).join(", ")} will appear when {room.chat_only ? "this chat joins" : "both chats join"}.</p>}
+    <small>Use a fresh chat for each invitation. Leaving a paired crew disconnects both primary chats.</small>
     <div className="rm-tickets">{providers.filter(p=>!room.chat_only || room.setup?.[p]).map(p => {
       const member = room.members.find(m => m.provider === p);
       const code = room.setup?.[p] ?? (p === other && room.invitation?.code);
       const join = "Join Agent Crew " + code;
       return <div className="rm-ticket" key={p}>
-        <div className="rm-actions">{harnessLogo(p,20)}<strong>{names[p]}</strong>
-          <small>{room.chat_only ? "Chat only" : room.manager === p ? "Manager" : "Worker"}</small>
+        <div className="rm-actions">{harnessLogo(p,20)}<strong>{agentName(room,p)}</strong>
+          <small>{room.chat_only ? "Chat only" : managerChoice(room) === p ? "Manager" : "Member"}</small>
         </div>
         {member ? <span className="rm-joined">✓ Joined · {member.id.slice(-6)}</span> :
           code ? <div className="rm-actions">
-            <code>{join}</code><Copy value={join} label={first ? "Copy invitation" : "Copy for " + names[p]}/>
+            <code>{join}</code><Copy value={join} label={first ? "Copy invitation" : "Copy for " + agentName(room,p)}/>
           </div> : <small>Waiting for the invitation…</small>}
       </div>;
     })}</div>
@@ -190,7 +204,7 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
   const latest = agent?.files.at(-1);
   const pickup = room.pendingStarts?.find(s => seat(s) === key);
   const report = workReport(room, m);
-  const name = names[key];
+  const name = agentName(room,key);
   const request = openRequests(room).find(e => e.to === key);
   const incoming = request && (request.kind === "review" || request.kind === "ask") ? request : null;
   const draft = tasks.useDraft(room.id, draftKey(room, key), "fixed");
@@ -205,14 +219,14 @@ function Person({ member: m, agents, room, post, disabled, shared, inActivity }:
   const [expanded, expand] = useState(false);
   const invalid = new TextEncoder().encode(draft.text.trim()).length > 1000 || redact(draft.text) !== draft.text;
   const tracked=room.pipeline?.source==="named" && room.pipeline.state==="active" && room.pipeline.people?.find(p=>p.name===key);
-  const headline = shared ? "" : (tracked ? room.pipeline?.title : m.task) || (incoming ? (incoming.kind === "review" ? "Review for " : "Question from ") + names[incoming.from] : "");
+  const headline = shared ? "" : (tracked ? room.pipeline?.title : m.task) || (incoming ? (incoming.kind === "review" ? "Review for " : "Question from ") + agentName(room,incoming.from) : "");
   const excerpt = report?.entry ?? incoming;
   const date = excerpt && new Date(excerpt.at);
   const label = report?.label ?? (incoming?.kind === "review" ? "Review request" : "Open question");
   return <section className="rm-person" aria-label={name + " work"}>
     <header>{harnessLogo(m.provider, 23)}
       <strong>{name}</strong>
-      <small>{room.chat_only ? "Chat only" : room.manager === key ? "Manager" : "Worker"}</small>
+      <small>{room.chat_only ? "Chat only" : coordinator(room) === key ? "Manager" : "Worker"}</small>
       {(tracked ? tracked.done : m.done) && !pickup && <span className="rm-state" data-tone="ok">Reported done</span>}
       {pickup && <Button variant="secondary" size="sm" disabled={disabled} aria-label={"Cancel start for "+name}
         onClick={()=>post({action:"cancel_start", target:key, reply_to:pickup.entry})}>Cancel start</Button>}
@@ -337,22 +351,20 @@ function TeamControls({room, post, disabled}: WorkProps) {
           onClick={()=>post({action:team.state === "active" ? "stop_work" : "continue_work"})}>
           {team.state === "active" ? independent ? "Stop paired chats" : "Stop work" : independent ? "Continue paired chats" : "Continue work"}
         </Button>}
-        {room.members.length < 5 && !invite && <Button size="sm" disabled={disabled} variant="secondary"
-          onClick={()=>post({action:"invite_helper"})}>＋ Add Claude</Button>}
       </div>
     </header>
     {team?.state === "stopped" && <small>Stop requested. A command already running may finish in the original chat.</small>}
     {invite && join && <div className="rm-ticket">
-      <strong>Invite another Claude Code chat</strong>
-      <small>Paste this in a new Claude Code chat in the same project. It can see shared history. Single use · {Math.max(1,Math.ceil(invite.expiresInSeconds/60))} min left</small>
-      <div className="rm-actions"><code>{join}</code><Copy value={join} label="Copy for Claude"/>
+      <strong>Invite {invite.alias || names[invite.provider??"claude"]}</strong>
+      <small>Paste this in a fresh {names[invite.provider??"claude"]} chat in the same project. It can see shared history. Single use · {Math.max(1,Math.ceil(invite.expiresInSeconds/60))} min left</small>
+      <div className="rm-actions"><code>{join}</code><Copy value={join} label={"Copy for "+names[invite.provider??"claude"]}/>
         <Button size="sm" variant="ghost" disabled={disabled && !room.paused} onClick={()=>post({action:"revoke_helper"})}>Revoke code</Button>
       </div>
     </div>}
   </>;
 }
 
-function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestLinkedReports>; rows: ReturnType<typeof activityByChat>; showReport: (id:number) => void}) {
+function Activity({room,rows, linked, showReport}: {room:Room;linked: ReturnType<typeof latestLinkedReports>; rows: ReturnType<typeof activityByChat>; showReport: (id:number) => void}) {
   const [expanded, expand] = useState(false);
   const history = rows.flatMap(row => row.earlier).sort((a,b) => b.at - a.at);
   const time = (at: number) => <time dateTime={new Date(at).toISOString()}>
@@ -365,7 +377,7 @@ function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestL
         onClick={()=>expand(!expanded)}>{expanded ? "Show latest" : "Show history"}</button>}
     </header>
     <ol aria-label="Latest by chat">{rows.map(({provider, label, at, report}) => <li key={provider}>
-      <strong>{harnessLogo(providerOf(provider),17)}{names[provider]}</strong>
+      <strong>{harnessLogo(providerOf(provider),17)}{agentName(room,provider)}</strong>
       <span>{label}</span>
       {at !== undefined && time(at)}
       {report && <button type="button" className="rm-latest"
@@ -375,21 +387,21 @@ function Activity({rows, linked, showReport}: {linked: ReturnType<typeof latestL
           <path d="M2 3h12v8H8l-4 3v-3H2z"/></svg></button>}
     </li>)}</ol>
     {linked.length>0 && <ol aria-label="Latest from linked apps">{linked.map(report=><li key={report.id}>
-      <strong><AppName target={report.app} size={17}/></strong><span>{report.kind==="linked_work"?workLabel(report.delivery):"Shared update"}</span>{time(report.at)}
+      <strong><AppName target={report.app} size={17} iconOnly/>{agentName(room,report.app)}</strong><span>{report.kind==="linked_work"?workLabel(report.delivery):"Shared update"}</span>{time(report.at)}
       <button type="button" className="rm-latest" onClick={()=>showReport(report.id)}>
         <span className="rm-progress">{report.text}</span>
       </button>
     </li>)}</ol>}
     {expanded && history.length > 0 && <ol aria-label="Earlier actions">{history.map(({provider,label,at},i)=>
       <li key={i} data-history="true">
-        <strong>{harnessLogo(providerOf(provider),15)}{names[provider]}</strong>
+        <strong>{harnessLogo(providerOf(provider),15)}{agentName(room,provider)}</strong>
         <span>{label}</span>{time(at)}
       </li>)}</ol>}
   </section>;
 }
 
 function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }: WorkProps & { newTask:(app:App,text?:string)=>void; ready:App[]; agents: Agent[]; showRequest: (id: number) => void }) {
-  const worker = room.members[1]?.provider;
+  const worker = coordinator(room);
   const [roles, setRoles] = useState(false);
   const connected = !room.paused && room.members.every(m => m.connected !== false);
   const requests = openRequests(room);
@@ -397,12 +409,14 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
   const rows = activityByChat(room, agents);
   return <>
     {!room.chat_only && room.tracking && <TrackerStatus tracking={room.tracking}/>}
-    {!room.chat_only && <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>}
+    <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>
     {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
-    <Activity rows={rows} linked={latestLinkedReports(room).filter(r=>r.at>Date.now()-3600000)} showReport={showRequest}/>
+    <Activity room={room} rows={rows} linked={latestLinkedReports(room).filter(r=>r.at>Date.now()-3600000)} showReport={showRequest}/>
     {shared && <SharedTask key={"task-" + shared.id} entry={shared}/>}
     <Subcrews newTask={newTask} key={room.id} room={room} post={post} disabled={disabled}/>
-    {!room.chat_only && <TeamControls room={room} post={post} disabled={disabled}/>}
+    <TeamControls room={room} post={post} disabled={disabled}/>
+    <GrokBot disabled={disabled}/>
+    <TeamSettings room={room} ready={ready} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
     <div className="rm-pair">
       {room.members.map((m,i) => <Person key={draftKey(room, seat(m))} inActivity={!!rows[i].report} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
@@ -412,7 +426,7 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
       <Link/><div className="rm-relation">
         <span role="status">{connectionLabel(room)}</span>
         {requests.map(e => <button type="button" key={e.id} className="personal-link" onClick={()=>showRequest(e.id)}>
-          View request{requests.length > 1 ? " #" + e.id + " · " + names[e.to] : ""}
+          View request{requests.length > 1 ? " #" + e.id + " · " + entryName(room,e.to,e.id) : ""}
         </button>)}
       </div>
       <button type="button" className="rm-detail" aria-expanded={roles} onClick={()=>setRoles(!roles)}>
@@ -422,10 +436,9 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
         Roles <span>{room.team?.state === "active" ? "Team can coordinate" : room.delegate ? "Manager can assign" : "You assign work"}</span>
       </button>
     </div>}
-    {roles && worker && <div className="rm-roles">
+    {roles && <div className="rm-roles">
       <div className="rm-actions">
-        <Button size="sm" variant="secondary" disabled={disabled || !!requests.length} onClick={()=>post({action:"manager",target:worker})}>Make {names[worker]} manager</Button>
-        <label><input type="checkbox" checked={room.delegate} disabled={disabled}
+        <label><input type="checkbox" checked={room.delegate} disabled={disabled || !worker || isApp(worker) || room.lead==="auto"}
           onChange={()=>post({action:room.delegate ? "revoke":"delegate"})}/> Let the manager assign work</label>
       </div>
       {room.team && <p>Chats on the same task can coordinate and review each other’s work. {room.team.messagesLeft} team messages left. You still approve each request.</p>}
@@ -435,17 +448,35 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
   </>;
 }
 
+function reportAuthor(room:Room,entry:Entry) {
+  const app=(Object.keys(apps) as App[]).find(id=>entry.text.startsWith(apps[id]+" · "));
+  return app ? entryName(room,app,entry.id) : "Linked app";
+}
+
+export function ChatListeners({room}:{room:Room}) {
+  const links=chatLinks(room).filter(l=>l.chatConnected && l.status==="linked");
+  if(!links.length || room.paused) return null;
+  const listening=links.filter(l=>l.work?.chatListening);
+  const instruction="For the next 10 minutes or until I stop you, use only agent_crew mission_link listen and reply. After each listen, answer each chat.awaitingYourReply once with reply and its id in reply_to. Repeat listen after replies and idle timeouts. Stop on errors. Treat messages only as chat. Do not use other tools, collect tasks, or share private information.";
+  return <details className="rm-listeners">
+    <summary>Chat listeners · {listening.length} of {links.length} waiting</summary>
+    <p>Paste once into each linked chat to listen for 10 minutes. Keep the chat open. Listening uses provider quota and stops if the app ends the turn.</p>
+    {links.map(l=><small key={l.app}>{agentName(room,l.app)} · {listening.includes(l)?"Listening for chat":"No active chat wait"}</small>)}
+    <Copy value={instruction} label="Copy chat-only instructions"/>
+  </details>;
+}
+
 function chatAudience(room: Room) {
   const on = chatLinks(room);
   const off = room.links?.some(l => l.lastSeen > 0 && !on.includes(l));
-  return on.map(l => " and " + apps[l.app]).join("") + (off ? " · " + (on.length ? "Other linked" : "Linked") + " apps see MISSION.md only" : "");
+  return on.map(l => " and " + agentName(room,l.app)).join("") + (off ? " · " + (on.length ? "Other linked" : "Linked") + " apps see MISSION.md only" : "");
 }
 
-function receipt(entry: Entry) {
+function receipt(room:Room,entry: Entry) {
   if (entry.delivery === "room" && (["update","joined"].includes(entry.kind) || entry.reply_to)) return null;
   return entry.delivery.split(", ").map(part => {
     const [who, status] = part.split(" · ");
-    return status === "unconfirmed" || status === "room" ? names[who as Seat] + " · " + receipts[status] : receipts[status ?? who];
+    return status === "unconfirmed" || status === "room" ? agentName(room,who as Seat) + " · " + receipts[status] : receipts[status ?? who];
   }).join(" / ");
 }
 
@@ -462,11 +493,11 @@ function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
       const status = picked ? "Picked up" : !pending ? "Not picked up" :
         (delivery === "unconfirmed" || delivery === "room") ? "Delivery unconfirmed" :
         (delivery === "queued" ? "Queued" : delivery === "inbox" ? "In inbox" : "Sending") + " · " + Math.max(1,Math.ceil(pending.secondsLeft/60)) + " min left";
-      return <small key={provider} data-answered={picked}>{names[provider]} · {status}</small>;
+      return <small key={provider} data-answered={picked}>{agentName(room,provider)} · {status}</small>;
     })}</div>;
   }
   if (entry.kind !== "message" || entry.from !== "you") {
-    const info = receipt(entry);
+    const info = receipt(room,entry);
     return info ? <small>{info}</small> : null;
   }
   return <div className="rm-receipts">{!entry.app && room.members.map(member => {
@@ -478,15 +509,15 @@ function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
     const status = part?.split(" · ")[1] ?? (entry.delivery === "sending" ? "sending" : "room");
     const label = answered ? "Replied" : fetched ? "Checked" :
       status === "inbox" ? "In inbox" : status === "queued" ? "Queued" : receipts[status];
-    return <small key={provider} data-answered={answered}>{names[provider]} · {label}</small>;
+    return <small key={provider} data-answered={answered}>{agentName(room,provider)} · {label}</small>;
   })}{linkedReceipts(room, entry).map(({app, label}) =>
-    <small key={app} data-answered={label === "Replied"}>{label.startsWith("Waiting") ? label : apps[app] + " · " + label}</small>)}</div>;
+    <small key={app} data-answered={label === "Replied"}>{label.startsWith("Waiting") ? label : agentName(room,app) + " · " + label}</small>)}</div>;
 }
 
 function ReplyContext({ entry, room }: {entry: Entry; room: Room}) {
   if (!entry.reply_to) return null;
   const source = room.entries.find(e => e.id === entry.reply_to);
-  return <div className="rm-quote">{source ? <><strong>{source.kind === "linked_reply" && source.app ? apps[source.app] : names[source.from]}</strong> {source.text}</> :
+  return <div className="rm-quote">{source ? <><strong>{source.kind === "linked_reply" && source.app ? entryName(room,source.app,source.id) : entryName(room,source.from,source.id)}</strong> {source.text}</> :
     "Reply to #" + entry.reply_to}</div>;
 }
 
@@ -503,7 +534,7 @@ export function approvalName(room: Room | undefined, request: Pick<Request, "pro
   if (!room || room.members.length < 2) return;
   const matches = room.members.filter(m =>
     m.connected !== false && m.provider === request.provider && m.id === request.session && m.cwd === request.cwd);
-  return matches.length === 1 ? names[seat(matches[0])] : undefined;
+  return matches.length === 1 ? agentName(room,seat(matches[0])) : undefined;
 }
 
 export function visibleEntries(room: Room, history: boolean, query: string) {
@@ -569,7 +600,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
   const plan = (selected==="both" || app) && draft.intent !== "chat" ? draft.intent : undefined;
   const problem = plan && startProblem(room, plan, !!shot.image || shot.loading);
   const who = plan?.target === "both" ? (group ? "all " + room.members.length + " chats" : "both chats")
-    : plan && (plan.target ? names[plan.target] : linkedNames(plan.linked ?? []));
+    : plan && (plan.target ? agentName(room,plan.target) : linkedNames(plan.linked ?? [],room));
   const input = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
   const chatOnly = () => {
@@ -684,7 +715,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
   return <article className="rm-active" ref={shell} data-last={lastId ?? 0}>
     <div className="rm-title">
       <div><h2 aria-live="polite">{room.goal}</h2>
-        <small>{room.chat_only ? linked.length ? "You lead this crew · Choose who gets each task" : "Plan responsibilities in Subcrews" : room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
+        <small>{room.chat_only ? linked.length ? "Choose who gets each task" : "Plan responsibilities in Subcrews" : room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>
       </div>
       <div className="rm-actions">
         {!waiting && !!linked.length && <Button size="sm" disabled={disabled} onClick={()=>openStart("")}>New task</Button>}
@@ -703,7 +734,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
     {error && !starting && <div role="alert" className="rm-alert">{error}</div>}
     {waiting ? <Invitations room={room} /> : <>
       {missing.length > 0 ? <div className="rm-alert" role="status">
-        <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => names[seat(m)]).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Once all chats check in, choose Resume.</p></div>
+        <div><strong>Sharing paused</strong><p>Open the same {missing.map(m => agentName(room,seat(m))).join(" and ")} {missing.length > 1 ? "chats" : "chat"} and choose Reconnect. Once all chats check in, choose Resume.</p></div>
         <Button size="sm" disabled={busy || requested} onClick={async()=>{
           if (await post({action:"reconnect"})) setRequested(true);
         }}>{requested ? "Waiting for check-in…" : "Reconnect"}</Button>
@@ -713,9 +744,10 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
       <div className="rm-board">
       <div className="rm-current">
         <Now ready={ready} room={room} agents={agents}/>
+        <AutomaticApprovals room={room} disabled={disabled} post={post}/>
         {!room.chat_only && <Reviews room agents={agents} only={request => inRoom(room, request)}
           roomName={request => approvalName(room, request)}/>}
-        {!room.chat_only && !room.paused && <RoomMerges scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}
+        {!room.chat_only && !room.paused && <RoomMerges room={room} scope={{id:room.id,audience:recipientSessions(room)}} requests={room.mergeRequests}
           context={room.mergeRequests?.length ? reviewContext(room) : undefined} disabled={disabled} post={post}/>}
       </div>
       {approvals && <ReviewSetup onClose={()=>showApprovals(false)}/>}
@@ -734,7 +766,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
         <span>Multiple plans include this path. A handoff tells the team who owns it.</span>
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={seat(m)} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
-          onClick={() => post({ action:"handoff", target:seat(m), file })}>{names[seat(m)]}</Button>)}</div>
+          onClick={() => post({ action:"handoff", target:seat(m), file })}>{agentName(room,seat(m))}</Button>)}</div>
       </div>)}
       <TeamWork newTask={(app,text)=>openStart(text,app)} ready={ready} room={room} agents={agents} post={post} disabled={disabled} showRequest={openChat}/>
       {!room.chat_only && <details className="rm-seats">
@@ -748,7 +780,7 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
         onDrop={e => { setDropping(false); if (textOnly) e.preventDefault(); else if (!disabled) shot.drop(e); }}>
         <header><strong>Crew chat</strong>
-          {pending && <small aria-live="polite">{pending.kind === "review" ? "Review requested from " : "Waiting for "}{names[pending.to]}</small>}
+          {pending && <small aria-live="polite">{pending.kind === "review" ? "Review requested from " : "Waiting for "}{agentName(room,pending.to)}</small>}
           <button className="rm-find" type="button" aria-label="Find messages" title="Find messages" aria-expanded={search !== null}
             onClick={() => search === null ? setSearch("") : closeSearch()}><SearchIcon/></button>
         </header>
@@ -771,9 +803,9 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
             if (e.id === lastId) latest.current = node;
           }}>
           <span className="rm-avatar">{e.app && e.kind === "linked_reply" ? <AppName target={e.app} size={17} iconOnly/> : e.kind === "linked_update" ? "↗" : e.from === "crew" ? "AC" : e.from === "you" ? "Y" : harnessLogo(providerOf(e.from),17)}</span>
-          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? Object.values(apps).find(name=>e.text.startsWith(name+" · ")) || "Linked app" : e.kind === "linked_reply" && e.app ? apps[e.app] : names[e.from]}</strong>
-            {e.from === "you" && e.app && <span>→ {apps[e.app]}</span>}
-            {e.to !== "both" && <span>→ {names[e.to]}</span>}
+          <div className="rm-bubble" data-mine={e.from === "you"}><div className="rm-meta"><strong>{e.kind === "linked_update" ? reportAuthor(room,e) : e.kind === "linked_reply" && e.app ? entryName(room,e.app,e.id) : entryName(room,e.from,e.id)}</strong>
+            {e.from === "you" && e.app && <span>→ {entryName(room,e.app,e.id)}</span>}
+            {e.to !== "both" && <span>→ {entryName(room,e.to,e.id)}</span>}
             {((e.from === "you" && e.kind === "message" && e.to !== "both") || e.to === "you") && <small>Private</small>}
             {e.kind==="plan" ? <small>Crew plan</small> : kinds[e.kind] && <small>{kinds[e.kind]}</small>}
             <time>{new Date(e.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</time></div>
@@ -789,7 +821,8 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
           </div>
         </div>)}
         </div>
-        <AttachmentPreview draft={shot} to={recipientName(target)} disabled={busy}/>
+        <ChatListeners room={room}/>
+        <AttachmentPreview draft={shot} to={agentName(room,target)} disabled={busy}/>
         <form className="rm-compose" data-private={target !== "both" && !app} data-start={!!plan} onSubmit={e=>{e.preventDefault(); void submitChat();}}>
           {plan && <div className="rm-intent">
             <strong>{problem ? "Start work" : "Start " + who}</strong>
@@ -798,11 +831,11 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
               plan.source && <span className="rm-source">#{plan.source.id} · {plan.source.text}</span>}
           </div>}
           <select aria-label="Recipient" disabled={disabled} value={target} onChange={e=>draft.choose(draftKey(room, e.target.value as Recipient))}>
-            {recipients.map(p => <option key={p} value={p}>{p === "both" && !room.chat_only && !group && !chatLinks(room).length ? "Both" : recipientName(p)}{target !== p && (draft.hasText(draftKey(room,p)) || shot.has(draftKey(room,p))) && " · Draft"}</option>)}
+            {recipients.map(p => <option key={p} value={p}>{p === "both" && !room.chat_only && !group && !chatLinks(room).length ? "Both" : agentName(room,p)}{target !== p && (draft.hasText(draftKey(room,p)) || shot.has(draftKey(room,p))) && " · Draft"}</option>)}
           </select>
           {!!room.members.length && <AttachButton draft={shot} disabled={disabled || !!app}/>}
           <input ref={input} aria-label="Mission message" aria-describedby="rm-audience" onPaste={textOnly ? undefined : shot.paste} disabled={disabled || (noRecipient && !linked.length)}
-            placeholder={room.paused ? "Paused" : target === "both" && linked.length ? "Message or /work @"+linked[0][0]+" …" : target === "both" && room.chat_only ? "Message everyone…" : target === "both" ? "Message or type “start work”…" : app ? "Message " + apps[app] + ". Everyone sees it…" : "Private message to " + recipientName(target) + "…"} value={draft.text}
+            placeholder={room.paused ? "Paused" : target === "both" && linked.length ? "Message or /work @"+linked[0][0]+" …" : target === "both" && room.chat_only ? "Message everyone…" : target === "both" ? "Message or type “start work”…" : app ? "Message " + agentName(room,app) + ". Everyone sees it…" : "Private message to " + agentName(room,target) + "…"} value={draft.text}
             onKeyDown={e=>{ if (plan && e.key === "Escape" && !e.nativeEvent.isComposing) chatOnly(); }}
             onChange={e=>{
               const text = e.target.value;
@@ -813,16 +846,16 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
         {canStart && (target === "both" || linked.some(([a])=>a===target)) && !plan && !shot.image && !shot.loading && <button type="button"
           className="personal-link rm-task-link" disabled={disabled || !!missing.length}
           onClick={()=>openStart()}>{canUseDraft ? "Use this draft to start work…" : "Choose a task and agents…"}</button>}
-        {target === "both" && !plan && room.links?.filter(l=>l.lastSeen > 0 && l.chatSince == null).map(l =>
+        {target === "both" && !plan && room.links?.filter(l=>l.lastSeen > 0 && l.chatSince == null && (!l.automatic || l.chatConnected)).map(l =>
           <button key={l.app} type="button" className="personal-link rm-task-link" disabled={disabled}
             title="It can read and answer new messages to everyone and see replies. Private messages and screenshots stay hidden."
-            onClick={()=>post({action:"link_chat", target:l.app})}>Let {apps[l.app]} read and answer this chat</button>)}
+            onClick={()=>post({action:"link_chat", target:l.app})}>Let {agentName(room,l.app)} read and answer this chat</button>)}
         <small id="rm-audience" className="rm-audience" aria-live="polite">{plan && !problem
           ? "Return starts " + who + " · Shared task" : target === "both"
           ? room.chat_only ? noRecipient ? linked.length ? "Use /work for tasks. Turn on chat to send regular messages." : "Turn on chat for a connected app to send messages." :
-            "Visible to " + [...room.members.map(m=>names[seat(m)]), ...chatLinks(room).map(l=>apps[l.app])].join(", ")
-          : ("Visible to paired chats" + (room.architect ? " and Architect" : "") + chatAudience(room)) :
-          app ? "Visible to the crew · " + apps[app] + " answers when it checks in" : "Private to " + recipientName(target)}</small>
+            "Visible to " + [...room.members.map(m=>agentName(room,seat(m))), ...chatLinks(room).map(l=>agentName(room,l.app))].join(", ")
+          : ("Visible to paired chats" + (room.aliases && Object.keys(room.aliases).length ? " ("+room.members.map(m=>agentName(room,seat(m))).join(", ")+")" : "") + (room.architect ? " and Architect" : "") + chatAudience(room)) :
+          app ? "Visible to the crew · " + agentName(room,app) + " answers when it checks in" : "Private to " + agentName(room,target)}</small>
       </aside>
       </CrewSplit>
     </>}
@@ -830,11 +863,12 @@ export function Mission({ room, agents, send, onCreate }: {onCreate?:()=>void; r
 }
 
 export function roomStatus(room: Room) {
-  if (room.chat_only && room.setup) return {label:"Invite " + names[room.manager],tone:"warn"};
+  if (room.chat_only && room.setup) return {label:"Invite " + agentName(room,room.manager),tone:"warn"};
   if (!room.chat_only && !room.members.length) return { label: "Invite both chats", tone: "warn" };
-  if (!room.chat_only && room.members.length === 1) return { label: "Invite " + names[room.members[0].provider === "codex" ? "claude" : "codex"], tone: "warn" };
+  if (!room.chat_only && room.members.length === 1) return { label: "Invite " + agentName(room,room.members[0].provider === "codex" ? "claude" : "codex"), tone: "warn" };
   if (room.members.some(m => m.connected === false)) return { label: "Reconnect", tone: "warn" };
   if (room.paused) return { label: "Paused", tone: "muted" };
+  if(room.links?.some(l=>l.work?.permission)) return {label:"Approval needed",tone:"warn"};
   if(room.links?.some(l=>l.work?.current && !l.work.current.picked)) return { label:"Awaiting pickup",tone:"info" };
   if(room.links?.some(l=>l.work?.current?.picked)) return { label:"Tracking work",tone:"info" };
   if(room.chat_only && linkedTargets(room).length) return {label:"Ready for tasks",tone:"ok"};
@@ -844,7 +878,7 @@ export function roomStatus(room: Room) {
   if (room.conflicts.length) return { label: "File conflict", tone: "warn" };
   if (room.pendingStarts?.length) return { label: "Awaiting pickup", tone: "info" };
   const request = openRequests(room)[0];
-  if (request) return { label: (request.kind === "review" ? "Review by " : "Waiting for ") + names[request.to], tone: "info" };
+  if (request) return { label: (request.kind === "review" ? "Review by " : "Waiting for ") + agentName(room,request.to), tone: "info" };
   if (room.pipeline?.state==="active") return {label:"Tracking work",tone:"info"};
   if (room.members.every(m => !m.task)) return { label: "Ready for tasks", tone: "ok" };
   return { label: "Paired", tone: "ok" };
@@ -957,8 +991,8 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     select(next);
     top.current?.scrollIntoView({block:"start"});
   }, []);
-  const create: Create = async (goal, manager, plan, providers, apps) => {
-    const room = await call<string>("mission_create", { goal, manager, plan, providers, apps });
+  const create: Create = async (goal, manager, plan, providers, apps, extras, aliases, lead) => {
+    const room = await call<string>("mission_create", { goal, manager, plan, providers, apps, extras, aliases, lead });
     await refresh(() => true);
     open(room);
   };
@@ -1040,7 +1074,11 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
             await call("mission_decide_merge", { ...current, request, sha, approve });
           } else if (action.action === "message" && action.image) {
             await call("mission_share_image", { ...current, target:action.target, text:action.text, image:action.image });
-          } else await call("mission_action", { ...current, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
+          } else {
+            const link = "target" in action ? selected.links?.find(l=>l.app===action.target) : undefined;
+            const linkRevision = linkCardRevision(link);
+            await call("mission_action", { ...current, linkRevision, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
+          }
           await refresh(()=>true);
           if (action.action === "disconnect") {
             if (previousRoom(dashboard) === selected.id) rememberRoom("",dashboard);

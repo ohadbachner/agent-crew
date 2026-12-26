@@ -395,7 +395,8 @@ test("linked apps are optional and only their shared reports appear in Recent ac
 });
 
 test("settings offer all seven app connectors while rooms only invite configured apps", async () => {
-  const {LinkedApps,apps} = await server.ssrLoadModule("/src/LinkedApps.tsx");
+  const {providers:apps}=await server.ssrLoadModule("/src/appNames.ts");
+  const {LinkedApps} = await server.ssrLoadModule("/src/LinkedApps.tsx");
   const {InviteApps,inviteOptions} = await server.ssrLoadModule("/src/RoomLinks.tsx");
   const catalog = renderToStaticMarkup(createElement(LinkedApps));
   assert.deepEqual(Object.values(apps), ["Antigravity","Devin","GitHub Copilot","Claude Desktop","Cursor","Gemini CLI","Grok Build"]);
@@ -481,13 +482,14 @@ test("linked apps join the chat only after the user turns it on", async () => {
   assert.match(off,/Turn on chat for Devin/);
   assert.match(off,/Let Devin read and answer this chat/);
   assert.match(off,/Linked apps see MISSION.md only/);
-  assert.doesNotMatch(off,/<option value="devin"|Waiting for Devin/);
+  assert.doesNotMatch(off.split('aria-label="Recipient"').at(-1),/<option value="devin"/);
+  assert.doesNotMatch(off,/Waiting for Devin/);
   const on={...room,links:[{...room.links[0],chatSince:2}]};
   const labels=id=>linkedReceipts(on,on.entries.find(e=>e.id===id)).map(r=>r.label);
   assert.deepEqual([1,2,3,4].map(labels),[[],["Checked"],["Waiting for Devin to check in"],[]]);
   assert.equal(waitingFor(on,"devin"),2);
   const html=show(on);
-  assert.match(html,/<option value="devin"/);
+  assert.match(html.split('aria-label="Recipient"').at(-1),/<option value="devin"/);
   assert.match(html,/Turn off chat for Devin/);
   assert.doesNotMatch(html,/Let Devin read|>Both</);
   assert.match(html,/2 messages are waiting for Devin/);
@@ -572,7 +574,8 @@ test("Devin and Antigravity can start individually or together without primary s
   const html=show(room,[]);
   assert.match(html,/New task for Devin/);
   assert.match(html,/New task for Antigravity/);
-  assert.doesNotMatch(html,/Approvals|Connect your two chats|<option value="devin"/);
+  assert.doesNotMatch(html,/Approvals|Connect your two chats/);
+  assert.doesNotMatch(html.split('aria-label="Recipient"').at(-1),/<option value="devin"/);
   const dialog=linked=>renderToStaticMarkup(createElement(StartWork,{room,initial:{target:"",linked,text:"Check totals"}}));
   assert.match(dialog(targets),/Start 2 agents/);
   assert.doesNotMatch(dialog(targets),/Codex|Claude|Both chats/);
@@ -631,4 +634,21 @@ test("linked tasks show independent receipts and dashboard status through comple
   room.links[0].work.current=null;
   assert.equal(row().state,"done");
   assert.match(show(room,[]),/Finished/);
+});
+
+test("a crew with only automatic agents shows both requests and no manual pickup prompts", () => {
+  const links=["devin","antigravity"].map((app,i)=>({app,status:"linked",lastSeen:1,sinceEntry:1,
+    automatic:"/private/crew",chatConnected:false,work:{revision:app,
+      current:{id:i+1,text:"Test the pickup",picked:true},permission:{token:"hidden-"+i,detail:"printf <"+app+">"}}}));
+  const room={...fixture(),chat_only:true,manager:"you",members:[],conflicts:[],entries:[],links};
+  assert.deepEqual(ui.roomStatus(room),{label:"Approval needed",tone:"warn"});
+  const html=show(room,[]);
+  for(const name of ["Devin","Antigravity"]){
+    assert.ok(html.includes("Allow "+name+" once"));
+    assert.ok(html.includes("Deny "+name+" request"));
+    assert.ok(html.includes("printf &lt;"+name.toLowerCase()+"&gt;"));
+  }
+  assert.doesNotMatch(html,/Copy pickup|Listen for the next|hidden-[01]|Let Devin read|Turn on chat for/);
+  assert.doesNotMatch(show({...room,paused:true},[]),/Allow Devin once|printf/);
+  assert.match(show({...room,links:[{...links[0],work:{revision:"ready"}}]},[]),/Automatic pickup on/);
 });
