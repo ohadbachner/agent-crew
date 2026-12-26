@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { call } from "./api";
-import { readLocal, writeLocal } from "./personal";
+import { useLocal, writeLocal } from "./personal";
 
 const KEY = "agentCrew.followChat";
 type Selection = { id?: string; hint?: string };
 const checking: Selection = { hint: "Checking active chat…" };
 
 export function usePanelChat(panel: boolean) {
-  const [enabled, enable] = useState(() => panel && readLocal(KEY) === "true");
+  const enabled = useLocal(KEY) === "true";
   const [selection, select] = useState(checking);
   const following = enabled && panel;
   useEffect(() => {
@@ -37,7 +37,6 @@ export function usePanelChat(panel: boolean) {
     following, selection,
     toggle(next: boolean) {
       select(checking);
-      enable(next);
       writeLocal(KEY, next);
     },
   };

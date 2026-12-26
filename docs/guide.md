@@ -6,7 +6,21 @@
 
 Open **Crews** to give your agents a task and follow their progress together. For example, type **Start work on expired discount codes at checkout** in the shared chat. One agent can fix the expiry check while the other tests midnight in the store’s time zone. Review their updates, ask questions and decide whether to approve a command.
 
-The dashboard and side panel open on **Crews**. Each remembers the last crew ID you viewed in that window on this Mac. If it closed, choose another crew. After a restart, sharing continues once every original chat reconnects. A crew you paused stays paused until you choose **Resume**.
+The dashboard opens on **Home**. Select a crew or sub-crew on the left to focus the workspace. Use **All crews** to return to the overview. The attached panel can follow the active Codex or Claude conversation. After a restart, sharing continues once every original chat reconnects. A crew you paused stays paused until you choose **Resume**.
+
+### Workspace
+
+- **Home** summarizes assignments and plans. **Crews** lets you create crews, change their position in the tree and edit shared sub-crew plans. Open a crew to manage membership, sharing and permissions.
+- **Canvas** shows the organization, workflow, current activity and tools. Drag a card to arrange it. In Workflow, choose a first mission and its successor to record a dependency. **Roadmap** shows six weeks of targets and the shared milestones for each crew.
+- **Missions** lists plans and assignments. Select a sub-crew and **Review task** to check one responsibility before starting it. **Runs** shows the task pipeline and work history. **Insights** summarizes workload and progress.
+- **Inbox** collects decisions. Open the matching crew to review the diff, request or conflict. **Apps** manages connectors, **Panel** controls the attached window and **Settings** manages preferences.
+- The right sidebar switches between Crew, Activity, Chat, Decisions and Files. All crews shows shared messages. Choose a specific crew to write. A sub-crew is a shared plan inside its parent. Select a paired member to message privately. Linked app chat remains visible in the parent crew.
+
+Tree placement, canvas positions, dates and dependencies stay on this Mac. They never start tasks, move chats between crews or grant permissions. Editing shared milestones and sub-crew plans updates the parent crew’s mission document.
+
+### Session dashboard
+
+Choose **Session dashboard** at the bottom left for the existing session views.
 
 | View | What you can do |
 |------|-----------------|

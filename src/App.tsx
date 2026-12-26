@@ -260,7 +260,7 @@ export default function App() {
         {error && <div className="banner">{error}</div>}
 
         {page ? <main className="crew personal-page" key={page}>
-          {page === "rooms" ? <Rooms agents={all} scannedAt={error ? 0 : scannedAt} requestedRoom={requestedRoom} close={() => setPage(null)} dashboard /> :
+          {page === "rooms" ? <Rooms agents={all} scannedAt={error ? 0 : scannedAt} requestedRoom={requestedRoom} close={() => setPage(null)} onUpdates={()=>setPage("updates")} onLinear={()=>setLinear(true)} dashboard /> :
           page === "settings" ? <Settings onLinear={()=>setLinear(true)} onClose={() => setPage(home)} onUpdates={() => setPage("updates")} /> :
             page === "updates" ? <WhatsNew onClose={() => setPage(home)} /> : <DailyReport onClose={() => setPage(home)} />}
         </main> : <main key={view} className="crew" data-view={view}>

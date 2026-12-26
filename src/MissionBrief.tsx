@@ -12,7 +12,7 @@ export type Brief = {
   revision: number | null;
 };
 export type PlanEdit = { action: "roadmap"; text: string; reply_to?: number };
-type Props = { brief: Brief; disabled: boolean; post: (action: PlanEdit) => Promise<boolean> };
+type Props = { initiallyOpen?: boolean; brief: Brief; disabled: boolean; post: (action: PlanEdit) => Promise<boolean> };
 
 export function roadmapError(text: string) {
   const steps = text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
@@ -25,10 +25,10 @@ export function roadmapError(text: string) {
   return "";
 }
 
-export function MissionBrief({ brief, disabled, post }: Props) {
+export function MissionBrief({ brief, disabled, post, initiallyOpen }: Props) {
   const [draft, edit] = useState<{ text: string; revision: number | null }>();
   const [notice, notify] = useState("");
-  const [open, expand] = useState(false);
+  const [open, expand] = useState(!!initiallyOpen);
   const stale = draft && draft.revision !== brief.revision;
   const invalid = !draft ? "" : stale ? "The roadmap changed in another window. Cancel and reopen to edit the latest version." : roadmapError(draft.text);
   useEffect(()=>{

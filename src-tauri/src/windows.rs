@@ -142,11 +142,23 @@ pub fn fold_panel(window: WebviewWindow, folded: bool) {
     refit(&window);
 }
 
+#[tauri::command]
+pub fn panel_state(window: WebviewWindow) -> Result<(&'static str, bool), String> {
+    if window.label() != "main" { return Err("Open the dashboard.".into()); }
+    let panel = window.get_webview_window("mini").ok_or("Panel unavailable.")?;
+    let edge = DOCK.lock().unwrap_or_else(|e| e.into_inner()).edge;
+    Ok((match edge { Edge::Top => "top", Edge::Right => "right" }, panel.is_visible().map_err(|e| e.to_string())?))
+}
+
 /// Which side of the agent window the panel sits on. Changing it drops the fold
 /// choice, because the other side has its own amount of room.
 #[tauri::command]
 pub fn set_panel_edge(window: WebviewWindow, edge: String) -> Result<(), String> {
-    if window.label() != "mini" { return Err("Only the side panel can move itself.".into()); }
+    let window = match window.label() {
+        "mini" => window,
+        "main" => window.get_webview_window("mini").ok_or("Panel unavailable.")?,
+        _ => return Err("Open the dashboard to move the panel.".into()),
+    };
     let edge = Edge::parse(&edge).ok_or("Choose top or right.")?;
     {
         let mut dock = DOCK.lock().unwrap_or_else(|e| e.into_inner());

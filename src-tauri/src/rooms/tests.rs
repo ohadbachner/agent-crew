@@ -3704,3 +3704,40 @@ fn fresh_link_in_the_same_slot_does_not_accept_an_old_rename_or_manager_choice()
         assert!(rooms.human(&id, change).is_err());
     }
 }
+
+#[test]
+fn workspace_keeps_subcrews_separate_across_restart() {
+    let dir = Folder::new();
+    let mut rooms = Rooms::open(dir.file());
+    for (index, (name, plan, goal)) in [
+        ("Sizo", "Forecasting", "Compare the size curves"),
+        ("Agent Crew", "Desktop", "Verify the attached panel"),
+        ("Storefront", "Design", "Review the collection page"),
+    ].iter().enumerate() {
+        let (mut c, mut w) = (chat("codex"), chat("claude"));
+        for member in [&mut c, &mut w] {
+            member.session.id.push_str(&index.to_string());
+        }
+        let id = pair_in(&mut rooms, &c, &w, name);
+        for (label, task, seat) in [(*plan, *goal, "codex"), ("QA", "Verify the results", "claude")] {
+            let subcrew = serde_json::from_value(json!({
+                "name": label, "goal": task, "done": false,
+                "parts": [{"name": seat, "since": 0, "task": task}]
+            })).unwrap();
+            rooms.human(&id, Action { subcrew:Some(subcrew), action:"save_subcrew".into(), ..Default::default() }).unwrap();
+        }
+        say(&mut rooms, &id, "both", &format!("What’s next for {name}?"));
+        rooms.process(&c, "s".into(), Action {text:goal.to_string(), ..action("say")}).unwrap();
+    }
+    rooms.save();
+    let before = rooms.0.iter().map(|r| (r.id.clone(), r.subcrews.clone())).collect::<Vec<_>>();
+    let restored = Rooms::open(dir.file());
+    assert_eq!(restored.storage_warning(), None);
+    assert_eq!(restored.0.len(), 3);
+    for (id, plans) in before {
+        let r = restored.0.iter().find(|r| r.id == id).unwrap();
+        assert_eq!(r.subcrews, plans);
+        assert_eq!(r.snapshot()["subcrews"].as_array().unwrap().len(), 2);
+        assert!(r.paused && r.starts.is_empty());
+    }
+}

@@ -45,7 +45,8 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
   </section>;
 }
 
-export function StartWork({room, initial, busy, error, close, start, bar, expand}: {
+export function StartWork({room, initial, busy, error, close, start, bar, expand, allowed}: {
+  allowed?: import("./roomTeam").AgentId[];
   bar?: boolean; expand?: () => void;
   room: Room; initial: {target: Target | ""; linked?:LinkedTarget[]; text: string}; busy: boolean; error: string;
   close: () => void; start: (choice: WorkChoice, text: string) => Promise<void>;
@@ -54,7 +55,7 @@ export function StartWork({room, initial, busy, error, close, start, bar, expand
   const modal = useRef<HTMLDialogElement>(null);
   const [target, choose] = useState(initial.target);
   const [linked, setLinked] = useState<LinkedTarget[]>(initial.linked ?? []);
-  const options = linkedTargets(room);
+  const options = linkedTargets(room).filter(([id])=>!allowed || allowed.includes(id));
   const problem = linkedProblem(room,linked);
   const [text, change] = useState(initial.text);
   const clean = text.trim();
@@ -81,7 +82,7 @@ export function StartWork({room, initial, busy, error, close, start, bar, expand
     {(!bar || editing) && <>
     <fieldset disabled={busy}>
       <legend>Who should start?</legend>
-      <div>{!room.chat_only && (["both", ...room.members.map(seat)] as Target[]).map(p =>
+      <div>{!room.chat_only && (["both", ...room.members.map(seat)] as Target[]).filter(p=>!allowed || (p!=="both" && allowed.includes(p))).map(p =>
         <button type="button" key={p} aria-label={(p==="both"?titles.both:agentName(room,p))} aria-pressed={target===p} onClick={()=>choose(p===target && options.length ? "" : p)}>
           {p==="both" ? <>{harnessLogo("codex",15)}{harnessLogo("claude",15)}</> : harnessLogo(providerOf(p),17)}{(p==="both"?titles.both:agentName(room,p))}
         </button>)}

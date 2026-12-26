@@ -1,3 +1,4 @@
+import { CrewWorkspace } from "./CrewWorkspace";
 import { usePanelChat } from "./usePanelChat";
 import { ActivityPanel } from "./ActivityPanel";
 import {GrokBot} from "./DirectApps";
@@ -1015,12 +1016,14 @@ type RoomsProps = {
   onRoomChange?: (id: string | null) => void;
   dashboard?: boolean;
   classic?: () => void;
+  onUpdates?:()=>void; onLinear?:()=>void;
 };
-export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, dashboard, classic }: RoomsProps) {
+export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, dashboard, classic, onUpdates, onLinear }: RoomsProps) {
   const [data, setData] = useState<Snapshot>();
   const [offline, setOffline] = useState(false);
   const [id, select] = useState(() => requestedRoom?.id ?? previousRoom(dashboard));
   const [creating, setCreating] = useState(requestedRoom?.id === null);
+  const [detail, showDetail] = useState(!!requestedRoom);
   const [deleting, setDeleting] = useState("");
   const top = useRef<HTMLDivElement>(null);
   const version = useRef(0);
@@ -1033,6 +1036,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     const room = await call<string>("mission_create", { goal, manager, plan, providers, apps, extras, aliases, lead });
     await refresh(() => true);
     open(room);
+    showDetail(true);
   };
   const refresh = useCallback(async (current: () => boolean) => {
     const now = ++version.current;
@@ -1058,6 +1062,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   useEffect(() => pollCrew(refresh), [refresh]);
   useEffect(() => {
     if (!requestedRoom) return;
+    showDetail(true);
     if (requestedRoom.id) open(requestedRoom.id);
     else setCreating(true);
   }, [requestedRoom, open]);
@@ -1073,7 +1078,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     if (previousRoom(dashboard) !== selected.id) rememberRoom(selected.id,dashboard);
     if (!id) select(selected.id);
   }, [selected, id, missing,dashboard,follow.following]);
-  const currentId = selected?.id;
+  const currentId = dashboard && !detail ? undefined : selected?.id;
   const latestId = selected?.entries.at(-1)?.id ?? 0;
   useEffect(() => {
     if (!currentId || offline) return;
@@ -1100,8 +1105,8 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     if (previousRoom(dashboard) === room.id) rememberRoom("",dashboard);
     select(previous => previous === room.id ? "" : previous);
   };
-  const send: Send = async action => {
-    if (!selected || offline) throw Error();
+  const sendTo = async (selected:Room|undefined,action:Action) => {
+    if (!selected || offline || !data?.rooms.includes(selected)) throw Error();
     if (follow.following && await call<string>("panel_chat") !== selected.id) {
       throw "Chat changed. Check the crew before sending.";
     }
@@ -1118,11 +1123,21 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     }
     await refresh(()=>true);
   };
+  const send:Send = action => sendTo(selected,action);
   const recentAgents = Date.now() - scannedAt < 15_000 ? agents : [];
   if (classic) return <ActivityPanel follow={follow} rooms={data?.rooms} room={selected} offline={offline}
     warning={data?.storageWarning} agents={recentAgents} open={open} send={send} classic={classic} hide={close}/>;
   const single = dashboard && !offline && selected && !showList;
-  return <div className="rm" ref={top} data-single={!!single}>
+  const workspace = dashboard && data;
+  return <>
+  {workspace && <div hidden={detail||offline} inert={detail||offline} className="workspace-host">
+    <CrewWorkspace suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
+      send={sendTo} newRoom={()=>{setCreating(true); showDetail(true);}}
+      inspect={room=>{open(room.id); showDetail(true);}} dashboard={close}
+      onUpdates={onUpdates} onLinear={onLinear}/>
+  </div>}
+  {(!workspace || detail || offline) && <div className="rm" ref={top} data-single={!!single}>
+    {workspace && !offline && <Button variant="ghost" size="sm" onClick={()=>showDetail(false)}>← Workspace</Button>}
     {!single && <header className="rm-title">
       <h1>Crews{data && data.rooms.length > 0 && <small> · {data.rooms.length}</small>}</h1>
       <div className="rm-actions">
@@ -1139,7 +1154,8 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking crews…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open} remove={setDeleting}/>}
-        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} onDelete={() => setDeleting(selected.id)} agents={recentAgents} send={send}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={data.rooms.length ? () => setCreating(false) : undefined}/>}
+        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} onDelete={() => setDeleting(selected.id)} agents={recentAgents} send={send}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={workspace ? ()=>showDetail(false) : data.rooms.length ? () => setCreating(false) : undefined}/>}
       </div>}
-  </div>;
+  </div>}
+  </>;
 }

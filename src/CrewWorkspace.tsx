@@ -1,0 +1,897 @@
+import { WorkspaceDates } from "./WorkspaceDates";
+import { RoomPipeline } from "./RoomPipeline";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Room, Send } from "./Rooms";
+import type { Agent } from "./types";
+import { CrewIcon as Icon } from "./CrewIcon";
+import { Face, Feed, WorkspaceDock, color, type Post, type Side } from "./WorkspaceDock";
+import { WorkspaceCanvas, PanelControls } from "./WorkspaceCanvas";
+import {
+  branchId,
+  canNest,
+  jobs,
+  layoutFrom,
+  layoutKey,
+  lineage,
+  scopes,
+  sharedFeed,
+  subtree,
+  tickets,
+  tree,
+  type Branch,
+  type Job,
+  type Layout,
+} from "./crewWorkspaceModel";
+import { useLocal, writeLocal } from "./personal";
+import { agentName, isApp, type AgentId } from "./roomTeam";
+import { panelAudience } from "./activityModel";
+import { Subcrews } from "./Subcrews";
+import { LinkedApps } from "./LinkedApps";
+import { Settings } from "./Settings";
+import { MissionBrief } from "./MissionBrief";
+import { StartWork } from "./RoomStart";
+import { linkedTargets, startAction } from "./linkedWork";
+import { Reviews, usePendingApprovals } from "./Reviews";
+import mark from "../src-tauri/icons/64x64.png";
+import "./crewWorkspace.css";
+
+const tabs = [
+  "Home",
+  "Crews",
+  "Canvas",
+  "Missions",
+  "Roadmap",
+  "Inbox",
+  "Runs",
+  "Insights",
+  "Apps",
+  "Panel",
+  "Settings",
+] as const;
+type Page = (typeof tabs)[number];
+type Props = {
+  suspended?: boolean;
+  rooms: Room[];
+  agents: Agent[];
+  warning?: string | null;
+  send: (room: Room, action: Parameters<Send>[0]) => Promise<void>;
+  inspect: (r: Room) => void;
+  newRoom: () => void;
+  dashboard: () => void;
+  onLinear?: () => void;
+  onUpdates?: () => void;
+};
+type Dialog = { type: "start" | "groups" | "brief" | "pick"; key: string; stamp: string; person?: AgentId };
+function stamp(b: Branch) {
+  return JSON.stringify([panelAudience(b.room), b.group?.revision, linkedTargets(b.room)]);
+}
+function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="v2-modal"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <header>
+        <strong>{title}</strong>
+        <button aria-label="Close" onClick={close}>
+          <Icon name="x" />
+        </button>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
+const tone = (state: Job["state"]) =>
+  ({ Running: "blue", Done: "green", Planned: "violet", Paused: "amber", Failed: "red", Waiting: "sub" })[state];
+function Meter({ items }: { items: Job[] }) {
+  const done = items.filter((j) => j.state === "Done").length;
+  return (
+    <span className="progression">
+      <small>{items.length ? done + " / " + items.length + " done" : "No missions"}</small>
+      <span className="meter">
+        <i style={{ width: (100 * done) / (items.length || 1) + "%" }} />
+      </span>
+    </span>
+  );
+}
+
+export function CrewWorkspace({
+  suspended,
+  rooms,
+  agents,
+  send,
+  inspect,
+  newRoom,
+  dashboard,
+  warning,
+  onLinear,
+  onUpdates,
+}: Props) {
+  const [page, tab] = useState<Page>("Home");
+  const [side, show] = useState<Side>("Chat");
+  const [left, l] = useState(true),
+    [right, r] = useState(true);
+  const [closed, fold] = useState<string[]>([]);
+  const [key, select] = useState("");
+  const [board, boardMode] = useState(false);
+  const [query, search] = useState("");
+  const [dialog, open] = useState<Dialog>();
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const lock = useRef(false);
+  const requests = usePendingApprovals();
+  const layout = layoutFrom(useLocal(layoutKey));
+  const branches = tree(rooms, agents, requests, layout);
+  const focus = branches.find((b) => b.key === key);
+  const nodes = subtree(branches, key);
+  const list = scopes(nodes);
+  const items = jobs(nodes);
+  const decisions = tickets(nodes, requests);
+  const extraRequests = key ? 0 : requests.filter((req) => !decisions.some((d) => d.request === req.id)).length;
+  const inboxCount = decisions.length + extraRequests;
+  const feed = sharedFeed(nodes);
+  const runs = feed
+    .filter(({ entry: e }) =>
+      ["work", "linked_work", "task", "assign", "update", "linked_update", "handoff", "review"].includes(e.kind),
+    )
+    .reverse();
+  const active = items.filter((j) => j.state === "Running");
+  const people = list.flatMap((b) => b.people.map((person) => ({ b, person })));
+  const kids = (id: string) => branches.filter((b) => b.parent === id);
+  const pick = (b?: Branch) => {
+    select(b?.key ?? "");
+    search("");
+    fold((c) => c.filter((id) => !lineage(branches, b?.key ?? "").some((n) => n.key === id)));
+  };
+  const visit = (b: Branch) => {
+    pick(b);
+    show("Crew");
+    r(true);
+  };
+  const save = (next: Layout) => {
+    if (!writeLocal(layoutKey, next)) fail("Couldn’t save the layout on this Mac.");
+  };
+  const post: Post = async (room, action) => {
+    if (suspended || lock.current || room.paused || !rooms.includes(room)) return false;
+    lock.current = true;
+    setBusy(true);
+    fail("");
+    try {
+      await send(room, action);
+      return true;
+    } catch (e) {
+      fail(typeof e === "string" ? e : "Check the crew before trying again.");
+      return false;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (suspended) open(undefined);
+  }, [suspended]);
+  const modal = branches.find((b) => b.key === dialog?.key);
+  const close = () => {
+    if (!lock.current) {
+      open(undefined);
+      fail("");
+    }
+  };
+  const launch = (b?: Branch, person?: AgentId) => {
+    if (!b) {
+      if (!rooms.length) newRoom();
+      else open({ type: "pick", key: "", stamp: "" });
+      return;
+    }
+    if (
+      b.room.paused ||
+      (person && !isApp(person) && b.room.chat_only) ||
+      ((b.room.chat_only || b.room.members.length < 2) && !linkedTargets(b.room).length)
+    ) {
+      close();
+      inspect(b.room);
+      return;
+    }
+    if (b.group && !person) {
+      pick(b);
+      tab("Missions");
+      close();
+      return;
+    }
+    open({ type: "start", key: b.key, stamp: stamp(b), person });
+  };
+  function edit(b: Branch, type: "groups" | "brief") {
+    fail("");
+    open({ type, key: b.key, stamp: stamp(b) });
+  }
+  const feature = decisions[0]?.branch ?? active[0]?.branch ?? focus ?? nodes.find((b) => !b.parent);
+  const subtitle = focus?.group
+    ? focus.room.goal + " · " + count(people.length, "agent")
+    : count(nodes.filter((b) => !b.group).length, "crew") +
+      " · " +
+      count(nodes.filter((b) => b.group).length, "sub-crew") +
+      " · " +
+      count(people.length, "agent");
+  const menu = (pages: readonly Page[]) => (
+    <div className="menu">
+      {pages.map((p) => (
+        <button key={p} onClick={() => tab(p)} aria-pressed={page === p}>
+          <Icon name={p} />
+          {p}
+          {p === "Inbox" && !!inboxCount && <span className="counter">{inboxCount}</span>}
+        </button>
+      ))}
+    </div>
+  );
+  function leaf(b: Branch): ReactNode {
+    const children = kids(b.key),
+      hidden = closed.includes(b.key);
+    return (
+      <div key={b.key}>
+        <div className="stem">
+          {!!children.length && (
+            <button
+              className="ico"
+              aria-label={(hidden ? "Expand " : "Collapse ") + b.name}
+              aria-expanded={!hidden}
+              onClick={() => fold(hidden ? closed.filter((k) => k !== b.key) : [...closed, b.key])}
+            >
+              <Icon name={hidden ? "next" : "down"} size={13} />
+            </button>
+          )}
+          <button className="scope" title={b.name} aria-pressed={b === focus} onClick={() => pick(b)}>
+            <span
+              className="signal"
+              style={{ color: b.room.paused ? "var(--amber)" : b.group ? "var(--violet)" : "var(--blue)" }}
+            />
+            <span className="cut">{b.name}</span>
+          </button>
+        </div>
+        {!!children.length && !hidden && <div className="branch">{children.map(leaf)}</div>}
+      </div>
+    );
+  }
+  function row(b: Branch) {
+    const all = subtree(branches, b.key);
+    return (
+      <button key={b.key} className="crewrow" onClick={() => visit(b)}>
+        <span className="orbrow">
+          <span className="tag">
+            <Icon name={b.group ? "Graph" : "Crew"} />
+          </span>
+          <span className="grow">
+            <strong>{b.name}</strong>
+            <small>
+              {b.room.paused ? "Paused · " : ""}
+              {count(b.people.length, "agent")} · {count(all.length - 1, "sub-crew")}
+            </small>
+          </span>
+          <span className="avatars">
+            {b.people.slice(0, 5).map((p) => (
+              <span key={p.id} className="logo">
+                <Face id={p.id} size={19} />
+              </span>
+            ))}
+          </span>
+        </span>
+        <Meter items={jobs(all)} />
+      </button>
+    );
+  }
+  function job(j: Job) {
+    return (
+      <button
+        key={j.key}
+        className="listitem"
+        onClick={() => {
+          if (j.branch.group) {
+            visit(j.branch);
+            tab("Missions");
+          } else inspect(j.branch.room);
+        }}
+      >
+        {j.owner ? (
+          <Face id={j.owner} />
+        ) : (
+          <span className="tag">
+            <Icon name="Graph" />
+          </span>
+        )}
+        <span className="grow">
+          <strong>{j.title}</strong>
+          <small>
+            {j.branch.group && j.branch.room.goal + " › "}
+            {j.branch.name} · {j.owner ? agentName(j.branch.room, j.owner) : "Sub-crew plan"}
+            {layout.dates[j.key] && " · " + layout.dates[j.key]}
+          </small>
+          {layout.prerequisites[j.key] && (
+            <small>
+              Follows{" "}
+              {items.find((t) => t.key === layout.prerequisites[j.key])?.title ?? "a mission outside this view"}
+            </small>
+          )}
+        </span>
+        <span className="chip" style={{ color: "var(--" + tone(j.state) + ")" }}>
+          {j.state}
+        </span>
+      </button>
+    );
+  }
+  const empty = (message: string) => <div className="empty">{message}</div>;
+  function body() {
+    switch (page) {
+      case "Home":
+        return (
+          <>
+            <div className="stats">
+              {(
+                [
+                  ["Missions", items.length, "Missions"],
+                  ["Running", active.length, "Runs"],
+                  ["Needs you", inboxCount, "Inbox"],
+                ] as const
+              ).map(([label, n, p], i) => (
+                <button key={label} onClick={() => tab(p)}>
+                  <b style={{ color: ["var(--ink)", "var(--blue)", "var(--amber)"][i] }}>{n}</b>
+                  <small>{label}</small>
+                </button>
+              ))}
+            </div>
+            {feature && (
+              <section className="featured paper">
+                <div className="spread">
+                  <div className="stack grow">
+                    <small>{feature.group ? feature.room.goal : "Crew activity"}</small>
+                    <h2>{feature.name}</h2>
+                  </div>
+                  <button
+                    className="act"
+                    onClick={() => {
+                      if (decisions.length) inspect(feature.room);
+                      else {
+                        pick(feature);
+                        show("Activity");
+                        r(true);
+                      }
+                    }}
+                  >
+                    {decisions.length ? "Review" : "View activity"} <Icon name="arrow" />
+                  </button>
+                </div>
+                <div className="route">
+                  {feature.people.map((p) => (
+                    <button key={p.id} onClick={() => visit(feature)}>
+                      <span className="logo" style={{ borderColor: "var(--" + color(p) + ")" }}>
+                        <Face id={p.id} size={27} />
+                      </span>
+                      <strong>{p.name}</strong>
+                      <small style={{ color: "var(--" + color(p) + ")" }}>{p.label}</small>
+                    </button>
+                  ))}
+                </div>
+                <div className="foot spread">
+                  <span>
+                    {feature.room.paused
+                      ? "Sharing paused"
+                      : (feature.group?.goal ?? count(feature.people.length, "agent"))}
+                  </span>
+                  <button
+                    className="textlink"
+                    onClick={() => {
+                      pick(feature);
+                      tab("Canvas");
+                    }}
+                  >
+                    View canvas <Icon name="arrow" size={13} />
+                  </button>
+                </div>
+              </section>
+            )}
+            <section>
+              <div className="spread">
+                <h3>{focus ? "Sub-crews" : "Crews"}</h3>
+                <button className="textlink" onClick={() => tab("Crews")}>
+                  Manage crews <Icon name="Crew" />
+                </button>
+              </div>
+              {kids(key).map(row)}
+              {!nodes.length && (
+                <button className="act primary" onClick={newRoom}>
+                  Create a crew
+                </button>
+              )}
+            </section>
+            <section>
+              <div className="spread">
+                <h3>{focus ? "Assigned here" : "Across crews"}</h3>
+                <button className="textlink" onClick={() => tab("Missions")}>
+                  All missions <Icon name="arrow" />
+                </button>
+              </div>
+              {items.slice(0, 5).map(job)}
+              {!items.length && empty("No missions yet.")}
+            </section>
+          </>
+        );
+      case "Crews":
+        return (
+          <>
+            <div className="spread">
+              <small>Organize on this Mac. Each crew keeps its own members and permissions.</small>
+              <button className="act" onClick={newRoom}>
+                + New crew
+              </button>
+            </div>
+            {nodes.map((b) => (
+              <div key={b.key} className="blk">
+                {row(b)}
+                <div className="orbrow">
+                  <label className="grow">
+                    Parent
+                    <select
+                      aria-label={"Parent of " + b.name}
+                      value={b.parent}
+                      onChange={(e) =>
+                        save({ ...layout, parents: { ...layout.parents, [b.key]: e.target.value } })
+                      }
+                    >
+                      {!b.group && <option value="">All crews</option>}
+                      {branches
+                        .filter((n) => canNest(b, n) && !lineage(branches, n.key).includes(b))
+                        .map((p) => (
+                          <option key={p.key} value={p.key}>
+                            {p.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    className="act"
+                    disabled={b.room.paused || !!b.room.setup || !!b.room.invitation}
+                    onClick={() => edit(b, "groups")}
+                  >
+                    {b.group ? "Edit plans" : "Sub-crews"}
+                  </button>
+                  <button className="act" onClick={() => inspect(b.room)}>
+                    {b.group ? "Parent crew" : "Manage"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </>
+        );
+      case "Canvas":
+        return nodes.length ? (
+          <WorkspaceCanvas nodes={nodes} jobs={items} layout={layout} save={save} visit={visit} />
+        ) : (
+          empty("Add a crew to map its work.")
+        );
+      case "Missions": {
+        const filtered = items.filter((j) =>
+          (j.title + " " + j.branch.name).toLowerCase().includes(query.trim().toLowerCase()),
+        );
+        return (
+          <>
+            <div className="orbrow filterbar">
+              <input
+                type="search"
+                placeholder="Find missions"
+                aria-label="Find missions"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <div className="seg">
+                {["List", "Board"].map((t, i) => (
+                  <button key={t} aria-pressed={board === !!i} onClick={() => boardMode(!!i)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {focus?.group && (
+              <section className="blk">
+                <div className="spread">
+                  <h3>{focus.group.goal}</h3>
+                  <button className="act" onClick={() => edit(focus, "groups")}>
+                    Edit plans
+                  </button>
+                </div>
+                <small>Start one responsibility at a time. Tasks are visible in {focus.room.goal}.</small>
+                {focus.group.parts.map((p) => (
+                  <div className="orbrow" key={p.name}>
+                    <Face id={p.name} />
+                    <span className="grow">
+                      {p.task}
+                      <small> · {agentName(focus.room, p.name)}</small>
+                    </span>
+                    <button
+                      className="act"
+                      disabled={
+                        busy ||
+                        focus.room.paused ||
+                        focus.group!.done ||
+                        !focus.people.some((v) => v.id === p.name)
+                      }
+                      onClick={() => launch(focus, p.name)}
+                    >
+                      Review task
+                    </button>
+                  </div>
+                ))}
+                <button
+                  className="act"
+                  disabled={busy || focus.room.paused}
+                  onClick={() =>
+                    void post(focus.room, {
+                      action: "save_subcrew",
+                      subcrew: { ...focus.group!, done: !focus.group!.done },
+                    })
+                  }
+                >
+                  {focus.group.done ? "Reopen plan" : "Mark plan done"}
+                </button>
+              </section>
+            )}
+            {!filtered.length ? (
+              empty("No matching missions.")
+            ) : !board ? (
+              <div>{filtered.map(job)}</div>
+            ) : (
+              <div className="boardcols">
+                {["Planned", "In progress", "Done"].map((label, i) => (
+                  <div className="blk" key={label}>
+                    <h3>{label}</h3>
+                    {filtered
+                      .filter((j) => (j.state === "Done" ? 2 : j.state === "Planned" ? 0 : 1) === i)
+                      .map(job)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        );
+      }
+      case "Roadmap":
+        return (
+          <>
+            {!!items.length && (
+              <WorkspaceDates
+                items={items}
+                layout={layout}
+                save={save}
+                visit={(j) => {
+                  visit(j.branch);
+                  tab("Missions");
+                }}
+              />
+            )}
+            <h3>Shared milestones</h3>
+            {list.map((b) => (
+              <div key={b.key} className="blk">
+                <div className="spread">
+                  <h3>{b.room.goal}</h3>
+                  {b.room.brief && (
+                    <button className="act" onClick={() => edit(b, "brief")}>
+                      Shared roadmap
+                    </button>
+                  )}
+                </div>
+                {b.room.brief?.roadmap.map((step, i) => (
+                  <div className="orbrow" key={i}>
+                    <span className="tag">{i + 1}</span>
+                    {step}
+                  </div>
+                ))}
+                {!b.room.brief?.roadmap.length && <small>No shared milestones.</small>}
+              </div>
+            ))}
+          </>
+        );
+      case "Inbox":
+        return (
+          <>
+            <div className="native">
+              <Reviews
+                agents={agents}
+                only={(req) =>
+                  !key ||
+                  list.some((b) =>
+                    b.room.members.some(
+                      (m) =>
+                        m.provider === req.provider &&
+                        m.id === req.session &&
+                        m.cwd === req.cwd &&
+                        b.people.some((p) => p.id === (m.name ?? m.provider)),
+                    ),
+                  )
+                }
+              />
+            </div>
+            {decisions
+              .filter((d) => !d.request)
+              .map(({ branch, type, title }, i) => (
+                <button className="listitem" key={i} onClick={() => inspect(branch.room)}>
+                  <Icon name="Decisions" />
+                  <span className="grow">
+                    {title}
+                    <small>
+                      {branch.room.goal} · {type}
+                    </small>
+                  </span>
+                  Review <Icon name="next" />
+                </button>
+              ))}
+            {!inboxCount && empty("No pending crew decisions.")}
+          </>
+        );
+      case "Runs":
+        return (
+          <>
+            {active.map(job)}
+            {list
+              .filter((b) => !b.group && (b.room.pipeline || b.room.plan))
+              .map((b) => (
+                <div key={b.key} className="native">
+                  <h3>{b.name}</h3>
+                  <RoomPipeline
+                    room={b.room}
+                    openEntry={() => inspect(b.room)}
+                    disabled={busy || b.room.paused}
+                    post={(a) => post(b.room, a)}
+                  />
+                </div>
+              ))}
+            <h3>Work history</h3>
+            {runs.length ? <Feed events={runs} visit={visit} /> : empty("No shared runs for this selection.")}
+          </>
+        );
+      case "Insights":
+        return (
+          <>
+            <h3>Mission progress</h3>
+            {list.map((b) => (
+              <div className="blk" key={b.key}>
+                <div className="spread">
+                  <button className="textlink" onClick={() => visit(b)}>
+                    {b.room.goal}
+                  </button>
+                  <small>{count(feed.filter((e) => e.branch.room === b.room).length, "shared event")}</small>
+                </div>
+                <Meter items={items.filter((j) => j.branch.room === b.room)} />
+              </div>
+            ))}
+            <h3>Agent workload</h3>
+            {people.map(({ b, person: p }) => (
+              <button className="listitem" key={b.key + p.id} onClick={() => visit(b)}>
+                <Face id={p.id} />
+                <span className="grow">
+                  {p.name}
+                  <small>
+                    {b.room.goal} · {p.label}
+                  </small>
+                </span>
+                {count(
+                  items.filter(
+                    (j) =>
+                      j.branch.room === b.room &&
+                      (j.owner === p.id || j.branch.group?.parts.some((part) => part.name === p.id)),
+                  ).length,
+                  "mission",
+                )}
+              </button>
+            ))}
+          </>
+        );
+      case "Apps":
+        return (
+          <div className="native personal settings">
+            <LinkedApps />
+          </div>
+        );
+      case "Panel":
+        return <PanelControls />;
+      case "Settings":
+        return (
+          <div className="native">
+            <Settings onClose={() => tab("Home")} onUpdates={onUpdates ?? dashboard} onLinear={onLinear} />
+          </div>
+        );
+    }
+  }
+  return (
+    <>
+      <div id="ac-orbit">
+        <div id="orb-top" data-tauri-drag-region>
+          <div className="brand" data-tauri-drag-region>
+            <img src={mark} width={27} alt="" />
+            Agent Crew
+          </div>
+          <button className="ico" aria-label="Toggle navigation" aria-pressed={left} onClick={() => l(!left)}>
+            <Icon name="left" />
+          </button>
+          <div className="crumb flex">
+            <button onClick={() => pick()}>All crews</button>
+            {lineage(branches, key).map((b) => (
+              <button key={b.key} title={b.name} onClick={() => pick(b)}>
+                <Icon name="next" size={12} />
+                <span className="cut">{b.name}</span>
+              </button>
+            ))}
+          </div>
+          <button className="act primary" onClick={() => launch(focus)}>
+            <Icon name="plus" size={14} />
+            {focus?.group ? "Responsibilities" : "Mission"}
+          </button>
+          <button className="ico" aria-label="Toggle crew sidebar" aria-pressed={right} onClick={() => r(!right)}>
+            <Icon name="Panel" />
+          </button>
+        </div>
+        {(warning || error) && (
+          <div role="alert" className="soft">
+            {warning} {error} {error && <button onClick={() => fail("")}>Dismiss</button>}
+          </div>
+        )}
+        <div className={"layout" + (!left ? " lhide" : "") + (!right ? " rhide" : "")}>
+          <nav id="orb-nav" aria-label="Workspace">
+            {menu(tabs.slice(0, 8))}
+            <div className="hr" />
+            <div className="labelrow spread">
+              <span className="lbl">My crews</span>
+              <button className="ico" aria-label="Create crew" onClick={newRoom}>
+                <Icon name="plus" />
+              </button>
+            </div>
+            <div className="branches">
+              <button className="scope" aria-pressed={!key} onClick={() => pick()}>
+                <Icon name="grid" size={14} />
+                All crews
+              </button>
+              {kids("").map(leaf)}
+            </div>
+            <div className="navfoot">
+              <div className="hr" />
+              {menu(tabs.slice(8))}
+              <button className="textlink" onClick={dashboard}>
+                Session dashboard ↗
+              </button>
+            </div>
+            <div className="treepick">
+              <select
+                aria-label="Crew scope"
+                value={key}
+                onChange={(e) => pick(branches.find((b) => b.key === e.target.value))}
+              >
+                <option value="">All crews</option>
+                {branches.map((b) => (
+                  <option value={b.key} key={b.key}>
+                    {lineage(branches, b.key)
+                      .map((c) => c.name)
+                      .join(" › ")}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </nav>
+          <section id="orb-work" key={page + key}>
+            <div className="pagehead">
+              <div className="spread">
+                <div className="grow">
+                  <h1>{page === "Home" ? (focus?.name ?? "Workspace overview") : page}</h1>
+                  <small>{["Apps", "Settings", "Panel"].includes(page) ? "This Mac" : subtitle}</small>
+                </div>
+                {focus && (
+                  <button className="act" onClick={() => inspect(focus.room)}>
+                    {focus.group ? "Parent crew" : "Open crew"} <Icon name="next" size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="content">
+              {key && !focus ? (
+                <div role="alert">
+                  This selection is no longer available.{" "}
+                  <button className="act" onClick={() => pick()}>
+                    All crews
+                  </button>
+                </div>
+              ) : (
+                body()
+              )}
+            </div>
+          </section>
+          <WorkspaceDock
+            nodes={nodes}
+            focus={focus}
+            side={side}
+            change={show}
+            select={pick}
+            decisions={decisions}
+            post={post}
+            inspect={inspect}
+            brief={(b) => edit(b, "brief")}
+            busy={busy}
+          />
+        </div>
+      </div>
+      {!suspended && dialog?.type === "pick" && (
+        <Modal title="Choose a crew" close={close}>
+          {rooms.map((room) => (
+            <button key={room.id} onClick={() => launch(branches.find((b) => b.key === branchId(room)))}>
+              {room.goal}
+              {room.paused ? " · Paused" : ""}
+            </button>
+          ))}
+          <button
+            onClick={() => {
+              close();
+              newRoom();
+            }}
+          >
+            + New crew
+          </button>
+        </Modal>
+      )}
+      {!suspended &&
+        dialog &&
+        dialog.type !== "pick" &&
+        (!modal || (dialog.type === "start" && dialog.stamp !== stamp(modal)) ? (
+          <Modal title="Crew changed" close={close}>
+            Reopen this crew to check members and tasks.
+          </Modal>
+        ) : dialog.type === "start" ? (
+          <StartWork
+            room={modal.room}
+            busy={busy}
+            close={close}
+            error={error}
+            allowed={modal.group && dialog.person ? [dialog.person] : undefined}
+            initial={{
+              target: dialog.person
+                ? isApp(dialog.person)
+                  ? ""
+                  : dialog.person
+                : modal.room.chat_only
+                  ? ""
+                  : "both",
+              linked: linkedTargets(modal.room).filter(([id]) => id === dialog.person),
+              text: modal.group?.parts.find((p) => p.name === dialog.person)?.task ?? "",
+            }}
+            start={async ({ target, linked_targets }, text) => {
+              if (await post(modal.room, startAction(target, linked_targets, text))) {
+                pick(modal);
+                tab("Runs");
+                close();
+              }
+            }}
+          />
+        ) : (
+          <Modal title={modal.room.goal} close={close}>
+            {error && <p role="alert">{error}</p>}
+            {dialog.type === "groups" ? (
+              <Subcrews room={modal.room} disabled={busy} post={(a) => post(modal.room, a)} />
+            ) : (
+              modal.room.brief && (
+                <MissionBrief
+                  initiallyOpen
+                  brief={modal.room.brief}
+                  disabled={busy || modal.room.paused}
+                  post={(a) => post(modal.room, a)}
+                />
+              )
+            )}
+          </Modal>
+        ))}
+    </>
+  );
+}
