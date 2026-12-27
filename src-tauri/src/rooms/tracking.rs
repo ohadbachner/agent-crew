@@ -1,10 +1,7 @@
 //! Opt-in Linear tracking. The window selects a project through one of its
 //! issues. That reference issue is never edited. A single background writer
 //! consumes coalesced snapshots after the private room store has saved them.
-use super::{
-    state::{label, Room},
-    *,
-};
+use super::{state::Room, *};
 use crate::linear::{authorize, tracking_login, tracking_tool};
 use sha2::{Digest, Sha256};
 
@@ -124,12 +121,12 @@ fn summary(room: &Room, pipeline: &Value, current: bool) -> String {
                 )
             })
             .collect::<Vec<_>>();
-        let role = if name == room.manager {
+        let role = if room.coordinates(name) {
             "manager"
         } else {
             "contributor"
         };
-        let mut row = format!("{} ({role}) · {status}", label(name));
+        let mut row = format!("{} ({role}) · {status}", room.agent_label(name));
         if !stages.is_empty() {
             row.push_str(&format!(" · {}", stages.join(", ")));
         }
@@ -140,7 +137,7 @@ fn summary(room: &Room, pipeline: &Value, current: bool) -> String {
             if let Some((task, status)) = link.current_work() {
                 rows.push(format!(
                     "{} ({status}) · {}",
-                    link.seat.app.name(),
+                    room.agent_label(json!(link.seat.app).as_str().unwrap()),
                     title(task)
                 ));
             } else if let Some(task) = &link.seat.task {
@@ -151,7 +148,7 @@ fn summary(room: &Room, pipeline: &Value, current: bool) -> String {
                 };
                 rows.push(format!(
                     "{} ({state}) · {}",
-                    link.seat.app.name(),
+                    room.agent_label(json!(link.seat.app).as_str().unwrap()),
                     title(task)
                 ));
             }

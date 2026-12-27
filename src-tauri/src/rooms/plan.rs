@@ -7,20 +7,42 @@ use super::*;
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Stage {
-    step: String,
-    lead: String,
+    pub(super) step: String,
+    pub(super) lead: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Responsibility {
+    pub role: String,
+    pub skills: String,
+}
+
+fn known_id(id: &str) -> bool {
+    matches!(id, "codex" | "claude")
+        || state::HELPERS.contains(&id)
+        || links::App::parse(id).is_ok()
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) roles: std::collections::BTreeMap<String, Responsibility>,
     revision: u32,
-    outcome: String,
-    stages: Vec<Stage>,
+    pub(super) outcome: String,
+    pub(super) stages: Vec<Stage>,
 }
 
 impl Plan {
     pub(super) fn valid(&self) -> bool {
+        if self.roles.iter().any(|(id, r)| {
+            !known_id(id)
+                || (!r.role.is_empty() && !clean(&r.role, 96))
+                || (!r.skills.is_empty() && !clean(&r.skills, 240))
+        }) {
+            return false;
+        }
         if self.stages.is_empty()
             || self.stages.len() > STEPS.len()
             || (!self.outcome.is_empty() && !clean(&self.outcome, 240))
@@ -30,9 +52,7 @@ impl Plan {
         let mut available = STEPS.into_iter();
         let mut builder = None;
         for s in &self.stages {
-            if !available.any(|step| step == s.step)
-                || !matches!(s.lead.as_str(), "team" | "codex" | "claude")
-            {
+            if !available.any(|step| step == s.step) || (s.lead != "team" && !known_id(&s.lead)) {
                 return false;
             }
             match s.step.as_str() {
@@ -46,10 +66,30 @@ impl Plan {
         true
     }
 
-    fn next(mut self, revision: u32) -> Result<Self, &'static str> {
+    pub(super) fn includes_only(&self, exists: impl Fn(&str) -> bool) -> bool {
+        self.roles.keys().all(|id| exists(id))
+            && self
+                .stages
+                .iter()
+                .all(|s| s.lead == "team" || exists(&s.lead))
+    }
+    pub(super) fn retain(&mut self, exists: impl Fn(&str) -> bool) {
+        if !self.includes_only(&exists) {
+            self.roles.retain(|id, _| exists(id));
+            for s in &mut self.stages {
+                if s.lead != "team" && !exists(&s.lead) {
+                    s.lead = "team".into();
+                }
+            }
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
+    pub(super) fn next(mut self, revision: u32) -> Result<Self, &'static str> {
         if self.revision != revision {
             return Err("The plan changed in another window. Reopen it to see the latest version.");
         }
+        self.roles
+            .retain(|_, r| !r.role.is_empty() || !r.skills.is_empty());
         self.outcome = self.outcome.trim().to_owned();
         if !self.valid() {
             return Err("Check the outcome, stage order and review lead. A reviewer must be different from the builder.");
@@ -59,6 +99,7 @@ impl Plan {
     }
 }
 
+#[cfg(any(test, debug_assertions))]
 impl Rooms {
     pub(super) fn create_with_plan(
         &mut self,
@@ -82,6 +123,12 @@ impl Room {
             .plan
             .ok_or("Choose the stages for this crew.")?
             .next(self.plan.as_ref().map_or(0, |p| p.revision))?;
+        if !plan.includes_only(|id| {
+            self.members.iter().any(|m| m.name == id)
+                || self.links.iter().any(|l| l.is(id) && l.joined())
+        }) {
+            return Err("Choose stage leads from connected crew members.");
+        }
         let route = plan
             .stages
             .iter()

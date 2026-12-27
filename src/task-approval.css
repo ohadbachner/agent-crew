@@ -1,0 +1,6 @@
+.rm-task-allow { flex-basis: 100%; display: grid; gap: 8px; padding: 10px; border-radius: 8px; border: 1px solid color-mix(in srgb,var(--warn) 48%,var(--line)); }
+.rm-auto-approval .rm-task-allow p { max-height: none; margin: 0; }
+.rm-task-allowed details { display: grid; gap: 6px; }
+.rm-task-allowed summary { cursor: pointer; color: var(--body); }
+.rm-task-allowed details[open] { max-height: 30vh; overflow: auto; }
+.rm-auto-approval.rm-task-allowed pre { margin-top: 6px; }

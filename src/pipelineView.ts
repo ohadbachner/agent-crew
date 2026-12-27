@@ -1,4 +1,5 @@
-import { names, seat, type Seat, type Provider } from "./roomTeam";
+import {agentName} from "./roomTeam";
+import { names, seat, type Seat, type AgentId } from "./roomTeam";
 import type { Room } from "./Rooms";
 import { redact } from "./privacy";
 
@@ -8,7 +9,7 @@ type State = "waiting" | "active" | "passed" | "failed" | "stale";
 export type Step = {
   step: Stage; state: State; by: Seat | null; version: string | null; note: string; at: number | null; verified?: boolean;
 };
-export type Plan = {revision:number; outcome:string; stages:{step:Stage; lead:Provider|"team"}[]};
+export type Plan = {roles?:Partial<Record<AgentId,{role:string;skills:string}>>;revision:number; outcome:string; stages:{step:Stage; lead:AgentId|"team"}[]};
 export type Pipeline = {
   task: number; version: string | null; steps: Step[]; title?:string|null; state?:"active"|"finished"|"unfinished";
   startedAt?:number|null; endedAt?:number|null; source?:"started"|"named"; by?:Seat|null;
@@ -21,6 +22,10 @@ export const stateName = { waiting:"No report", active:"In progress", passed:"Pa
 export const defaultPlan:Plan={revision:0,outcome:"",stages:stages.map(step=>({step,lead:"team"}))};
 
 export function planError(plan:Plan) {
+  for(const part of Object.values(plan.roles??{})) {
+    if(part && [part.role,part.skills].some((text,i)=>new TextEncoder().encode(text).length>(i?240:96) || redact(text)!==text))
+      return "Use short roles and skills without credentials.";
+  }
   const value=plan.outcome.trim();
   if (new TextEncoder().encode(value).length>240 || redact(value)!==value || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value))
     return "Use a short outcome without credentials.";
@@ -59,7 +64,7 @@ export function pipelineView(room: Room) {
     const outdated = room.members.filter(m=>m.outdated && m.connected !== false &&
       participants.some(p=>p.name === seat(m)));
     if (outdated.length) {
-      const who = new Intl.ListFormat("en").format(outdated.map(m=>names[seat(m)]));
+      const who = new Intl.ListFormat("en").format(outdated.map(m=>agentName(room,seat(m))));
       reconnect = who + (outdated.length === 1 ? " needs" : " need") + " to reconnect to report steps";
     }
   }
@@ -67,7 +72,7 @@ export function pipelineView(room: Room) {
     const picked = report.people ?? room.team?.parts?.filter(p=>p.entry===report.task) ?? [];
     if (reconnect) summary = reconnect;
     else if (picked.length) {
-      const who = new Intl.ListFormat("en").format(picked.map(p=>names[p.name]));
+      const who = new Intl.ListFormat("en").format(picked.map(p=>agentName(room,p.name)));
       summary = (picked.every(p=>p.done) ? "Work reported done" : who + (report.source==="named"?" tracking work":" picked up the task")) + " · No stage reports";
     }
   }
@@ -75,7 +80,7 @@ export function pipelineView(room: Room) {
   if (focus.state === "stale") summary = label + " needs a new report";
   if (focus.state === "active") summary = label + " in progress";
   if (focus.state === "passed") summary = focus.verified ? "Merge confirmed by Agent Crew" : label + " reported complete";
-  if (focus.by) summary += " · " + names[focus.by];
+  if (focus.by) summary += " · " + agentName(room,focus.by);
   if (steps.every(s => s.state === "passed") && !focus.verified) summary = "All steps reported complete";
   const other = report?.steps.filter(s=>s.state!=="waiting" && !steps.some(t=>t.step===s.step))??[];
   if(other.some(s=>s.state==="failed")) summary="Failed report outside this plan";

@@ -166,7 +166,8 @@ test("a helper stays separate and a genuinely ambiguous room session still hides
 test("task controls live in the shared composer, outside the room title",()=>{
   const html=renderToStaticMarkup(createElement(rooms.Mission,{room:room(),agents:[]}));
   assert.doesNotMatch(html.split('class="rm-columns"')[0],/>Start work<\/button>/);
-  assert.match(html,/aria-label="Mission message".+Choose a task and agents/);
+  assert.match(html,/>New task</);
+  assert.match(html,/aria-label="Mission message"/);
 });
 
 test("identical IDs from different tools or folders cannot open the wrong session",()=>{

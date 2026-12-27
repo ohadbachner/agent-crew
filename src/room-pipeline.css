@@ -81,9 +81,6 @@
 .rm-pipeline .rm-shot { width: 100%; }
 .rm-pipeline .rm-shot-open img { width: 100%; max-height: 50vh; object-fit: contain; }
 .rp-progress { margin-block: 8px; }
-.rp-progress progress { flex: 1; height: 5px; border: none; border-radius: 6px; overflow: hidden; appearance: none; }
-.rp-progress progress::-webkit-progress-bar { background: var(--chip); }
-.rp-progress progress::-webkit-progress-value { background: var(--ok); border-radius: 6px; }
 .rp-people { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(198px,100%),1fr)); gap: 8px; margin-top: 10px; }
 .rp-people > div { background: color-mix(in srgb,var(--chip) 62%,var(--panel)); padding: 9px 11px; border-radius: 9px; font-size: 12px; }
 .rp-people > div > div { gap: 5px; }

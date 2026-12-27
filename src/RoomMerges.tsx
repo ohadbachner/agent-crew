@@ -1,3 +1,4 @@
+import {agentName} from "./roomTeam";
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { harnessLogo } from "./logos";
@@ -20,9 +21,9 @@ export type MergeRequest = {
 };
 
 export type MergeDecision = { action: "decide_merge"; request: string; sha: string; approve: boolean };
-type Actions = { scope: ReviewScope; context?: RoomContext; disabled: boolean; post: (choice: MergeDecision) => Promise<boolean> };
+type Actions = { room?:import("./Rooms").Room; scope: ReviewScope; context?: RoomContext; disabled: boolean; post: (choice: MergeDecision) => Promise<boolean> };
 
-function MergeCard({ item, post, disabled, scope, context }: Actions & { item: MergeRequest }) {
+function MergeCard({ room, item, post, disabled, scope, context }: Actions & { item: MergeRequest }) {
   const { by, pull, details, status, secondsLeft } = item;
   const test = item.test && !pull && !details;
   const exception = details?.github_state === "blocked" && !!details.user_exception;
@@ -44,9 +45,9 @@ function MergeCard({ item, post, disabled, scope, context }: Actions & { item: M
     if (!locked && (!approve || canMerge)) void post({ action: "decide_merge", request: item.id, sha: details?.sha ?? "", approve });
   };
   const url = pull && "https://github.com/" + pull.repo + "/pull/" + pull.number;
-  return <article className="rm-merge" aria-label={names[by] + (test ? " merge test" : " merge request")}>
+  return <article className="rm-merge" aria-label={agentName(room,by) + (test ? " merge test" : " merge request")}>
     <header>
-      {harnessLogo(providerOf(by), 17)}<strong>{names[by]}</strong>
+      {harnessLogo(providerOf(by), 17)}<strong>{agentName(room,by)}</strong>
       <span>{test ? "Merge test" : "Merge request"}</span>
       <small>{status === "merging" ? "Merging…" : secondsLeft < 60 ? secondsLeft + "s left" :
         Math.ceil(secondsLeft / 60) + " min left"}</small>
@@ -85,7 +86,7 @@ function MergeCard({ item, post, disabled, scope, context }: Actions & { item: M
       </button>}
     </footer>}
     {review && available && details && pull && secondsLeft>0 && <RoomReview args={review} pull={pull} details={details}
-      {...context} requester={names[by]} seconds={secondsLeft} close={()=>inspect(undefined)} stale={changed}/>}
+      {...context} requester={agentName(room,by)} seconds={secondsLeft} close={()=>inspect(undefined)} stale={changed}/>}
   </article>;
 }
 

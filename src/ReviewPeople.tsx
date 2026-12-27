@@ -1,3 +1,4 @@
+import {agentName} from "./roomTeam";
 import type { Room } from "./Rooms";
 import { names, seat } from "./roomTeam";
 
@@ -12,16 +13,16 @@ export type RoomContext = { requester?:string; credits?:Credit[]; connected?:str
 
 // Only explicit first-person declarations in shared progress updates count.
 // Never infer authorship from a branch name, file plan, request, or reviewer.
-export function reviewContext(room:Pick<Room,"members"|"entries">):RoomContext {
+export function reviewContext(room:Pick<Room,"members"|"entries"|"aliases">):RoomContext {
   const result:Credit[]=[];
   for(const e of room.entries) {
     if(e.kind!=="update" || e.to!=="both") continue;
     const m=room.members.find(m=>seat(m)===e.from);
     if(!m || e.id<(m.since??0)) continue;
     const match=/^I authored ([a-f0-9]{12}(?:, [a-f0-9]{12})*)\.(?: |$)/.exec(e.text);
-    if(match) for(const prefix of match[1].split(", ")) result.push({prefix,by:names[seat(m)],entry:e.id});
+    if(match) for(const prefix of match[1].split(", ")) result.push({prefix,by:agentName(room,seat(m)),entry:e.id});
   }
-  return {credits:result,connected:room.members.filter(m=>m.connected).map(m=>names[seat(m)])};
+  return {credits:result,connected:room.members.filter(m=>m.connected).map(m=>agentName(room,seat(m)))};
 }
 
 export function contributions(people:People, credits:Credit[]=[]) {

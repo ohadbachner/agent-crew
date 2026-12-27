@@ -1,4 +1,5 @@
-//! Tasks for linked MCP connections. Only the local window can issue a start.
+//! Tasks for linked MCP connections. The local window issues a start, or a
+//! crew chat does within the limit of the switch in agent_starts.rs.
 //! Each connector can collect its own task once. Window revisions prevent a
 //! stale draft from addressing a replacement connector. These are public
 //! freshness markers, independent of the secret connection key.
@@ -16,9 +17,12 @@ const GONE: &str =
 
 #[derive(Clone, Default)]
 pub(super) struct Slot {
-    revision: Option<String>,
+    pub(super) revision: Option<String>,
     waiting: Option<Instant>,
+    chat_wait: Option<Instant>,
     task: Option<Task>,
+    pub(super) permission: Option<super::automatic::Permission>,
+    pub(super) allowance: Option<super::automatic::Allowance>,
 }
 
 #[derive(Clone)]
@@ -27,6 +31,9 @@ struct Task {
     issued: Instant,
     picked: bool,
     text: String,
+    by: String,
+    // Set once by a crew chat's start and taken when its job is launched.
+    launch: bool,
 }
 
 impl Slot {
@@ -47,6 +54,17 @@ impl Slot {
         self.task.as_ref().map(|t| t.id)
     }
 
+    /// The user, or the crew chat that gave this app its task.
+    pub fn by(&self) -> Option<&str> {
+        self.task.as_ref().map(|t| t.by.as_str())
+    }
+
+    pub fn take_launch(&mut self) -> bool {
+        self.task
+            .as_mut()
+            .is_some_and(|t| std::mem::take(&mut t.launch))
+    }
+
     pub fn pending(&self) -> bool {
         self.task.as_ref().is_some_and(|t| !t.picked)
     }
@@ -55,16 +73,24 @@ impl Slot {
         self.waiting = Some(Instant::now());
     }
 
+    pub fn listen_chat(&mut self) {
+        self.chat_wait = Some(Instant::now());
+    }
+
     pub fn stop_listening(&mut self) {
+        self.chat_wait = None;
         self.waiting = None;
     }
 
     pub fn view(&self, active: bool) -> Value {
         json!({
             "revision": self.revision,
+            "permission": self.permission.as_ref().and_then(|p|p.visible()),
+            "allowance": self.allowance.as_ref().map(|w|w.visible()),
+            "chatListening":active && self.chat_wait.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
-                "id":t.id,"text":t.text,"picked":t.picked
+                "id":t.id,"text":t.text,"picked":t.picked,"by":t.by
             }))
         })
     }
@@ -98,9 +124,10 @@ impl Room {
     pub(super) fn start_link_work(&mut self, a: &Action) -> Outcome {
         let text = a.text.trim();
         if self.paused
+            || (self.chat_only && !a.target.is_empty())
             || !clean(text, 1000)
             || a.linked_targets.is_empty()
-            || a.linked_targets.len() > App::ALL.len()
+            || a.linked_targets.len() > App::SEATS.len()
         {
             return Err(
                 "Resume sharing, choose agents and write one short task without credentials.",
@@ -114,7 +141,7 @@ impl Room {
                 .iter()
                 .position(|l| {
                     l.is(name)
-                        && l.active()
+                        && (l.automatic() || l.active())
                         && l.pending().is_none()
                         && l.work.revision.as_ref() == Some(revision)
                         && l.work.task.is_none()
@@ -131,22 +158,31 @@ impl Room {
             self.start_work(a)?
         };
         for i in selected {
-            let app = self.links[i].seat.app;
-            self.add("you", "linked_work", text, "both", false);
-            let entry = self.entries.last_mut().unwrap();
-            entry.app = Some(app);
-            entry.delivery = "pending".into();
-            let work = &mut self.links[i].work;
-            work.task = Some(Task {
-                id: entry.id,
-                issued: Instant::now(),
-                picked: false,
-                text: text.into(),
-            });
-            work.revision = None;
-            work.ready();
+            self.issue_link_work(i, "you", text);
         }
         Ok(outcome)
+    }
+
+    /// The caller has checked that this app is free and who may start it.
+    pub(super) fn issue_link_work(&mut self, i: usize, by: &str, text: &str) -> u64 {
+        let app = self.links[i].seat.app;
+        self.add(by, "linked_work", text, "both", false);
+        let entry = self.entries.last_mut().unwrap();
+        entry.app = Some(app);
+        entry.delivery = "pending".into();
+        let id = entry.id;
+        let work = &mut self.links[i].work;
+        work.task = Some(Task {
+            id,
+            issued: Instant::now(),
+            picked: false,
+            text: text.into(),
+            by: by.into(),
+            launch: by != "you",
+        });
+        work.revision = None;
+        work.ready();
+        id
     }
 
     pub(super) fn pickup_link_work(&mut self, i: usize, id: u64) -> Result<Value, &'static str> {
@@ -164,7 +200,7 @@ impl Room {
                 e.id == id
                     && e.kind == "linked_work"
                     && e.app == Some(link.seat.app)
-                    && e.from == "you"
+                    && e.from == task.by
                     && e.text == task.text
             })
             .ok_or(GONE)?;
@@ -226,6 +262,8 @@ impl Room {
             if let Some(entry) = self.entries.iter_mut().find(|e| e.id == task.id) {
                 entry.delivery = status.into();
             }
+            work.permission = None;
+            work.allowance = None;
             work.revision = None;
             work.ready();
         }

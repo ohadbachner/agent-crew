@@ -63,7 +63,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
   };
   return <section className="personal settings" aria-label="Personal settings">
     <header><h2>Settings</h2><Button size="sm" variant="secondary" onClick={onClose}>Done</Button></header>
-    <p className="personal-intro">Saved on this Mac for the dashboard and side panel.</p>
+    <p className="personal-intro">Saved on this Mac.</p>
     {error && <p role="alert">Couldn’t save preferences on this Mac.</p>}
     <LinkedApps/>
     <LinearTracking onConnected={onLinear}/>
@@ -74,7 +74,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
           <option value="system">Match Mac</option><option value="light">Light</option><option value="dark">Dark</option>
         </select>
       </label>
-      <label><span>Session names<small>Use Rename in a session to give it your own title.</small></span>
+      <label><span>Session names</span>
         <select value={p.names} onChange={e => update({ names: e.target.value as Preferences["names"] })}>
           <option value="task">Task first</option><option value="project">Project first</option><option value="original">Original</option>
         </select>
@@ -83,12 +83,12 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
     </div>
     <h3>Breaks and approvals</h3>
     <div className="pref-group">
-      <label><span>Remind me to rest<small>Based on prompts and Agent Crew decisions. A 15-minute gap starts a new stretch.</small></span>
+      <label><span>Remind me to rest<small>Counts prompts and decisions. Resets after 15 minutes away.</small></span>
         <select value={p.breaks} onChange={e => update({ breaks: Number(e.target.value) })}>
           {intervals.map(n => <option key={n} value={n}>{n === 0 ? "Off" : n + " minutes"}</option>)}
         </select>
       </label>
-      <label><span>Flag quick approvals<small>Remind me after three approvals in a minute if each took under three seconds.</small></span>
+      <label><span>Flag quick approvals<small>Three approvals under 3 seconds each in one minute.</small></span>
         <input type="checkbox" role="switch" checked={p.quick} onChange={e => update({ quick: e.target.checked })}/></label>
       <div className="pref-action"><span>Claude Code and Codex</span><button className="personal-link" aria-expanded={setup} onClick={() => setSetup(!setup)}>Set up approvals</button></div>
       {setup && <ReviewSetup onClose={() => setSetup(false)} />}
@@ -97,7 +97,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
       <h3>Privacy</h3>
       <div className="pref-group">
         <label><span>Share anonymous usage
-          <small>Send launches, selected views, app version and a random ID to PostHog. Session content stays private. Turning this off forgets the ID.</small>
+          <small>PostHog receives launches, views, version and a random ID. Session content stays private. Turn off to forget the ID.</small>
         </span>
           <input type="checkbox" role="switch" checked={!!p.usageId} onChange={e => {
             const enabled = e.target.checked;
@@ -113,7 +113,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
     <h3>Updates</h3>
     <div className="pref-group">
       <UpdateControls />
-      <label><span>Install updates automatically<small>Check at launch and every six hours. Signed updates take effect when you restart.</small></span>
+      <label><span>Install updates automatically<small>Checks at launch and every 6 hours. Signed updates apply on restart.</small></span>
         <input type="checkbox" role="switch" checked={p.autoUpdate} onChange={e => update({ autoUpdate: e.target.checked })} /></label>
       <div className="pref-action">
         <button className="personal-link" onClick={onUpdates}>What’s new</button>
@@ -122,7 +122,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
     </div>
     <div className="pref-foot">
       <button className="personal-link" onClick={() => update({ ...preferences(null), aliases: p.aliases })}>Restore defaults</button>
-      <small>Your custom session names stay saved.</small>
+      <small>Keeps custom names.</small>
     </div>
   </section>;
 }

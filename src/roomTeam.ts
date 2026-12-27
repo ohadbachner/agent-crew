@@ -1,17 +1,40 @@
 import type { Room } from "./Rooms";
-import { apps, appIds, type App } from "./appNames";
+import { apps, appSeats, type App } from "./appNames";
 
 export type Provider = "claude" | "codex";
-export type Seat = Provider | "claude-2" | "claude-3" | "claude-4";
+export type Seat = Provider | `${Provider}-${2|3|4}`;
 export type Target = Seat | "both";
 // Linked apps share public chat. Work requests use a separate connection revision.
 export type Recipient = Target | App;
-export const isApp = (target: Recipient): target is App => appIds.includes(target as App);
+export const isApp = (target: Recipient): target is App => appSeats.includes(target as App);
 export const recipientName = (target: Recipient) => isApp(target) ? apps[target] : names[target];
 export const names = {
   claude: "Claude Code", codex: "Codex", "claude-2": "Claude 2", "claude-3": "Claude 3", "claude-4": "Claude 4",
+  "codex-2":"Codex 2", "codex-3":"Codex 3", "codex-4":"Codex 4",
   both: "Everyone", you: "You", crew: "Agent Crew",
 };
+
+export type AgentId = Seat | App;
+export type Aliases = Partial<Record<AgentId,string>>;
+export type Lead = AgentId | "none" | "auto";
+const defaults = {...names,...apps};
+export function agentName(room: {aliases?:Aliases} | undefined, key:keyof typeof defaults) {
+  const alias = room?.aliases?.[key as AgentId];
+  return alias ? alias + " · " + defaults[key] : defaults[key];
+}
+export function entryName(room:Room, key:keyof typeof defaults, id:number) {
+  const member = room.members.find(m=>seat(m)===key);
+  const since = member ? (member.since ?? 0) : room.links?.find(l=>l.app===key)?.sinceEntry;
+  return since != null && id >= since ? agentName(room,key) : defaults[key];
+}
+export function managerChoice(room:Room):Lead {
+  return room.lead ?? (room.chat_only || room.manager==="you" ? "none" : room.manager);
+}
+export function coordinator(room:Room) {
+  if (room.coordinator!==undefined) return room.coordinator;
+  const key=managerChoice(room);
+  return key==="none" || key==="auto" ? null : key;
+}
 
 // The user turns chat on per app. Until then it isn't a recipient.
 export const chatLinks = (room: Room) => (room.links ?? []).filter(l => l.chatSince != null && l.lastSeen > 0);
@@ -22,7 +45,7 @@ export function seat(m: { provider: Provider; name?: Seat }) {
 }
 
 export function providerOf(name: Seat): Provider {
-  return name === "codex" ? "codex" : "claude";
+  return name.startsWith("codex") ? "codex" : "claude";
 }
 
 export function requestIds(room: Room) {
@@ -48,7 +71,7 @@ export function recipientSessions(room: Room) {
 // Reopen confirmations when the membership changes. Drafts have a separate
 // key per recipient, so an unrelated join does not erase someone else's text.
 export function audience(room: Room) {
-  return [room.id, ...room.members.slice(2).map(m => draftKey(room, seat(m))).sort()].join("|");
+  return JSON.stringify([room.id, [...draftKeys(room)].sort(), room.aliases]);
 }
 
 export function draftKey(room: Room, target: Recipient) {

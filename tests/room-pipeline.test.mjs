@@ -220,7 +220,7 @@ test("live pipeline displays both participants, distinct evidence, receipts and 
     checks:{repo:"demo/test",number:4,sha:"f".repeat(40),passed:0,failed:1,running:0,skipped:1,at:now,stale:true},
     steps:[report("build","passed"),{...report("merge","passed",null),verified:true}]};
   const html=board(r);
-  for(const label of ["Fix the layout","Testing","Fix the side panel","Older build","1 failed","2 of 7 passed","Stop tracking"]) assert.ok(html.includes(label),label);
+  for(const label of ["Fix the layout","Testing","Fix the side panel","Older build","1 failed","Stop tracking"]) assert.ok(html.includes(label),label);
   assert.doesNotMatch(html,/GitHub checks failed|Approve &amp; merge/);
   r.pipeline.checks.stale=false;
   assert.equal(pipeline.pipelineView(r).summary,"GitHub checks failed");

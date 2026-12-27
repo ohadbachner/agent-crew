@@ -78,14 +78,14 @@ export function LinearTracking({onConnected}:{onConnected?:()=>void}) {
   }
   return <>
     <h3>Linear tracking</h3>
-    <p className="linked-intro">Create one issue per pipeline task. Its description tracks the agents, stages and pull request. You control the assignee and workflow status. Private messages and files stay out of Linear.</p>
+    <p className="linked-intro">One issue per task, with agents, stages and PR. You set the assignee and status. Private messages and files stay out of Linear.</p>
     <div className="pref-group" aria-label="Linear tracking">
       {!connected && <div className="pref-action">
-        <span>Allow issue updates<small>Sign in once, then choose a project for each crew.</small></span>
+        <span>Allow issue updates<small>Choose a project per crew after sign-in.</small></span>
         <Button size="sm" variant="secondary" disabled={busy} onClick={signIn}>{busy?"Opening Linear…":"Connect Linear for tracking"}</Button>
       </div>}
       {connected && <p className="linked-intro">{rooms.length?
-        "Enter any issue key from the project. The reference issue stays unchanged. Only selected crews sync.":
+        "Use an existing issue key to find the project. Only selected crews sync.":
         "Connect two chats in a crew to choose a Linear project."}</p>}
       {error && <p role="alert">{error}</p>}
       {rooms.filter(r=>connected||r.tracking).map(room=>
