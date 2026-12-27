@@ -40,8 +40,8 @@ export function Roster({ids,aliases,rename,toggle,disabled}:Options & {aliases:A
   </fieldset>;
 }
 
-export function Leadership({ids,aliases,selected,choose,disabled}:Options & {selected:Lead;choose:(id:Lead)=>void}) {
-  return <label className="rm-field">Which agent coordinates the chats?
+export function Leadership({ids,aliases,selected,choose,disabled,compact}:Options & {compact?:boolean;selected:Lead;choose:(id:Lead)=>void}) {
+  return <label className="rm-field">{compact?"Manager":"Which agent coordinates the chats?"}
     <select value={selected} disabled={disabled} onChange={e=>choose(e.target.value as Lead)}>
       <option value="auto">Automatic</option>
       <option value="none">No manager</option>
@@ -49,9 +49,9 @@ export function Leadership({ids,aliases,selected,choose,disabled}:Options & {sel
       {selected!=="none" && selected!=="auto" && !ids.includes(selected) &&
         <option value={selected} disabled>{agentName({aliases},selected)} · Waiting to join</option>}
     </select>
-    <small>You approve merges. Changing the manager turns off delegated assignments.</small>
+    {!compact && <><small>You approve merges. Changing the manager turns off delegated assignments.</small>
     {selected==="auto" && <small>Automatic picks a connected agent, paired chats first. Only you assign work.</small>}
-    {selected!=="auto" && selected!=="none" && <small>Linked apps and chat-only members can advise but can’t assign tasks.</small>}
+    {selected!=="auto" && selected!=="none" && <small>Linked apps and chat-only members can advise but can’t assign tasks.</small>}</>}
   </label>;
 }
 

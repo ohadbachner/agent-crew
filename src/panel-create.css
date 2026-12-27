@@ -74,3 +74,11 @@
 .activity-panel[data-top=true] .ap-actions .pc-primary { padding:5px; font-size:11px; }
 .activity-panel[data-top=true] .ap-context { max-width:220px; }
 .pc .rm-ticket .rm-actions .ui-button__label { white-space:normal; overflow-wrap:anywhere; }
+.activity-panel .pc-create {gap:10px}
+.activity-panel .pc-create h2 {font-size:16px}
+.activity-panel .pc-create fieldset {gap:2px}
+.pc-create .pc-choice {padding:4px 1px}
+.pc-create summary {padding:3px 0}
+.pc-create details[open] .rm-names {margin-top:6px; gap:6px}
+.pc-create details .rm-names legend {display:none}
+.pc-create input {scroll-margin-block:28px 66px}

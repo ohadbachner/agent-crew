@@ -2,14 +2,28 @@ import {agentName} from "./roomTeam";
 import type { Room } from "./Rooms";
 import type { AppLink } from "./RoomLinks";
 import { apps, type App } from "./appNames";
-import type { Target } from "./roomTeam";
+import type { Subcrew } from "./Subcrews";
+import { seat, type Seat, type Target } from "./roomTeam";
 
 // The revision identifies the connection the owner saw, never its secret.
 export type LinkedTarget = [App, string];
-export type WorkChoice = { target:Target | ""; linked_targets:LinkedTarget[] };
-export type StartAction =
-  | { action:"start_work"; target:Target; text:string }
-  | ({ action:"start_link_work"; text:string } & WorkChoice);
+export type StartAction = { text:string; subcrew?:Subcrew } & (
+  | { action:"start_work"; target:Target }
+  | { action:"start_work"; target:""; chat_targets:Seat[] }
+  | { action:"start_link_work"; target:Target | ""; chat_targets?:Seat[]; linked_targets:LinkedTarget[] }
+);
+
+// Keep the original single and whole-crew receipts. A subset must never
+// expand to every chat, even if the roster changes during review.
+export function selectedStart(room:Room, chats:Seat[], links:LinkedTarget[], text:string, group?:Subcrew): StartAction {
+  const all = chats.length > 1 && chats.length === room.members.length && room.members.every(m=>chats.includes(seat(m)));
+  const request: StartAction = chats.length < 2 || all
+    ? startAction(all ? "both" : chats[0] ?? "", links, text)
+    : links.length
+      ? {action:"start_link_work", target:"", chat_targets:chats, linked_targets:links, text}
+      : {action:"start_work", target:"", chat_targets:chats, text};
+  return group ? {...request, subcrew:group} : request;
+}
 
 export const linkedTargets = (room:Room):LinkedTarget[] =>
   (room.links ?? []).flatMap(l => l.work?.revision && l.status==="linked"
@@ -40,6 +54,8 @@ export const workLabel = (status:string) => ({
 export function linkedStatus(link?:AppLink) {
   const task=link?.work?.current;
   if(task && link?.work?.permission) return "Approval needed";
+  if(task && link?.app==="grokbot" && !task.picked && task.wake===false) return "Check delivery";
+  if(task && link?.botAutomatic) return task.picked ? "Working" : task.wake ? "Awaiting pickup" : "Contacting Grok Bot";
   if(task && link?.automatic) return task.picked ? "Working" : "Starting";
   if(task) return task.picked ? "Picked up" : "Awaiting pickup";
   return !link?.automatic && link?.work?.listening ? "Listening" : "";

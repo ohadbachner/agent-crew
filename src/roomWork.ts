@@ -34,7 +34,7 @@ export function workStatus(member: Pick<Member, "connected">, agent?: Agent, now
   }
 }
 
-function observedAction(name: string) {
+export function observedAction(name: string) {
   switch (name) {
     case "Edit": case "MultiEdit": case "Write": case "NotebookEdit": case "apply_patch":
       return "Editing files";

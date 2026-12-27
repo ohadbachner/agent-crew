@@ -1,3 +1,5 @@
+import { CrewTimeline } from "./CrewTimeline";
+import { CanvasAssignment } from "./CanvasAssignment";
 import { WorkspaceDates } from "./WorkspaceDates";
 import { RoomPipeline } from "./RoomPipeline";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -30,7 +32,7 @@ import { LinkedApps } from "./LinkedApps";
 import { Settings } from "./Settings";
 import { MissionBrief } from "./MissionBrief";
 import { StartWork } from "./RoomStart";
-import { linkedTargets, startAction } from "./linkedWork";
+import { linkedTargets } from "./linkedWork";
 import { Reviews, usePendingApprovals } from "./Reviews";
 import mark from "../src-tauri/icons/64x64.png";
 import "./crewWorkspace.css";
@@ -61,7 +63,7 @@ type Props = {
   onLinear?: () => void;
   onUpdates?: () => void;
 };
-type Dialog = { type: "start" | "groups" | "brief" | "pick"; key: string; stamp: string; person?: AgentId };
+type Dialog = { draft?:string; destination?: number; type: "assign" | "start" | "groups" | "brief" | "pick"; key: string; stamp: string; person?: AgentId };
 function stamp(b: Branch) {
   return JSON.stringify([panelAudience(b.room), b.group?.revision, linkedTargets(b.room)]);
 }
@@ -188,7 +190,7 @@ export function CrewWorkspace({
       fail("");
     }
   };
-  const launch = (b?: Branch, person?: AgentId) => {
+  const launch = (b?: Branch, person?: AgentId, draft?:string) => {
     if (!b) {
       if (!rooms.length) newRoom();
       else open({ type: "pick", key: "", stamp: "" });
@@ -203,13 +205,13 @@ export function CrewWorkspace({
       inspect(b.room);
       return;
     }
-    if (b.group && !person) {
+    if (b.group && (b.group.done || !b.group.parts.length)) {
       pick(b);
       tab("Missions");
       close();
       return;
     }
-    open({ type: "start", key: b.key, stamp: stamp(b), person });
+    open({ type: "start", key: b.key, stamp: stamp(b), person, draft });
   };
   function edit(b: Branch, type: "groups" | "brief") {
     fail("");
@@ -473,7 +475,11 @@ export function CrewWorkspace({
         );
       case "Canvas":
         return nodes.length ? (
-          <WorkspaceCanvas nodes={nodes} jobs={items} layout={layout} save={save} visit={visit} />
+          <WorkspaceCanvas nodes={nodes} jobs={items} layout={layout} save={save} visit={visit}
+            assign={(b,person,destination)=>{
+              fail("");
+              open({type:"assign",key:b.key,stamp:stamp(b),person,destination});
+            }} />
         ) : (
           empty("Add a crew to map its work.")
         );
@@ -507,7 +513,7 @@ export function CrewWorkspace({
                     Edit plans
                   </button>
                 </div>
-                <small>Start one responsibility at a time. Tasks are visible in {focus.room.goal}.</small>
+                <small>Tasks are visible in {focus.room.goal}.</small>
                 {focus.group.parts.map((p) => (
                   <div className="orbrow" key={p.name}>
                     <Face id={p.name} />
@@ -638,6 +644,9 @@ export function CrewWorkspace({
       case "Runs":
         return (
           <>
+            {list.map(b=><div className="native" key={b.key}>
+              <CrewTimeline room={b.room} agents={agents} scope={b}/>
+            </div>)}
             {active.map(job)}
             {list
               .filter((b) => !b.group && (b.room.pipeline || b.room.plan))
@@ -731,7 +740,7 @@ export function CrewWorkspace({
           </div>
           <button className="act primary" onClick={() => launch(focus)}>
             <Icon name="plus" size={14} />
-            {focus?.group ? "Responsibilities" : "Mission"}
+            {focus?.group && (focus.group.done || !focus.group.parts.length) ? "Responsibilities" : "Mission"}
           </button>
           <button className="ico" aria-label="Toggle crew sidebar" aria-pressed={right} onClick={() => r(!right)}>
             <Icon name="Panel" />
@@ -845,30 +854,35 @@ export function CrewWorkspace({
       {!suspended &&
         dialog &&
         dialog.type !== "pick" &&
-        (!modal || (dialog.type === "start" && dialog.stamp !== stamp(modal)) ? (
+        (!modal || (dialog.type === "assign" && dialog.stamp !== stamp(modal)) ? (
           <Modal title="Crew changed" close={close}>
             Reopen this crew to check members and tasks.
+          </Modal>
+        ) : dialog.type === "assign" && dialog.person ? (
+          <Modal title="Assignment" close={close}>
+            {error && <p role="alert">{error}</p>}
+            <CanvasAssignment branch={modal} person={dialog.person} destination={dialog.destination}
+              post={post} busy={busy} close={close} launch={(text)=>launch(modal,dialog.person,text)}/>
           </Modal>
         ) : dialog.type === "start" ? (
           <StartWork
             room={modal.room}
+            send={action=>send(modal.room,action)}
             busy={busy}
             close={close}
             error={error}
-            allowed={modal.group && dialog.person ? [dialog.person] : undefined}
+            group={modal.group}
             initial={{
               target: dialog.person
                 ? isApp(dialog.person)
                   ? ""
                   : dialog.person
-                : modal.room.chat_only
-                  ? ""
-                  : "both",
+                : "",
               linked: linkedTargets(modal.room).filter(([id]) => id === dialog.person),
-              text: modal.group?.parts.find((p) => p.name === dialog.person)?.task ?? "",
+              text: dialog.draft ?? modal.group?.parts.find((p) => p.name === dialog.person)?.task ?? "",
             }}
-            start={async ({ target, linked_targets }, text) => {
-              if (await post(modal.room, startAction(target, linked_targets, text))) {
+            start={async action => {
+              if (await post(modal.room, action)) {
                 pick(modal);
                 tab("Runs");
                 close();

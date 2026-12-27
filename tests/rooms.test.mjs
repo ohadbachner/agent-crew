@@ -38,15 +38,19 @@ test("both tool commands quote the same installed path", () => {
   assert.ok(commands[1].includes("'\\''"));
 });
 
-test("creating a room uses the app and requires a goal", () => {
+test("New crew starts on Mission and requires a name before choosing agents", () => {
   const html = renderToStaticMarkup(createElement(ui.Start, { command: "/app", create: async () => {}, cancel: () => {} }));
   assert.match(html, /Crew goal/);
-  assert.match(html, /Which agent coordinates the chats/);
+  assert.match(html, /Crew name/);
+  assert.match(html, /Manager<select/);
+  assert.match(html, /What’s the mission/);
+  assert.match(html, /Choose agents/);
+  assert.equal((html.match(/class="ui-onb-step" hidden/g)??[]).length,2);
   assert.match(html, /You approve merges/);
   for (const label of ["Plan only","Build &amp; review","Full release","Stages and leads","What does done look like?"])
     assert.ok(html.includes(label),label);
   assert.match(html, /type="submit"[^>]*disabled/);
-  assert.match(html, /Create crew/);
+  assert.doesNotMatch(html, />Create crew<\/button>/);
   assert.match(html, /Cancel/);
   assert.doesNotMatch(html, /Use the Agent Crew mission tool to invite/);
 });
@@ -326,11 +330,11 @@ test("Start work is a separate decision, available only on the user's shared mes
   const dialog = (target, text) => renderToStaticMarkup(createElement(StartWork, {
     room, initial:{target,text}, busy:false, error:"", close:()=>{}, start:async()=>{}
   }));
-  assert.match(dialog("both", "Check totals"), /Start both chats/);
+  assert.match(dialog("both", "Check totals"), /Start 2 agents/);
   assert.match(dialog("claude", "Check totals"), /Start Claude Code/);
   assert.match(dialog("codex", "Check totals"), /Start Codex/);
   for (const text of ["", "  ", "one\ntwo", "🟢".repeat(251)]) {
-    assert.match(dialog("both", text), /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Start both chats/);
+    assert.match(dialog("both", text), /<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Start 2 agents/);
   }
   room.pendingStarts = [{provider:"claude", entry:11, secondsLeft:600}];
   assert.match(dialog("both","Check totals"), /pending start/);
@@ -542,7 +546,7 @@ test("linked apps join the chat only after the user turns it on", async () => {
   assert.ok(!draftKeys(room).has(draftKey(room,"devin")));
 });
 
-test("New crew shows all nine apps and separates configuration from invitations", () => {
+test("New crew lists standard clients and separates configuration from invitations", () => {
   const html = renderToStaticMarkup(createElement(ui.Start,{create:async()=>{}}));
   for(const name of ["Codex","Claude Code","Devin","Antigravity","Cursor","Grok Build","Claude Desktop","Gemini CLI","GitHub Copilot"])
     assert.ok(html.includes(name), name);
@@ -736,4 +740,143 @@ test("Delete crew names one crew, warns that history is lost and waits for a mer
   assert.match(merging, /<button[^>]*disabled=""[^>]*><span[^>]*>Delete crew<\/span><\/button>/);
   const list = renderToStaticMarkup(createElement(ui.RoomList, {rooms:[room,{...room,id:"82c9b2ab55390002",paused:true}], id:"", open:()=>{}, remove:()=>{}}));
   for (const id of ["#390001","#390002"]) assert.ok(list.includes('aria-label="Delete crew Check discounts '+id+'"'), id);
+});
+
+test("crew timeline uses only recognized observations and shared events within the seat's lifetime",async()=>{
+  const {laneEvents}=await server.ssrLoadModule("/src/CrewTimeline.tsx");
+  const r=fixture();
+  r.members[1].since=8;
+  r.entries=[
+    {id:8,at:120,kind:"joined",to:"both",from:"crew"},
+    {id:9,at:140,kind:"update",to:"both",from:"claude",text:"shared report"},
+    {id:10,at:150,kind:"reply",to:"you",from:"claude",text:"private"},
+  ];
+  const a={id:"worker",source:"claude",cwd:"/project",events:[
+    {ts:110,name:"Read"},{ts:130,name:"Edit",args:"private path"},{ts:135,name:"unknown"},
+    {ts:151,name:"Bash"}]};
+  assert.deepEqual(laneEvents(r,[a],"claude",100,150).map(p=>[p.at,p.label]),
+    [[130,"Editing files"],[140,"Progress report"]]);
+  assert.deepEqual(laneEvents(r,[a,a],"claude",100,139),[]);
+  assert.deepEqual(laneEvents({...r,paused:true},[a],"claude",100,150),[]);
+  r.links=[{app:"devin",sinceEntry:12,lastSeen:151,status:"linked"}];
+  for(const id of [11,12])r.entries.push({id,at:150,from:"crew",kind:"linked_update",to:"both",text:"Devin · checked"});
+  assert.equal(laneEvents(r,[],"devin",100,150).length,1);
+});
+
+test("Start work has one option per agent and addresses only the selected subset", async () => {
+  const { StartWork } = await server.ssrLoadModule("/src/RoomStart.tsx");
+  const { selectedStart } = await server.ssrLoadModule("/src/linkedWork.ts");
+  const room = fixture();
+  const links = [["devin","one"],["antigravity","two"]];
+  room.links = links.map(([app,revision])=>({app,status:"linked",work:{revision}}));
+  const show = group => renderToStaticMarkup(createElement(StartWork, {
+    room, group, initial:{target:"",text:"Check totals"}, busy:false
+  }));
+  const html = show();
+  assert.equal(html.match(/aria-pressed="false"/g).length,4);
+  assert.doesNotMatch(html,/Codex \+ Claude Code|aria-pressed="true"/);
+  assert.match(html,/disabled=""[^>]*>(?:<[^>]*>)*Start</);
+  const ids = ["codex","claude","devin","antigravity"];
+  for(let mask=1; mask<16; mask++) {
+    const chats = ids.slice(0,2).filter((_,i)=>mask & (1<<i));
+    const picked = links.filter((_,i)=>mask & (4<<i));
+    const a = selectedStart(room,chats,picked,"Check totals");
+    assert.equal(a.action,picked.length?"start_link_work":"start_work");
+    assert.equal(a.target,chats.length===2?"both":chats[0]??"");
+    assert.deepEqual(a.linked_targets??[],picked);
+  }
+  room.members.push({...room.members[0],id:"helper",name:"codex-2"});
+  const group = {id:1,revision:3,name:"QA",parts:[{name:"codex-2"},{name:"claude"},{name:"devin"}]};
+  assert.equal(show(group).match(/aria-pressed="false"/g).length,3);
+  assert.doesNotMatch(show(group),/aria-label="Codex"|aria-label="Antigravity"/);
+  for (const selected of [[],[links[0]]]) {
+    const a = selectedStart(room,["claude","codex-2"],selected,"Review",group);
+    assert.deepEqual(a.chat_targets,["claude","codex-2"]);
+    assert.equal(a.target,"");
+    assert.equal(a.subcrew,group);
+    assert.deepEqual(a.linked_targets??[],selected);
+  }
+});
+
+test("Add agent keeps Grok Bot separate and gives each custom client an unused seat", async()=>{
+  const {StartWork}=await server.ssrLoadModule("/src/RoomStart.tsx");
+  const {nextConnection}=await server.ssrLoadModule("/src/AddAgent.tsx");
+  const {botInvite,botCheck}=await server.ssrLoadModule("/src/BotPrompt.tsx");
+  const room=fixture();
+  room.links=["grok","grokbot","custom","custom-3"].map(app=>({app,work:{revision:"rev-"+app},status:"linked"}));
+  const html=renderToStaticMarkup(createElement(StartWork,{room,send:async()=>{},initial:{target:"",text:""}}));
+  assert.match(html,/Add agent/);
+  assert.match(html,/Grok Bot/);
+  assert.match(html,/Grok Build/);
+  assert.equal(nextConnection(room,"custom"),"custom-2");
+  assert.equal(nextConnection(room,"codex"),"codex");
+  assert.match(botInvite("example"),/--grok-bot join example/);
+  assert.doesNotMatch(botInvite("example"),/MISSION.md|sharedReplies/);
+  assert.match(botCheck("handle"),/--grok-bot handle check/);
+  const {selectedStart}=await server.ssrLoadModule("/src/linkedWork.ts");
+  const targets=room.links.map(l=>[l.app,l.work.revision]);
+  for(let mask=1;mask<64;mask++){
+    const primary=["codex","claude"].filter((_,i)=>mask&(1<<i));
+    const links=targets.filter((_,i)=>mask&(4<<i));
+    const result=selectedStart(room,primary,links,"Test");
+    assert.deepEqual(result.linked_targets??[],links);
+    assert.equal(result.target,primary.length===2?"both":primary[0]??"");
+  }
+});
+
+test("New crew includes Grok Bot independently of Grok Build and custom MCP",async()=>{
+  const html=renderToStaticMarkup(createElement(ui.Start,{}));
+  for(const name of ["Grok Bot","Grok Build","Custom MCP"])assert.ok(html.includes(name));
+  const {crewApps}=await server.ssrLoadModule("/src/appNames.ts");
+  assert.equal(new Set(crewApps).size,crewApps.length);
+});
+test("Grok setup, automatic task delivery and chat have separate states",async()=>{
+  const {StartWork}=await server.ssrLoadModule("/src/RoomStart.tsx");
+  const {BotPickup,botRoutine}=await server.ssrLoadModule("/src/BotPrompt.tsx");
+  const {linkedStatus}=await server.ssrLoadModule("/src/linkedWork.ts");
+  const room=fixture();
+  const link={app:"grokbot",botAutomatic:true,botHandle:"example",work:{revision:"rev"},status:"linked"};
+  room.links=[link];
+  const start=()=>renderToStaticMarkup(createElement(StartWork,{room,initial:{target:"",linked:[["grokbot","rev"]],text:"test"}}));
+  assert.match(start(),/picks up automatically/);
+  assert.doesNotMatch(start(),/Manual pickup|checks in manually/);
+  const card=renderToStaticMarkup(createElement(BotPickup,{id:room.id,handle:"example",automatic:true}));
+  assert.match(card,/Turn off automatic pickup/);
+  assert.doesNotMatch(card,/Webhook key/);
+  assert.match(botRoutine("example"),/example pickup ID/);
+  assert.doesNotMatch(botRoutine("example"),/ listen| reply/);
+  link.work.current={id:7,picked:false};
+  assert.equal(linkedStatus(link),"Contacting Grok Bot");
+  link.work.current.wake=true;
+  assert.equal(linkedStatus(link),"Awaiting pickup");
+  link.work.current.wake=false;
+  assert.equal(linkedStatus(link),"Check delivery");
+  link.work.current.picked=true;
+  assert.equal(linkedStatus(link),"Working");
+  link.botAutomatic=false;
+  delete link.work.current;
+  assert.match(start(),/checks in manually/);
+});
+
+test("Setup only sends selected seats, names and roles and never keeps a removed lead",async()=>{
+  const {toggleAgent,crewChoices,crewPlan}=await server.ssrLoadModule("/src/CrewOnboarding.tsx");
+  const ids=["codex","codex-2","devin","devin-2","grokbot","custom"];
+  const kept=toggleAgent(toggleAgent(ids,"codex"),"devin");
+  assert.deepEqual(kept,["grokbot","custom"]);
+  const data=crewChoices(kept,{codex:"Atlas",grokbot:" Developer "},"codex-2");
+  assert.deepEqual(data,{primary:[],extras:[],linked:kept,manager:"none",names:{grokbot:"Developer",custom:""}});
+  assert.equal(crewChoices(ids,{},"grokbot").manager,"grokbot");
+  assert.equal(crewChoices(ids,{},"none").manager,"none");
+  assert.deepEqual(crewChoices(ids,{},"auto").extras,["codex-2"]);
+  const plan={roles:{codex:{role:"private"},custom:{role:"test"}},stages:[{step:"plan",lead:"devin-2"},{step:"build",lead:"custom"}]};
+  assert.deepEqual(crewPlan(plan,kept),{roles:{custom:{role:"test"}},stages:[{step:"plan",lead:"team"},{step:"build",lead:"custom"}]});
+  assert.equal(plan.stages[0].lead,"devin-2");
+});
+
+test("an existing single-chat crew can invite the missing provider directly", async()=>{
+  const {nextConnection}=await server.ssrLoadModule("/src/AddAgent.tsx");
+  const room={...fixture(),chat_only:true,members:[fixture().members[0]],links:[]};
+  assert.equal(nextConnection(room,"claude"),"claude");
+  assert.equal(nextConnection({...room,members:[]},"codex"),"codex");
+  assert.equal(nextConnection({...room,members:Array(4).fill({provider:"codex"})},"codex"),undefined);
 });

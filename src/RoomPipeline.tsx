@@ -90,7 +90,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
   const running=room.team?.state==="active" && room.team.parts.some(p=>p.entry===report?.task && !p.done);
   const bad=report?.checks?.failed && !report.checks.stale || other.some(s=>s.state==="failed");
   return <>
-    {plan.outcome && <p className="rp-goal"><small>Goal · </small>{plan.outcome}</p>}
+    {plan.outcome && <details className="rp-fold"><summary>Goal</summary><p className="rp-goal">{plan.outcome}</p></details>}
     <div className="rp-heading">
       <div>{title && <strong>{title}</strong>}
         <span role="status" data-state={bad?"failed":room.paused||pending?"waiting":focus.state}>{summary}</span>
@@ -126,7 +126,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
       {image && <div className="rp-progress">
         <button className="personal-link" onClick={()=>steps.some(s=>s.step==="preview")?select("preview"):openEntry(image.id)}>View preview</button>
       </div>}
-      {!!report.people?.length && <div className="rp-people">
+      {!!report.people?.length && <details className="rp-fold"><summary>Agent updates · {report.people.length}</summary><div className="rp-people">
         {report.people.map(p=>{
           const source=room.entries.slice().reverse().find(e=>e.id>=report.task && e.kind==="update" && e.to==="both" && e.from===p.name && e.text===p.note);
           return <div key={p.name}>
@@ -136,7 +136,7 @@ function Progress({room,openEntry,disabled,post}:Props) {
             {p.note && (source?<button className="rp-note" title="View in chat" onClick={()=>openEntry(source.id)}>{p.note}</button>:<p>{p.note}</p>)}
           </div>;
         })}
-      </div>}
+      </div></details>}
       {report.checks && <Checks checks={report.checks}/>}
       {!!other.length && <details className="rp-history"><summary>Reports outside your plan · {other.length}</summary>
         {other.map(s=><Source room={room} key={s.step} step={s}/>)}</details>}

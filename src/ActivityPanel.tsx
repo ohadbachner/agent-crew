@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { call, openRoomInDashboard } from "./api";
 import { chatKey, chatLabel, panelAudience, panelLayout, panelThread, type Row } from "./activityModel";
-import { linkedTargets, startAction } from "./linkedWork";
+import { linkedTargets } from "./linkedWork";
 import { AppName, apps, type App } from "./LinkedApps";
 import { harnessLogo } from "./logos";
 import { readLocal, useLocal, writeLocal } from "./personal";
@@ -127,6 +127,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
   const roster = room && JSON.stringify([panelAudience(room),group?.id,group?.revision]);
   const missions = jobs(branches.filter(b=>b.room===room)).filter(j=>!group ||
     (j.branch===scope || (j.owner && scope?.people.some(p=>p.id===j.owner) && j.title.startsWith("["+group.name+"] "))));
+  const taskScope=room && JSON.stringify([room.id,group?.id]);
   const previous = useRef(roster);
   const previousRoom = useRef(room?.id);
   const rows = room && !offline ? scope?.people??[] : [];
@@ -203,9 +204,9 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
         input.current?.blur();
         // Only shared chat can follow the active conversation across roster changes.
         if (view !== "menu" && !(view === "chat" && recipient === "both" && (follow.following || previousRoom.current === room?.id))) screen("activity");
-        if (start || (room && !recipients.includes(recipient))) fail("Crew changed. Check recipients.");
+        if ((start && start!==taskScope) || (room && !recipients.includes(recipient))) fail("Crew changed. Check recipients.");
       }
-      review(undefined);
+      if(start!==taskScope) review(undefined);
       choose("both");
       previous.current = roster;
       previousRoom.current = room?.id;
@@ -301,7 +302,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
       <small>Uses macOS Accessibility to match the open chat to its crew on this Mac.</small>
       {room && <button onClick={()=>void begin("welcome")}>Crew overview</button>}
       {available && <button onClick={()=>void begin("group")}>＋ New sub-crew</button>}
-      {canStart && !group && <button onClick={()=>{fail("");review(roster);}}>Quick task</button>}
+      {canStart && (!group || (!group.done && group.parts.length>0)) && <button onClick={()=>{fail("");review(taskScope);}}>Quick task</button>}
       <button onClick={dashboard}>Open dashboard ↗</button>
       <button disabled={dirty} title={dirty?"Finish drafts first":undefined} onClick={classic}>Classic panel</button>
       <button onClick={hide}>Hide panel</button>
@@ -363,9 +364,9 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
         </div>}
       </> : <button onClick={dashboard}>{offline?"Reconnect":"Sharing paused"} ↗</button>)}
     </footer>}
-    {room && start && start===roster && <StartWork room={room} initial={{target:"",text:""}}
+    {room && start && start===taskScope && <StartWork room={room} send={send} group={group} initial={{target:"",text:""}}
       bar={top} expand={folded ? fold : undefined} busy={busy || folded} error={offline?"Connection lost":error} close={()=>review(undefined)}
-      start={(choice,text)=>post(startAction(choice.target,choice.linked_targets,text))}/>}
+      start={action=>post(action)}/>}
   </>}
   </main>;
 }

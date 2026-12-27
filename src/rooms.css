@@ -380,3 +380,6 @@
 .rm-link-more { font-size: 12px; }
 .rm-link-more > summary { cursor: pointer; color: var(--body); font-weight: 530; width: fit-content; }
 .rm-link-more > :not(summary) { margin-top: 10px; }
+.rm-status-fold summary {cursor:pointer;font-size:12px;color:var(--muted);padding:3px 0}
+.rm-status-fold[open] summary {margin-bottom:5px}
+.rm-steps .rm-progress {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

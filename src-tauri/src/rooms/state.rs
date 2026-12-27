@@ -29,13 +29,14 @@ struct HelperInvite {
 
 impl HelperInvite {
     fn provider(&self) -> &str {
-        self.seat.split_once('-').unwrap().0
+        self.seat.split('-').next().unwrap()
     }
 }
 const NO_ROOM: &str = "No mission for this chat. Invite a teammate or join with a code.";
 const INVALID: &str = "Check the mission, role and action, then try again.";
 const CODE_ERROR: &str =
     "That code is unavailable. Check the project, other chat and invitation expiry.";
+const WRONG_FOLDER: &str = "Different project folder. Open a fresh chat in the folder shown in Agent Crew and retry the same invitation.";
 const MERGE_IN_FLIGHT: &str =
     "Wait for the merge result before deleting this crew or removing a chat.";
 const PAUSED: &str = "Sharing paused. Resume in Agent Crew.";
@@ -73,6 +74,8 @@ pub struct Action {
     pub reply_to: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub linked_targets: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) chat_targets: Vec<String>,
     pub target: String,
     pub next: Option<String>,
     pub tests: Option<String>,
@@ -84,6 +87,9 @@ pub struct Action {
     pub(super) plan: Option<plan::Plan>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) subcrew: Option<super::subcrews::Group>,
+    // Source plan ID and revision for an owner-confirmed transfer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) move_from: Option<(u64, u64)>,
 }
 
 #[derive(Serialize, Clone)]
@@ -241,6 +247,7 @@ enum Invitation {
 
 #[derive(Serialize, Clone)]
 pub struct Room {
+    pub(super) project: Option<std::path::PathBuf>,
     pub(super) chat_only: bool,
     // Link invitations start their ten minutes only after the chosen primary
     // chats have joined. No credentials are stored with the selection.
@@ -554,6 +561,7 @@ impl Rooms {
             Invitation::Setup { codex, claude }
         };
         self.0.push(Room {
+            project: None,
             chat_only: false,
             lead: None,
             pending_apps: Vec::new(),
@@ -638,7 +646,10 @@ impl Rooms {
     }
 
     pub fn process(&mut self, caller: &Chat, call_id: String, a: Action) -> Outcome {
-        if a.subcrew.is_some() || matches!(a.action.as_str(), "save_subcrew" | "remove_subcrew") {
+        if !a.chat_targets.is_empty() {
+            return Err("Only the user can select chats for work.");
+        }
+        if a.move_from.is_some() || a.subcrew.is_some() || matches!(a.action.as_str(), "save_subcrew" | "remove_subcrew") {
             return Err("Only the user can change subcrews.");
         }
         if a.plan.is_some() || a.action == "set_plan" {
@@ -804,16 +815,14 @@ impl Rooms {
                 }
                 if let Some(room) = self.0.iter_mut().find(|r| r.matches_helper(&a.code)) {
                     if room.paused
-                        || room.members.is_empty()
                         || room
                             .helper_invite
                             .as_ref()
                             .is_none_or(|invite| invite.provider() != caller.name())
-                        || caller.project().ok_or(CODE_ERROR)?
-                            != room.members[0].chat.project().ok_or(CODE_ERROR)?
                     {
                         return Err(CODE_ERROR);
                     }
+                    room.check_folder(caller)?;
                     let invite = room.helper_invite.take().ok_or(CODE_ERROR)?;
                     room.next_invite();
                     if a.action == "decline" {
@@ -833,7 +842,7 @@ impl Rooms {
                         self.0.remove(i);
                         return Ok((json!("Invitation declined."), vec![]));
                     }
-                    let project = caller.project().filter(|p| p.is_dir()).ok_or(CODE_ERROR)?;
+                    let project = room.check_folder(caller)?;
                     if room.chat_only {
                         room.members.push(Member::new(caller.clone()));
                         room.open_chat()?;
@@ -853,9 +862,8 @@ impl Rooms {
                     return Ok((room.waiting(), vec![]));
                 }
                 let origin = &room.members[0].chat;
-                let project = caller.project().ok_or(CODE_ERROR)?;
+                let project = room.check_folder(caller)?;
                 if origin.name() == caller.name()
-                    || project != origin.project().ok_or(CODE_ERROR)?
                     || matches!(&room.invite, Invitation::App {project: original, ..} if original != &project)
                 {
                     return Err(CODE_ERROR);
@@ -891,6 +899,11 @@ impl Rooms {
     pub fn human(&mut self, id: &str, a: Action) -> Outcome {
         self.expire();
         let i = self.0.iter().position(|r| r.id == id).ok_or(NO_ROOM)?;
+        if !a.chat_targets.is_empty()
+            && !matches!(a.action.as_str(), "start_work" | "start_link_work")
+        {
+            return Err(INVALID);
+        }
         if a.action == "disconnect" {
             if self.0[i].merging() {
                 return Err(MERGE_IN_FLIGHT);
@@ -940,6 +953,9 @@ impl Rooms {
         if a.action == "message" && room.members.is_empty() && room.chat_audience().is_empty() {
             return Err("Connect an app and turn on chat first.");
         }
+        if matches!(a.action.as_str(), "start_work" | "start_link_work") {
+            room.verify_start_group(&a)?;
+        }
         room.touched = hour();
         match a.action.as_str() {
             "pause" => {
@@ -951,7 +967,17 @@ impl Rooms {
                 room.clear_architect_invite();
                 room.cancel_invites();
             }
-            "link_app" => room.edit_link(&a.target, true)?,
+            "link_app" => {
+                let alias = a.text.trim();
+                if !alias.is_empty() {
+                    if room.links.iter().any(|l| l.is(&a.target) && l.joined()) {
+                        return Err("Rename existing members from the crew.");
+                    }
+                    room.validate_alias(&a.target, alias)?;
+                }
+                room.edit_link(&a.target, true)?;
+                if !alias.is_empty() { room.set_alias(&a.target, alias); }
+            }
             "revoke_link" => room.revoke_link(&a.target)?,
             "unlink_app" => room.edit_link(&a.target, false)?,
             "link_chat" | "unlink_chat" => {
@@ -966,15 +992,22 @@ impl Rooms {
                 } else {
                     a.target.as_str()
                 };
-                if !matches!(provider, "claude" | "codex")
-                    || !room.members.iter().any(|m| m.chat.name() == provider)
-                {
-                    return Err(INVALID);
-                }
-                let seat = HELPERS
-                    .into_iter()
-                    .find(|s| s.starts_with(provider) && !room.members.iter().any(|m| m.name == *s))
-                    .ok_or("This provider already has four chats in this crew.")?;
+                let primary = match provider {
+                    "claude" => "claude",
+                    "codex" => "codex",
+                    _ => return Err(INVALID),
+                };
+                let seat = if !room.members.iter().any(|m| m.name == primary) {
+                    if !room.chat_only { return Err(INVALID); }
+                    if room.members.first().is_some_and(|m| m.name != m.chat.name() && m.chat.name() != primary) {
+                        return Err("Reconnect the original provider first.");
+                    }
+                    primary
+                } else {
+                    HELPERS.into_iter()
+                        .find(|s| s.starts_with(provider) && !room.members.iter().any(|m| m.name == *s))
+                        .ok_or("This provider already has four chats in this crew.")?
+                };
                 let alias = a.text.trim();
                 room.validate_alias(seat, alias)?;
                 room.helper_invite = Some(HelperInvite {
@@ -1296,6 +1329,7 @@ impl Room {
 
     pub(super) fn saved(&self) -> Option<SavedRoom> {
         self.ready().then(|| SavedRoom {
+            project: self.project.clone(),
             chat_only: self.chat_only,
             auto_resume: !self.user_paused,
             aliases: self.aliases.clone(),
@@ -1424,6 +1458,7 @@ impl Room {
         });
         let pipeline = Pipeline::resume(saved.pipeline, saved.team.as_ref(), &entries);
         let mut room = Self {
+            project: saved.project,
             chat_only: saved.chat_only,
             lead: saved.lead,
             pending_apps: vec![],
@@ -1514,6 +1549,18 @@ impl Room {
             .is_some_and(|invite| invite.code.eq_ignore_ascii_case(code.trim()))
     }
 
+    // Only run after matching the one-time invitation and its provider.
+    fn check_folder(&self, caller: &Chat) -> Result<std::path::PathBuf, &'static str> {
+        let actual = caller.project().filter(|p| p.is_dir()).ok_or(WRONG_FOLDER)?;
+        if self.project.as_ref().is_some_and(|p| p != &actual)
+            || self.members.iter().any(|m| m.chat.project().as_ref() != Some(&actual))
+            || (self.members.is_empty() && self.links.iter().filter_map(|l| l.seat.automatic.as_ref()).any(|p| p != &actual))
+        {
+            return Err(WRONG_FOLDER);
+        }
+        Ok(actual)
+    }
+
     // Joining gives a chat a seat, not a task. The user starts its work.
     fn add_helper(&mut self, caller: &Chat, invite: HelperInvite) -> Outcome {
         let name = invite.seat;
@@ -1528,6 +1575,18 @@ impl Room {
             since: self.next,
             ..Member::new(caller.clone())
         });
+        if matches!(name, "claude" | "codex") {
+            // Keep the two primary seats ahead of extras. A single chat can
+            // become a pair without discarding the room or replaying work.
+            if self.members[0].name != self.members[0].chat.name() {
+                self.members.rotate_right(1);
+            } else if self.members.len() > 1 {
+                self.members[1..].rotate_right(1);
+            }
+            self.manager = self.members[0].name.clone();
+            self.chat_only = !self.members.iter().any(|m| m.chat.name() != name);
+            self.delegate = false;
+        }
         let text = format!("{} joined.", self.agent_label(name));
         self.add("crew", "joined", &text, "both", false);
         Ok((self.for_agent(name), vec![]))

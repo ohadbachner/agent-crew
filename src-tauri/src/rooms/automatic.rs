@@ -59,7 +59,7 @@ pub(super) fn available() -> Vec<App> {
         .collect()
 }
 
-fn workspace(room: &str, requested: &str) -> ResultOf<PathBuf> {
+pub(super) fn workspace(room: &str, requested: &str) -> ResultOf<PathBuf> {
     let path = if requested.is_empty() {
         if room.len() != 16 || !room.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(FOLDER);
@@ -172,7 +172,11 @@ impl Room {
         }
         let folder = if enable {
             binary(app).ok_or(UNAVAILABLE)?;
-            Some(workspace(&self.id, a.file.as_deref().unwrap_or("").trim())?)
+            let folder = workspace(&self.id, a.file.as_deref().unwrap_or("").trim())?;
+            if self.project.as_ref().is_some_and(|p| p != &folder) {
+                return Err("Use the shared project folder shown in this crew.");
+            }
+            Some(folder)
         } else {
             None
         };

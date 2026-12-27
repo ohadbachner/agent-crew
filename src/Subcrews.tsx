@@ -9,7 +9,7 @@ import "./subcrews.css";
 
 type Part = { name: Seat | App; since: number; task: string };
 export type Subcrew = { id: number; revision: number; name: string; goal: string; parts: Part[]; done: boolean };
-export type GroupEdit = {action: "save_subcrew" | "remove_subcrew"; subcrew: Subcrew};
+export type GroupEdit = {action: "save_subcrew"; subcrew: Subcrew; move_from?: [number, number]} | {action:"remove_subcrew"; subcrew:Subcrew};
 type Props = {newTask?:(app:App,text:string)=>void;room: Room; post: (edit: GroupEdit) => Promise<boolean>; disabled: boolean};
 
 const empty: Subcrew = {id:0,revision:0,name:"",goal:"",done:false,parts:[]};

@@ -1834,6 +1834,38 @@ fn pickup(n: &Notice) -> Action {
 }
 
 #[test]
+fn start_selected_chats_is_exact_atomic_and_owner_only() {
+    let (mut rooms, codex, claude) = paired();
+    let id = rooms.0[0].id.clone();
+    let (_, helper_name) = helper(&mut rooms, "extra");
+    let mut a = start_action("");
+    let before = rooms.0[0].snapshot();
+    for bad in ["codex", "both", "removed"] {
+        a.chat_targets = vec!["codex".into(), bad.into()];
+        assert!(rooms.human(&id, a.clone()).is_err());
+    }
+    a.chat_targets = vec!["codex".into(), helper_name.clone()];
+    assert!(rooms.process(&codex, "forged".into(), a.clone()).is_err());
+    assert!(rooms.human(&id, Action {target:"both".into(), ..a.clone()}).is_err());
+    assert_eq!(before["entries"], rooms.0[0].snapshot()["entries"]);
+    let (_, notes) = rooms.human(&id, a.clone()).unwrap();
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0].name, "codex");
+    assert_eq!(notes[1].name, helper_name);
+    a.chat_targets[0] = "claude".into();
+    let last = rooms.0[0].snapshot();
+    assert!(rooms.human(&id, a).is_err());
+    assert_eq!(rooms.0[0].snapshot()["entries"], last["entries"]);
+    for n in notes {
+        assert!(rooms.process(&claude, "wrong".into(), pickup(&n)).is_err());
+        let (task, _) = rooms.process(&n.target, "fetch".into(), pickup(&n)).unwrap();
+        assert_eq!(task["userTask"]["for"], n.name);
+        assert_eq!(task["userTask"]["text"], "Run the checkout tests");
+    }
+    rooms.human(&id, start_action("claude")).unwrap();
+}
+
+#[test]
 fn only_window_starts_work_and_each_selected_chat_can_pick_up_once() {
     let (mut r, codex, claude) = paired();
     let id = r.0[0].id.clone();
@@ -3739,5 +3771,52 @@ fn workspace_keeps_subcrews_separate_across_restart() {
         assert_eq!(r.subcrews, plans);
         assert_eq!(r.snapshot()["subcrews"].as_array().unwrap().len(), 2);
         assert!(r.paused && r.starts.is_empty());
+    }
+}
+
+#[test]
+fn a_single_chat_can_add_the_other_provider_in_place_and_restore() {
+    for (a,b) in [("codex","claude"),("claude","codex")] {
+        let mut rooms = Rooms::default();
+        let id = rooms.create_roster("Existing crew".into(),a.into(),None,&[a.into()],vec![]).unwrap();
+        let room = &mut rooms.0[0];
+        room.project = Some(std::fs::canonicalize("/tmp").unwrap());
+        let code = room.snapshot()["setup"][a].as_str().unwrap().to_owned();
+        let mut wrong = chat(a);
+        wrong.session.cwd = "/".into();
+        assert!(rooms.process(&wrong,"wrong".into(),use_code("join",&code)).is_err());
+        rooms.process(&chat(a),"first".into(),use_code("join",&code)).unwrap();
+        rooms.human(&id,text("invite_helper",b,"Scout")).unwrap();
+        let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+        assert_eq!(invite["provider"],b);
+        let code = invite["code"].as_str().unwrap();
+        let mut other = chat(b);
+        other.session.cwd = "/".into();
+        assert!(rooms.process(&other,"bad".into(),use_code("join",code)).err().unwrap().contains("folder"));
+        assert!(rooms.0[0].chat_only);
+        rooms.process(&chat(b),"second".into(),use_code("join",code)).unwrap();
+        let restored = state::Room::restore(rooms.0[0].saved().unwrap()).unwrap();
+        assert_eq!(restored.id,id);
+        assert!(!restored.chat_only && !restored.delegate && restored.team.is_none());
+        assert_eq!(restored.members.len(),2);
+        assert_eq!(restored.members[1].name,b);
+        assert_eq!(restored.aliases[b],"Scout");
+        assert_eq!(restored.project,rooms.0[0].project);
+    }
+}
+
+#[test]
+fn linked_only_can_add_claude_then_codex_without_losing_its_link() {
+    let mut rooms = Rooms::default();
+    let id = rooms.create_roster("Linked crew".into(),"you".into(),None,&[],vec!["devin".into()]).unwrap();
+    for name in ["claude","codex"] {
+        rooms.human(&id,text("invite_helper",name,"")).unwrap();
+        let invite = rooms.0[0].snapshot()["helperInvite"].clone();
+        rooms.process(&chat(name),name.into(),use_code("join",invite["code"].as_str().unwrap())).unwrap();
+        let r = &rooms.0[0];
+        assert_eq!(r.manager,"claude");
+        assert_eq!(r.chat_only,name=="claude");
+        assert!(r.links[0].is("devin"));
+        assert!(state::Room::restore(r.saved().unwrap()).is_some());
     }
 }

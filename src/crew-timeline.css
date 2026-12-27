@@ -1,0 +1,151 @@
+.crew-time {
+  container-type: inline-size;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  --axis: min(33%, 162px);
+  font-size: 13px;
+}
+.crew-time header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--muted) 6%, transparent);
+}
+.crew-time header strong {
+  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.crew-time header small {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.crew-time select {
+  margin-left: auto;
+  flex: none;
+  font: 500 12px system-ui;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.crew-time :is(.ct-row, .ct-scale) {
+  display: grid;
+  grid-template-columns: var(--axis) 1fr;
+  align-items: stretch;
+  padding: 0 14px;
+  width: 100%;
+}
+.ct-scale div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+  padding: 6px 0;
+}
+.ct-scale div span:not(:last-child) {
+  transform: translateX(50%);
+  justify-self: end;
+}
+.ct-scale span:last-child {
+  color: var(--accent);
+}
+.crew-time button.ct-row {
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.crew-time button.ct-row:hover,
+.crew-time button.ct-row[aria-expanded="true"] {
+  background: var(--chip);
+}
+.ct-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 7px 7px 0;
+}
+.ct-name > :first-child {
+  flex: none;
+}
+.ct-name > :last-child {
+  min-width: 0;
+}
+.ct-name :is(b, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-name b {
+  font-weight: 550;
+}
+.ct-name small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ct-name small[data-tone="working"] {
+  color: var(--accent);
+}
+.ct-name small:is([data-tone="review"], [data-tone="warn"]) {
+  color: var(--warn);
+}
+.ct-track {
+  position: relative;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%);
+  border-top: 1px solid var(--line);
+}
+.ct-mark {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(4.9%, 26px);
+  height: 23px;
+  font: 600 12px system-ui;
+  border-radius: 6px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  overflow: hidden;
+}
+.ct-log {
+  padding: 9px 16px;
+  max-height: 146px;
+  overflow: auto;
+  background: var(--chip);
+  font-size: 12px;
+}
+.ct-log time {
+  display: inline-block;
+  min-width: 85px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:540px) {
+  .ct-mark {
+    font-size: 0;
+    height: 15px;
+    max-width: 7px;
+    background: var(--accent);
+  }
+  .ct-name {
+    gap: 4px;
+  }
+  .ct-name b {
+    font-size: 12px;
+  }
+  .ct-scale div span:nth-child(odd) {
+    visibility: hidden;
+  }
+}

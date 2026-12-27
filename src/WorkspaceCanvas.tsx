@@ -90,12 +90,14 @@ export function WorkspaceCanvas({
   nodes,
   jobs,
   visit,
+  assign,
   layout,
   save,
 }: {
   nodes: Branch[];
   jobs: Job[];
   visit: (b: Branch) => void;
+  assign: (b:Branch, person: NonNullable<Node["face"]>, destination?:number)=>void;
   layout: Layout;
   save: (next: Layout) => void;
 }) {
@@ -103,6 +105,14 @@ export function WorkspaceCanvas({
   const [before, choose] = useState("");
   const [drag, setDrag] = useState<{ key: string; x: number; y: number; dx: number; dy: number }>();
   const origin = useRef(false);
+  const [over,highlight] = useState("");
+  function dropTarget(n:Node,x:number,y:number) {
+    if (!n.face || mode!=="Organization" || n.branch.room.paused || n.branch.group?.done) return;
+    const element=document.elementsFromPoint(x,y).find(el=>el.hasAttribute("data-plan"));
+    return nodes.find(b=>b.key===element?.getAttribute("data-plan") && b.room.id===n.branch.room.id
+      && b.group && !b.group.done && b.key!==n.branch.key
+      && (!n.branch.group || !b.group.parts.some(p=>p.name===n.face)));
+  }
   const graph: Node[] = [];
   for (const b of nodes) {
     if (mode !== "Workflow")
@@ -124,8 +134,9 @@ export function WorkspaceCanvas({
           parent: (layout.prerequisites[j.key] ?? "") + "/job",
           face: j.owner,
         });
-    if (mode === "Live" || mode === "Tools" || (mode === "Organization" && !nodes.some((n) => n.parent === b.key)))
-      for (const p of b.people)
+    if (mode !== "Workflow")
+      for (const p of b.people) {
+        if (mode==="Organization" && !b.group && nodes.some(g=>g.room===b.room && g.group && !g.group.done && g.people.some(m=>m.id===p.id))) continue;
         graph.push({
           branch: b,
           id: b.key + "/seat/" + p.id,
@@ -138,8 +149,9 @@ export function WorkspaceCanvas({
                 " · " +
                 (b.room.members.find((m) => (m.name ?? m.provider) === p.id)?.files.length ?? 0) +
                 " files"
-              : p.label,
+              : mode==="Organization" ? b.group?.parts.find(v=>v.name===p.id)?.task || p.label : p.label,
         });
+      }
   }
   const layers: Node[][] = [];
   let rest = graph;
@@ -261,13 +273,20 @@ export function WorkspaceCanvas({
             return (
               <button
                 className="node"
+                data-plan={!n.face && n.branch.group && mode==="Organization" ? n.branch.key : undefined}
+                data-over={over===n.id}
+                data-dragging={drag?.key===key}
                 key={key}
-                title={n.name}
+                title={n.name+" · "+n.detail}
                 style={{ left: x, top: y }}
-                onClick={() => {
-                  if (!origin.current) visit(n.branch);
+                onClick={(e) => {
+                  if (!origin.current || e.detail===0) {
+                    if (mode==="Organization" && n.face) assign(n.branch,n.face);
+                    else visit(n.branch);
+                  }
                   origin.current = false;
                 }}
+                onDragStart={e=>e.preventDefault()}
                 onPointerDown={(e) => {
                   origin.current = false;
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -278,12 +297,20 @@ export function WorkspaceCanvas({
                     const dx = e.clientX - drag.x,
                       dy = e.clientY - drag.y;
                     if (Math.abs(dx) + Math.abs(dy) > 4) origin.current = true;
+                    highlight(dropTarget(n,e.clientX,e.clientY)?.key ?? "");
                     setDrag({ ...drag, dx, dy });
                   }
                 }}
-                onPointerCancel={() => setDrag(undefined)}
-                onPointerUp={() => {
+                onPointerCancel={() => {setDrag(undefined);highlight("")}}
+                onPointerUp={(e) => {
+                  highlight("");
                   if (drag?.key === key && origin.current) {
+                    const dest=dropTarget(n,e.clientX,e.clientY);
+                    if (dest?.group && n.face) {
+                      setDrag(undefined);
+                      assign(n.branch,n.face,dest.group.id);
+                      return;
+                    }
                     const [dx, dy] = layout.positions[key] ?? [0, 0];
                     save({ ...layout, positions: { ...layout.positions, [key]: [dx + drag.dx, dy + drag.dy] } });
                   }
@@ -304,7 +331,7 @@ export function WorkspaceCanvas({
           })}
         </div>
       </div>
-      <small>Drag cards to arrange this view on your Mac. Select a card to focus its crew.</small>
+      {mode==="Organization" && <small>Click an agent or drag them onto a sub-crew.</small>}
     </>
   );
 }

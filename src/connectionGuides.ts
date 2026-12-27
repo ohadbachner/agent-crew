@@ -45,8 +45,8 @@ export const guides: Record<Client|"grokbot",{step:string; docs:string}> = {
     docs:"https://docs.grok.com/build/features/mcp-servers",
   },
   grokbot:{
-    step:"Grok Bot runs in the cloud and can’t use local MCP. Install it in Applications, sign in and pick a primary Bot. Review and send drafts yourself.",
-    docs:"https://docs.grok.com/grok-bot/mcp",
+    step:"Start work → Add agent → Grok Bot. Send the invitation to your Bot and review each local command on your Mac. Set up automatic pickup on the crew card for tasks. Chat still needs a check-in.",
+    docs:"https://docs.grok.com/grok-bot/settings-and-notifications",
   },
 };
 

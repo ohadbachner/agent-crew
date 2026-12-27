@@ -1,13 +1,9 @@
 import {useLayoutEffect,useRef,useState} from "react";
-import {branchId,layoutFrom,layoutKey} from "./crewWorkspaceModel";
-import {readLocal,writeLocal} from "./personal";
-import {AppName, Copy, useReadyApps} from "./LinkedApps";
-import {appIds, appProvider} from "./appNames";
-import {defaultPlan,planError} from "./pipelineView";
-import {suggestedNames,Leadership,Roster} from "./Roster";
-import {isApp,agentName,providerOf,seat,type AgentId,type Lead,type Aliases,type Provider} from "./roomTeam";
+import {CrewOnboarding} from "./CrewOnboarding";
+import {AppName, Copy} from "./LinkedApps";
+import {botInvite} from "./BotPrompt";
+import {isApp,agentName,providerOf,seat,type AgentId} from "./roomTeam";
 import {harnessLogo} from "./logos";
-import {invalidTask} from "./roomChatWork";
 import {linkState} from "./RoomLinks";
 import {type Room,type Create,Invitations} from "./Rooms";
 import {panelAudience} from "./activityModel";
@@ -18,61 +14,7 @@ import type { Send } from "./Rooms";
 const Face=({id}:{id:AgentId})=><span className="pc-face">{isApp(id)?<AppName target={id} size={21} iconOnly/>:harnessLogo(providerOf(id),21)}</span>;
 type Shared={close:()=>void;busy:boolean};
 export function CreateCrew({create,close,busy,following,rooms}:{create:Create;following:boolean;rooms:Room[]}&Shared){
-  const ready=useReadyApps();
-  const [parent,nest]=useState("");
-  const [name,setName]=useState("");
-  const [goal,change]=useState("");
-  const [ids,set]=useState<AgentId[]>(["codex","claude"]);
-  const [aliases,rename]=useState<Aliases>(suggestedNames);
-  const [lead,choose]=useState<Lead>("auto");
-  const [error,fail]=useState("");
-  const missingApps=appIds.filter(a=>!ready.includes(a)&&!ids.includes(a));
-  const providers=ids.filter((id):id is Provider=>id==="codex"||id==="claude");
-  const links=ids.filter(isApp);
-  const extras=ids.filter(id=>!isApp(id)).filter(id=>id.includes("-"));
-  const manager=lead==="auto"||lead==="none"||ids.includes(lead)?lead:"none";
-  const plan={...defaultPlan,outcome:goal.trim()};
-  const problem=planError(plan) || (name && invalidTask(name)||new TextEncoder().encode(name.trim()).length>160?"Use a short crew name without credentials.":"");
-  const blocked=busy||!!parent&&!rooms.some(r=>branchId(r)===parent)||!name.trim()||!goal.trim()||!ids.length||!!problem||links.some(a=>!ready.includes(appProvider(a)));
-  function toggle(id:AgentId){
-    set(ids.includes(id)?ids.filter(a=>a!==id&&!a.startsWith(id+"-")):[...ids,id]);
-  }
-  return <form className="pc" onSubmit={async e=>{
-    e.preventDefault();
-    if(blocked)return;
-    fail("");
-    try{
-      const id=await create(name.trim(),manager==="claude"?"claude":"codex",plan,providers,links,extras,
-        Object.fromEntries(ids.map(i=>[i,aliases[i]?.trim()??""])),manager);
-      if(parent){
-        const layout=layoutFrom(readLocal(layoutKey));
-        layout.parents["r/"+encodeURIComponent(id)]=parent;
-        if(!writeLocal(layoutKey,layout)) window.alert("Crew created. Choose its parent in the dashboard to retry saving the layout.");
-      }
-    }catch(err){fail(typeof err==="string"?err:"Check the crew list before retrying.");}
-  }}>
-    <h2>New crew</h2>
-    <small>{following?"Your new crew will stay pinned until you turn Follow back on.":"Choose who to invite. You’ll start work separately."}</small>
-    <label>Crew name<input autoFocus required value={name} maxLength={160} onChange={e=>setName(e.target.value)} placeholder="Release team"/></label>
-    <label>Goal<input required value={goal} maxLength={240} onChange={e=>change(e.target.value)} placeholder="Keep stock counts accurate"/></label>
-    {!!rooms.length&&<label>Parent crew<select aria-label="Parent crew" value={parent} onChange={e=>nest(e.target.value)}>
-      <option value="">No parent</option>
-      {rooms.map(r=><option key={r.id} value={branchId(r)}>{r.goal}</option>)}
-    </select>{parent&&<small>Nested in your workspace. Separate invitations and chat.</small>}</label>}
-    <fieldset disabled={busy}><legend>Agents · {ids.length}</legend>
-      {(["codex","claude",...appIds.filter(a=>!missingApps.includes(a))] as AgentId[]).map(id=>{
-        const missing=isApp(id)&&!ready.includes(appProvider(id));
-        return <label className="pc-choice" key={id}><Face id={id}/><span>{agentName(undefined,id)}{missing&&<small>Set up in Apps</small>}</span>
-          <input type="checkbox" checked={ids.includes(id)} disabled={missing&&!ids.includes(id)} onChange={()=>toggle(id)}/></label>
-      })}
-    </fieldset>
-    {!!missingApps.length&&<details><summary>Other apps · {missingApps.length}</summary><small>Set up in Linked apps to invite {missingApps.map(a=>agentName(undefined,a)).join(", ")}.</small></details>}
-    <Roster ids={ids} aliases={aliases} rename={rename} toggle={toggle} disabled={busy}/>
-    <Leadership ids={ids} aliases={aliases} selected={manager} choose={choose} disabled={busy}/>
-    <small>{providers.length===1?"One paired agent can chat only. ":""}Creating a crew prepares invitations. No work starts.</small>
-    {(error||problem)&&<p role="alert">{error||problem}</p>}
-    <footer><button type="button" disabled={busy} onClick={close}>Cancel</button><button disabled={blocked} className="pc-primary">Create crew</button></footer>
-  </form>
+  return <CrewOnboarding panel create={create} cancel={close} busy={busy} following={following} rooms={rooms}/>;
 }
 export function CrewWelcome({room,close,mission,group,dashboard}:{room:Room;close:()=>void;mission:()=>void;group:()=>void;dashboard:()=>void}){
   const setup=!!(room.setup||room.invitation);
@@ -87,7 +29,7 @@ export function CrewWelcome({room,close,mission,group,dashboard}:{room:Room;clos
     {room.helperInvite&&<Copy label={"Copy for "+room.helperInvite.alias} value={"Join Agent Crew "+room.helperInvite.code}/>}
     {room.links?.map(l=><div className="pc-ticket" key={l.app}>
       <div className="pc-choice"><Face id={l.app}/><span>{agentName(room,l.app)}</span><small>{linkState(l)}</small></div>
-      {l.code&&<Copy label={"Copy for "+agentName(room,l.app)} value={"Use agent_crew mission_link action join with code "+l.code+". Wait for my instructions."}/>}
+      {l.code&&<Copy label={"Copy for "+agentName(room,l.app)} value={l.app==="grokbot" ? botInvite(l.code) : "Use agent_crew mission_link action join with code "+l.code+". Wait for my instructions."}/>}
     </div>)}
     {room.links?.some(l=>l.code)&&<small>Paste each invitation into the intended app. Task pickup and chat are separate.</small>}
     {!setup&&joined>0&&<div className="pc-next"><h3>What’s next?</h3><small>Give part of the team a shared goal, or send each agent an assignment after review.</small></div>}
@@ -148,7 +90,7 @@ export function CreatePlan({room,scope,group,close,busy,submit}:Shared&{
         return <div className="pc-ticket" key={p.name}>
           <div className="pc-choice"><Face id={p.name}/><strong>{agentName(room,p.name)}</strong></div>
           <p>{taskText(current,draft.name,draft.goal,p.task)}</p>
-          {m?<small>{m.cwd} · {m.id.slice(-6)}</small>:link?.automatic?<small>Automatic pickup in {link.automatic}. {p.name.startsWith("devin")&&"Devin Code mode can edit files without prompting."}</small>:<small>Check the project in the linked app. Any chat sharing its connection can pick this up.</small>}
+          {m?<small>{m.cwd} · {m.id.slice(-6)}</small>:link?.botAutomatic?<small>Automatic pickup · Review in Grok Bot.</small>:link?.automatic?<small>Automatic pickup in {link.automatic}. {p.name.startsWith("devin")&&"Devin Code mode can edit files without prompting."}</small>:<small>Check the project in the linked app. Any chat sharing its connection can pick this up.</small>}
         </div>
       })}
       <small>Normal tool permissions apply. You approve merges.</small>

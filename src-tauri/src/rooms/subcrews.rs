@@ -104,6 +104,22 @@ impl Room {
         }
     }
 
+    // A Canvas move in another window invalidates an open subcrew picker.
+    pub(super) fn verify_start_group(&self, a: &Action) -> Result<(), &'static str> {
+        let Some(group) = &a.subcrew else { return Ok(()) };
+        let allowed = |name: &str| group.parts.iter().any(|p| p.name == name && self.has_part(p));
+        if group.done
+            || !self.subcrews.contains(group)
+            || (a.target == "both" && self.members.iter().any(|m| !allowed(&m.name)))
+            || (!a.target.is_empty() && a.target != "both" && !allowed(&a.target))
+            || a.chat_targets.iter().any(|name| !allowed(name))
+            || a.linked_targets.iter().any(|(name, _)| !allowed(name))
+        {
+            return Err(STALE);
+        }
+        Ok(())
+    }
+
     // This is a separate owner action. Saving a subcrew never dispatches work.
     // Stage requests on a copy under the room lock. A stale last recipient
     // must not leave pending starts or notifications for earlier recipients.
@@ -171,6 +187,9 @@ impl Room {
         if self.paused {
             return Err("Resume sharing to change subcrews.");
         }
+        if a.move_from.is_some() && a.action != "save_subcrew" {
+            return Err(STALE);
+        }
         let mut g = a.subcrew.ok_or(STALE)?;
         let index = self
             .subcrews
@@ -218,7 +237,28 @@ impl Room {
         } else {
             "Updated"
         };
-        let note = format!("{verb} subcrew {}.", g.name);
+        // Both plans change under the same room lock. Validate the exact
+        // destination and seat before removing anything from the source.
+        let note = if let Some((id, revision)) = a.move_from {
+            let old = &self.subcrews[index.ok_or(STALE)?];
+            let (added, unchanged) = g.parts.split_last().ok_or(STALE)?;
+            if old.done || g.done || old.name != g.name || old.goal != g.goal
+                || unchanged != old.parts || id == g.id
+            {
+                return Err(STALE);
+            }
+            let source = self.subcrews.iter_mut()
+                .find(|v| v.id == id && v.revision == revision && !v.done)
+                .ok_or(STALE)?;
+            let pos = source.parts.iter()
+                .position(|p| p.name == added.name && p.since == added.since)
+                .ok_or(STALE)?;
+            source.parts.remove(pos);
+            source.revision = next;
+            format!("Moved {} from {} to {}.", added.name, source.name, g.name)
+        } else {
+            format!("{verb} subcrew {}.", g.name)
+        };
         g.revision = next;
         if let Some(i) = index {
             self.subcrews[i] = g;
@@ -257,12 +297,73 @@ mod tests {
         }
     }
 
+    #[test]
+    fn canvas_moves_one_responsibility_atomically_without_starting_work() {
+        let (mut rooms, caller, _) = paired();
+        let id = rooms.0[0].id.clone();
+        rooms.human(&id, edit(draft())).unwrap();
+        let mut other = draft();
+        other.name = "Build".into();
+        other.parts.clear();
+        rooms.human(&id, edit(other)).unwrap();
+        let saved = rooms.0[0].subcrews.clone();
+        let mut to = saved[1].clone();
+        to.parts = saved[0].parts.clone();
+        to.parts[0].task = "Build preview".into();
+        let source = &saved[0];
+        let transfer = Action {
+            move_from: Some((source.id, source.revision)),
+            ..edit(to.clone())
+        };
+        assert!(rooms.process(&caller, "move".into(), transfer.clone()).is_err());
+        let stale = Action { move_from: Some((source.id, 0)), ..transfer.clone() };
+        assert!(rooms.human(&id, stale).is_err());
+        let mut changed = transfer.clone();
+        changed.subcrew.as_mut().unwrap().goal = "Different goal".into();
+        assert!(rooms.human(&id, changed).is_err());
+        assert_eq!(rooms.0[0].subcrews, saved);
+        assert!(rooms.human(&id, transfer.clone()).unwrap().1.is_empty());
+        assert!(rooms.human(&id, transfer).is_err());
+        let r = &rooms.0[0];
+        assert!(r.subcrews[0].parts.is_empty());
+        assert_eq!(r.subcrews[1].parts, to.parts);
+        assert_eq!(r.subcrews[0].revision, r.subcrews[1].revision);
+        assert!(r.starts.is_empty());
+    }
+
     fn start(g: Group) -> Action {
         Action {
             action: "start_panel_mission".into(),
             subcrew: Some(g),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn quick_start_rechecks_group_scope_and_revision() {
+        let (mut rooms, _, _) = paired();
+        let id = rooms.0[0].id.clone();
+        rooms.human(&id, edit(draft())).unwrap();
+        let mut group = rooms.0[0].subcrews[0].clone();
+        let mut a = Action {
+            action: "start_work".into(),
+            target: "both".into(),
+            text: "Review".into(),
+            subcrew: Some(group.clone()),
+            ..Default::default()
+        };
+        assert!(rooms.human(&id, a.clone()).is_err());
+        a.target.clear();
+        a.chat_targets = vec!["codex".into(), "claude".into()];
+        assert!(rooms.human(&id, a.clone()).is_err());
+        a.chat_targets.clear();
+        a.target = "codex".into();
+        group.goal = "Changed".into();
+        rooms.human(&id, edit(group)).unwrap();
+        assert!(rooms.human(&id, a.clone()).is_err());
+        assert!(rooms.0[0].starts.is_empty());
+        a.subcrew = Some(rooms.0[0].subcrews[0].clone());
+        assert_eq!(rooms.human(&id, a).unwrap().1.len(), 1);
     }
 
     #[test]

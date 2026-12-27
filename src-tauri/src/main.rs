@@ -2,6 +2,13 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|s| s == "--grok-bot") {
+        match agent_crew_lib::bot_command(&args[2..]) {
+            Ok(result) => println!("{result}"),
+            Err(message) => { eprintln!("{message}"); std::process::exit(1); }
+        }
+        return;
+    }
     if args.get(1).is_some_and(|s| s == "--mission-link") {
         if let Some(app) = args.get(2) {
             let _ = agent_crew_lib::mission_link(app);

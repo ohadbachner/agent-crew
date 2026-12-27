@@ -21,6 +21,7 @@ pub(super) struct Slot {
     waiting: Option<Instant>,
     chat_wait: Option<Instant>,
     task: Option<Task>,
+    pub(super) wake: Option<bool>,
     pub(super) permission: Option<super::automatic::Permission>,
     pub(super) allowance: Option<super::automatic::Allowance>,
 }
@@ -90,7 +91,7 @@ impl Slot {
             "chatListening":active && self.chat_wait.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
-                "id":t.id,"text":t.text,"picked":t.picked,"by":t.by
+                "wake":self.wake,"id":t.id,"text":t.text,"picked":t.picked,"by":t.by
             }))
         })
     }
@@ -124,7 +125,7 @@ impl Room {
     pub(super) fn start_link_work(&mut self, a: &Action) -> Outcome {
         let text = a.text.trim();
         if self.paused
-            || (self.chat_only && !a.target.is_empty())
+            || (self.chat_only && (!a.target.is_empty() || !a.chat_targets.is_empty()))
             || !clean(text, 1000)
             || a.linked_targets.is_empty()
             || a.linked_targets.len() > App::SEATS.len()
@@ -141,7 +142,7 @@ impl Room {
                 .iter()
                 .position(|l| {
                     l.is(name)
-                        && (l.automatic() || l.active())
+                        && l.accepts_work()
                         && l.pending().is_none()
                         && l.work.revision.as_ref() == Some(revision)
                         && l.work.task.is_none()
@@ -152,7 +153,7 @@ impl Room {
             }
             selected.push(i);
         }
-        let outcome = if a.target.is_empty() {
+        let outcome = if a.target.is_empty() && a.chat_targets.is_empty() {
             (Value::Null, vec![])
         } else {
             self.start_work(a)?
@@ -172,6 +173,7 @@ impl Room {
         entry.delivery = "pending".into();
         let id = entry.id;
         let work = &mut self.links[i].work;
+        work.wake = None;
         work.task = Some(Task {
             id,
             issued: Instant::now(),

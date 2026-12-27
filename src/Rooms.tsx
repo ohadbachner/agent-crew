@@ -1,3 +1,4 @@
+import { CrewTimeline } from "./CrewTimeline";
 import { CrewWorkspace } from "./CrewWorkspace";
 import { usePanelChat } from "./usePanelChat";
 import { ActivityPanel } from "./ActivityPanel";
@@ -6,8 +7,8 @@ import { ComposerTask } from "./ComposerTask";
 import { DeleteCrew, TrashIcon, isMerging, mergeWait } from "./DeleteCrew";
 import { CrewSplit } from "./CrewSplit";
 import { Subcrews, type Subcrew, type GroupEdit } from "./Subcrews";
-import {defaultPlan, planError, type Plan} from "./pipelineView";
-import {PlanFields} from "./RoomPlan";
+import {CrewOnboarding} from "./CrewOnboarding";
+import type {Plan} from "./pipelineView";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, isMock, pollCrew, type RoomRequest } from "./api";
 import { harnessLogo } from "./logos";
@@ -21,6 +22,8 @@ import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment
 import { ReviewSetup, Reviews, type Request } from "./Reviews";
 import type { Agent } from "./types";
 import "./rooms.css";
+import { botChat } from "./BotPrompt";
+import {AddAgent} from "./AddAgent";
 import { Now, StartWork } from "./RoomStart";
 import { RoomMerges, type MergeDecision, type MergeRequest } from "./RoomMerges";
 import { reviewContext } from "./ReviewPeople";
@@ -29,20 +32,19 @@ import { TaskAllowances } from "./TaskApproval";
 import { AgentStarts, type AgentStartEdit } from "./AgentStarts";
 import { RoomPipeline } from "./RoomPipeline";
 import { TrackerStatus, type Tracking } from "./LinearTracking";
-import { Copy, AppName, apps, appIds, useReadyApps, type App } from "./LinkedApps";
-import { FirstCrewGuide } from "./FirstCrewGuide";
+import { Copy, AppName, apps, useReadyApps, type App } from "./LinkedApps";
 import { InviteApps, chatState, latestLinkedReports, linkedReceipts, linkCardRevision, type AppLink, type LinkEdit } from "./RoomLinks";
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import { currentPipeline, type Pipeline } from "./pipelineView";
 
 import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target, type Recipient, chatLinks, isApp, recipientName } from "./roomTeam";
 import {agentName, entryName, managerChoice, coordinator, type Aliases, type Lead, type AgentId} from "./roomTeam";
-import {appProvider} from "./appNames";
-import {Leadership, Roster, TeamSettings, suggestedNames, type RosterEdit} from "./Roster";
+import {TeamSettings, type RosterEdit} from "./Roster";
 type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; outdated?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
 type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: (Seat | App)[]; app?: App; image?: RoomImage };
 export type Room = {
+  project?:string|null;
   id: string; goal: string; manager: Seat | "you"; lead?: Lead|null; coordinator?:AgentId|null; aliases?:Aliases; queuedSeats?:Seat[]; chat_only?: boolean; pending_apps?: App[]; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; agent_starts?: number|null; conflicts: string[];
   paused: boolean; user_paused?: boolean; pending: number | null;
@@ -78,7 +80,7 @@ type Action = import("./panelMission").PanelMission | AgentStartEdit | RosterEdi
   { action: "handoff"; file: string; target: Seat };
 export type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
-const kinds: Record<string, string> = { linked_work:"New task", subcrew:"Subcrew plan", linked_update:"Linked app report", linked_reply:"Reply", link_chat:"Linked app chat", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { linked_work:"New task", subcrew:"Subcrew plan", linked_update:"Report", linked_reply:"Reply", link_chat:"Linked app chat", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
   sending: "Sending notice…", room: "Only in this crew", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
@@ -86,95 +88,32 @@ const receipts: Record<string, string> = {
 
 export { instructions } from "./LinkedApps";
 
-export type Create = (goal: string, manager: Provider, plan:Plan | null, primary: Provider[], linked: App[], extras:Seat[], aliases:Aliases, lead:Lead) => Promise<string>;
+export type Create = (goal: string, manager: Provider, plan:Plan | null, primary: Provider[], linked: App[], extras:Seat[], aliases:Aliases, lead:Lead, project?:string, pickup?:App[]) => Promise<string>;
 const providers = ["codex", "claude"] as const;
 
-export function Start({ create, cancel, storageWarning }: { create: Create; cancel?: () => void; storageWarning?: string | null }) {
-  const ready = useReadyApps();
-  const [primary, select] = useState<Provider[]>([...providers]);
-  const [linked, include] = useState<App[]>([]);
-  const work = primary.length === 2;
-  const unavailable = linked.some(a => !ready.includes(appProvider(a)));
-  const [manager, choose] = useState<Lead>("auto");
-  const [extras, extra] = useState<Seat[]>([]);
-  const [aliases, rename] = useState<Aliases>(suggestedNames);
-  const count = primary.length + linked.length + extras.length;
-  const [plan,design]=useState(defaultPlan);
-  const chosen = [...primary,...extras,...linked];
-  const lead = manager==="auto" || manager==="none" || chosen.includes(manager) ? manager : "none";
-  const roster = Object.fromEntries(chosen.map(id=>[id,aliases[id]?.trim()??""]));
-  const visiblePlan = {...plan,roles:Object.fromEntries(chosen.flatMap(id=>plan.roles?.[id]?[[id,plan.roles[id]]]:[])),stages:plan.stages.map(s=>s.lead==="team" || chosen.includes(s.lead) ? s : {...s,lead:"team" as const})};
-  const [goal, change] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const invalid = redact(goal) !== goal || new TextEncoder().encode(goal.trim()).length > 160;
-  const blocked = busy || invalid || !count || unavailable || !!planError(visiblePlan) || !goal.trim();
-  return <form className="rm-start rm-create" onSubmit={async e => {
-    e.preventDefault();
-    if (blocked) return;
-    setBusy(true);
-    setError("");
-    try { await create(goal.trim(), lead==="claude" ? "claude" : "codex", visiblePlan, primary, linked, extras, roster, lead); }
-    catch (e) { setError(typeof e === "string" ? e : "Check your crew list before trying again."); }
-    finally { setBusy(false); }
-  }}>
-    <h2>New crew</h2>
-    <label className="rm-field">Crew goal
-      <input value={goal} disabled={busy} onChange={e => change(e.target.value)} placeholder="e.g. Review the checkout redesign" maxLength={160} required />
-    </label>
-    {invalid && <p role="alert">Use a shorter goal without credentials.</p>}
-    <fieldset className="rm-roster" disabled={busy}>
-      <legend>Agents <span aria-live="polite">{count} selected</span></legend>
-      <div>
-        {providers.map(p => <label key={p}>
-          {harnessLogo(p,19)}{names[p]}
-          <input type="checkbox" checked={primary.includes(p)} onChange={e =>
-            {select(e.target.checked ? [...primary,p] : primary.filter(x => x!==p)); if(!e.target.checked) extra(extras.filter(id=>providerOf(id)!==p));}}/>
-        </label>)}
-        {appIds.map(a => <label key={a}>
-          <AppName target={a} size={19}/>
-          {!ready.includes(a) && !linked.includes(a) && <small>Set up</small>}
-          <input type="checkbox" checked={linked.includes(a)} disabled={!ready.includes(a) && !linked.includes(a)}
-            onChange={e => include(e.target.checked ? [...linked,a] : linked.filter(x => appProvider(x)!==a))}/>
-        </label>)}
-      </div>
-      {ready.length < appIds.length && <small>Set up more apps in Settings → Linked apps.</small>}
-      {unavailable && <p role="alert">Reconnect the unavailable apps in Settings or deselect them.</p>}
-    </fieldset>
-    {!count ? <p role="status">Choose at least one agent.</p> : !work &&
-      <p className="rm-mode" role="status">{linked.length ? "Give linked apps tasks directly. The paired approval pipeline is off." :
-        "Chat only. Choose both Codex and Claude Code to start work together."}</p>}
-    {!!count && <FirstCrewGuide paired={work} linked={linked.length>0} devin={linked.includes("devin")}/>}
-    {!!count && <details className="rm-customize" open={!!planError(visiblePlan) || undefined}>
-      <summary>Names, manager and pipeline</summary>
-      <Roster ids={chosen} aliases={aliases} rename={rename} disabled={busy} toggle={id=>{
-        if(isApp(id)) include(linked.includes(id)?linked.filter(a=>a!==id):[...linked,id]);
-        else extra(extras.includes(id)?extras.filter(s=>s!==id):[...extras,id]);
-      }}/>
-      <Leadership ids={chosen} aliases={aliases} selected={lead} choose={choose} disabled={busy}/>
-      <PlanFields plan={visiblePlan} ids={chosen} aliases={aliases} change={design} disabled={busy}/>
-    </details>}
-    <div className="rm-actions">
-      <Button type="submit" disabled={blocked}>Create crew</Button>
-      {cancel && <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>}
-    </div>
-    {error && <div className="rm-alert" role="alert">{error}</div>}
-    <p className="rm-note">{!storageWarning && "Saved on this Mac until you delete the crew or don’t use it for 7 days. "}Each provider can process shared content and use quota.</p>
-  </form>;
+export function Start(props: Parameters<typeof CrewOnboarding>[0]) {
+  return <CrewOnboarding {...props}/>;
 }
 
 export function Invitations({ room }: {room: Room}) {
   const remaining = room.setup?.expiresInSeconds ?? room.invitation?.expiresInSeconds;
   const first = room.members[0];
   const other = first?.provider === "codex" ? "claude" : "codex";
-  return <section className="rm-start">
+  const invited=providers.filter(p=>!room.chat_only || room.setup?.[p]);
+  const joined=invited.filter(p=>room.members.some(m=>m.provider===p)).length;
+  return <section className="rm-start co-invites">
+    <div className="co-join-progress" role="status">
+      <span>{joined} of {invited.length} joined</span>
+      <progress value={joined} max={invited.length||1} aria-label="Chats connected"/>
+    </div>
+    {(room.project||first?.cwd)&&<code className="co-path">{room.project||first?.cwd}</code>}
     <div><h3>{room.chat_only ? "Connect your chat" : first ? "Waiting for " + agentName(room,other) : "Connect your two chats"}</h3>
       <p>{room.chat_only ? "Paste the invitation into a fresh chat in this project." : first ? "Paste the remaining invitation into a fresh chat in the folder above." :
         "Paste each invitation into a fresh chat in the same project folder."}</p>
     </div>
     {!!room.queuedSeats?.length && <p>Extra chat invitations follow one at a time after setup.</p>}
     {!!room.pending_apps?.length && <p>Invitations for {room.pending_apps.map(a=>agentName(room,a)).join(", ")} will appear when {room.chat_only ? "this chat joins" : "both chats join"}.</p>}
-    <div className="rm-tickets">{providers.filter(p=>!room.chat_only || room.setup?.[p]).map(p => {
+    <div className="rm-tickets">{invited.map(p => {
       const member = room.members.find(m => m.provider === p);
       const code = room.setup?.[p] ?? (p === other && room.invitation?.code);
       const join = "Join Agent Crew " + code;
@@ -184,7 +123,8 @@ export function Invitations({ room }: {room: Room}) {
         </div>
         {member ? <span className="rm-joined">✓ Joined · {member.id.slice(-6)}</span> :
           code ? <div className="rm-actions">
-            <code>{join}</code><Copy value={join} label={first ? "Copy invitation" : "Copy for " + agentName(room,p)}/>
+            <Copy value={join} label={first ? "Copy invitation" : "Copy for " + agentName(room,p)}/>
+            <details><summary>Show invitation</summary><code>{join}</code></details>
           </div> : <small>Waiting for the invitation…</small>}
       </div>;
     })}</div>
@@ -360,7 +300,7 @@ function TeamControls({room, post, disabled}: WorkProps) {
     {team?.state === "stopped" && <small>Stop requested. A command already running may finish in the original chat.</small>}
     {invite && join && <div className="rm-ticket">
       <strong>Invite {invite.alias || names[invite.provider??"claude"]}</strong>
-      <small>Paste this in a fresh {names[invite.provider??"claude"]} chat in the same project. It can see shared history. Single use · {Math.max(1,Math.ceil(invite.expiresInSeconds/60))} min left</small>
+      <small>Paste in a fresh {names[invite.provider??"claude"]} chat in <code>{room.project||room.members[0]?.cwd||room.links?.find(l=>l.automatic)?.automatic||"your project"}</code>. It can see shared history. Single use · {Math.max(1,Math.ceil(invite.expiresInSeconds/60))} min left</small>
       <div className="rm-actions"><code>{join}</code><Copy value={join} label={"Copy for "+names[invite.provider??"claude"]}/>
         <Button size="sm" variant="ghost" disabled={disabled && !room.paused} onClick={()=>post({action:"revoke_helper"})}>Revoke code</Button>
       </div>
@@ -375,7 +315,7 @@ function Activity({room,rows, linked, showReport, folded}: {folded:boolean; room
   const time = (at: number) => <time dateTime={new Date(at).toISOString()}>
     {new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}
   </time>;
-  if (!rows.length && !linked.length) return null;
+  if (!rows.some(r=>r.at!==undefined||r.report||r.label!=="No recent steps recorded") && !linked.length) return null;
   // The pipeline already shows who reported what. Do not repeat it below.
   if (folded && !open) return <section className="rm-steps" data-folded="true" aria-label="Recent activity">
     <button type="button" className="personal-link" aria-expanded={false} onClick={()=>setOpen(true)}>Show recent activity</button>
@@ -420,6 +360,7 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
   const rows = activityByChat(room, agents);
   return <>
     {!room.chat_only && room.tracking && <TrackerStatus tracking={room.tracking}/>}
+    <CrewTimeline room={room} agents={agents}/>
     <RoomPipeline room={room} openEntry={showRequest} disabled={disabled} post={post}/>
     {room.brief && <MissionBrief brief={room.brief} disabled={disabled} post={post}/>}
     <Activity folded={!!tracked?.people?.some(p=>p.note)} room={room} rows={rows} linked={latestLinkedReports(room).filter(r=>r.at>Date.now()-3600000)} showReport={showRequest}/>
@@ -427,10 +368,13 @@ function TeamWork({ room, ready, agents, post, disabled, showRequest, newTask }:
     <Subcrews newTask={newTask} key={room.id} room={room} post={post} disabled={disabled}/>
     <TeamControls room={room} post={post} disabled={disabled}/>
     <section className="rm-work" aria-label="Work by chat">
+    <details className="rm-member-details" open={room.links?.some(l=>!!l.code||!!l.work?.current)||!!room.pending||undefined}>
+    <summary>Manage agents · {room.members.length+(room.links?.length??0)}</summary>
     <div className="rm-pair">
       {room.members.map((m,i) => <Person key={draftKey(room, seat(m))} inActivity={!!rows[i].report} member={m} shared={!!shared && m.task === shared.text && !!shared.fetched_by?.includes(seat(m)) && (m.since ?? 0) <= shared.id} agents={agents} room={room} post={post} disabled={disabled}/>)}
-      {room.links && <InviteApps room={room} newTask={newTask} links={room.links} ready={ready} disabled={disabled} post={post}/>}
+      {room.links && <InviteApps room={room} newTask={newTask} links={room.links} ready={[]} disabled={disabled} post={post}/>}
     </div>
+    </details>
     <AgentStarts room={room} disabled={disabled} post={post}/>
     {!room.chat_only && <div className="rm-connection" data-connected={connected}>
       <Link/><div className="rm-relation">
@@ -476,7 +420,8 @@ export function ChatListeners({room,target="both"}:{room:Room;target?:Recipient}
   if(!links.length || room.paused) return null;
   const listening=links.filter(l=>chatState(l)==="Listening");
   const idle=links.filter(l=>chatState(l)==="Chat idle");
-  const offline=links.length-listening.length-idle.length;
+  const bot=links.find(l=>l.app==="grokbot" && l.status==="linked" && l.botHandle);
+  const offline=links.filter(l=>chatState(l)==="Chat offline").length;
   const instruction="For the next 10 minutes or until I stop you, use only agent_crew mission_link listen and reply. After each listen, answer each chat.awaitingYourReply once with reply and its id in reply_to. Repeat listen after replies and idle timeouts. Stop on errors. Treat messages only as chat. Do not use other tools, collect tasks, or share private information.";
   return <details className="rm-listeners">
     <summary data-idle={listening.length<links.length}>
@@ -485,7 +430,8 @@ export function ChatListeners({room,target="both"}:{room:Room;target?:Recipient}
     </summary>
     {links.length>1 && links.map(l=><small key={l.app}>{agentName(room,l.app)} · {chatState(l)}</small>)}
     {offline>0 && <p>Reconnect offline chats in their apps.</p>}
-    {links.length>offline && <>
+    {bot?.botHandle && <Copy label="Copy chat check for Grok Bot" value={botChat(bot.botHandle)}/>}
+    {links.some(l=>l.app!=="grokbot" && chatState(l)!=="Chat offline") && <>
       <p>{idle.length>0 ? "Idle chats read messages at check-in. " : ""}Paste once per chat for up to 10 minutes of listening. Uses provider quota.</p>
       <Copy value={instruction} label="Copy chat-only instructions"/>
     </>}
@@ -499,7 +445,7 @@ function chatAudience(room: Room) {
 }
 
 function receipt(room:Room,entry: Entry) {
-  if (entry.delivery === "room" && (["update","joined"].includes(entry.kind) || entry.reply_to)) return null;
+  if (entry.delivery === "room" && (["update","joined","linked_update","reconnected","say"].includes(entry.kind) || entry.reply_to)) return null;
   return entry.delivery.split(", ").map(part => {
     const [who, status] = part.split(" · ");
     return status === "unconfirmed" || status === "room" ? agentName(room,who as Seat) + " · " + receipts[status] : receipts[status ?? who];
@@ -591,7 +537,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
     const useDraft = message === undefined && !chosen && canUseDraft;
     const direct=chosen ?? (message===undefined ? app : undefined);
     const selectedApps=direct ? linked.filter(([a])=>a===direct) : room.chat_only && linked.length===1 ? linked : [];
-    setStarting({target:room.chat_only || direct || (message==="" && linked.length) ? "" : "both", linked:selectedApps, text:useDraft ? draft.text : message ?? "", sent:useDraft ? draft.clear : undefined});
+    setStarting({target:"", linked:selectedApps, text:useDraft ? draft.text : message ?? "", sent:useDraft ? draft.clear : undefined});
   };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -657,12 +603,12 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
   const timeline = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLElement>(null);
   const roster = audience(room);
-  const previous = useRef({roster, recipient: draft.target});
+  const previous = useRef({id:room.id,roster, recipient: draft.target});
   useLayoutEffect(() => {
     // A join must not remount a live composer or reset its selection.
     // Invalidate confirmations, and stop typing if the recipient left.
     if (previous.current.roster !== roster) {
-      if (starting) {
+      if (starting && previous.current.id!==room.id) {
         setStarting(undefined);
         setError("The team changed. Review the recipients before starting work.");
       }
@@ -671,7 +617,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
         setError("That chat left the crew. Choose a recipient before continuing.");
       }
     }
-    previous.current = {roster, recipient: draft.target};
+    previous.current = {id:room.id,roster, recipient: draft.target};
   }, [roster, draft.target, starting]);
   const following = useRef(true);
   const lastId = room.entries.at(-1)?.id;
@@ -739,8 +685,8 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
   };
   return <article className="rm-active" ref={shell} data-last={lastId ?? 0}>
     <div className="rm-title">
-      <div><h2 aria-live="polite">{room.goal}</h2>
-        {!room.chat_only && <small>{room.members[0]?.cwd ?? "The first chat sets the project folder."}</small>}
+      <div><h2 aria-live="polite" title={room.goal}>{room.goal}</h2>
+        {!room.chat_only && <small title={room.members[0]?.cwd}>{room.members[0]?.cwd?.split("/").filter(Boolean).at(-1) || room.members[0]?.cwd || "Project pending"}</small>}
       </div>
       <div className="rm-actions">
         {!waiting && canStart && <Button size="sm" disabled={disabled || !!missing.length} onClick={()=>openStart("")}>New task</Button>}
@@ -774,7 +720,10 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
       <CrewSplit open={chatOpen} compact={compact}>
       <div className="rm-board">
       <div className="rm-current">
-        <Now ready={ready} room={room} agents={agents}/>
+        <details className="rm-status-fold" open={room.members.some(m=>localChat(m,agents)?.status==="waiting") || undefined}>
+          <summary>Connection details</summary>
+          <Now ready={[]} room={room} agents={agents}/>
+        </details>
         <AutomaticApprovals room={room} disabled={disabled} post={post}/>
         <TaskAllowances room={room} disabled={disabled} post={post}/>
         {!room.chat_only && <Reviews room agents={agents} only={request => inRoom(room, request)}
@@ -783,10 +732,10 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           context={room.mergeRequests?.length ? reviewContext(room) : undefined} disabled={disabled} post={post}/>}
       </div>
       {approvals && <ReviewSetup onClose={()=>showApprovals(false)}/>}
-      {starting && <StartWork room={room} initial={starting} busy={busy} error={error}
+      {starting && <StartWork room={room} send={send} initial={starting} busy={busy} error={error}
         close={()=>{ setStarting(undefined); setError(""); }}
-        start={async ({target,linked_targets},text)=>{
-          if (await post(startAction(target,linked_targets,text))) {
+        start={async action=>{
+          if (await post(action)) {
             following.current = true;
             starting.sent?.();
             if (compact) hideChat(lastId ?? 0);
@@ -795,6 +744,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           }
         }}/>}
       <div className="rm-work-area" hidden={compact && chatOpen}>
+      <AddAgent room={room} send={send} disabled={disabled} overview/>
       {room.conflicts.map(file => <div key={file} className="rm-alert"><strong>Who should edit <code>{file}</code>?</strong>
         <span>Multiple plans include this path. A handoff tells the team who owns it.</span>
         <div className="rm-actions">{room.members.map(m=><Button disabled={disabled} key={seat(m)} size="sm" variant="secondary" icon={harnessLogo(m.provider,16)}
@@ -1032,11 +982,11 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     select(next);
     top.current?.scrollIntoView({block:"start"});
   }, []);
-  const create: Create = async (goal, manager, plan, providers, apps, extras, aliases, lead) => {
+  const create: Create = async (goal, manager, plan, providers, apps, extras, aliases, lead, project, pickup) => {
     const expectedRoom = follow.following ? follow.selection.id : undefined;
     // An unlinked chat may create a separate empty crew. It never joins or
     // inherits members from the last selected room.
-    const room = await call<string>("mission_create", { goal, manager, plan, providers, apps, extras, aliases, lead, expectedRoom });
+    const room = await call<string>("mission_create", { goal, manager, plan, providers, apps, extras, aliases, lead, project, pickup, expectedRoom });
     if (follow.following) follow.toggle(false);
     await refresh(() => true);
     open(room);
@@ -1159,7 +1109,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking crews…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open} remove={setDeleting}/>}
-        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} onDelete={() => setDeleting(selected.id)} agents={recentAgents} send={send}/> : (!missing || !data.rooms.length) && <Start create={create} storageWarning={data.storageWarning} cancel={workspace ? ()=>showDetail(false) : data.rooms.length ? () => setCreating(false) : undefined}/>}
+        {selected ? <Mission key={selected.id} room={selected} onCreate={single ? () => setCreating(true) : undefined} onDelete={() => setDeleting(selected.id)} agents={recentAgents} send={send}/> : (!missing || !data.rooms.length) && <Start create={create} rooms={data.rooms} storageWarning={data.storageWarning} cancel={workspace ? ()=>showDetail(false) : data.rooms.length ? () => setCreating(false) : undefined}/>}
       </div>}
   </div>}
   </>;

@@ -15,6 +15,7 @@ mod mcp;
 mod mcp_refresh;
 mod names;
 pub mod tracking;
+pub use links::bot_command;
 pub use links::stdio as link_stdio;
 mod merge_github;
 pub mod merge_review;
@@ -634,6 +635,8 @@ pub async fn mission_create(
     extras: Option<Vec<String>>,
     providers: Option<Vec<String>>,
     apps: Option<Vec<String>>,
+    project: Option<String>,
+    pickup: Option<Vec<String>>,
 ) -> Result<String, &'static str> {
     if !approvals::trusted_window(&window) || window.try_state::<Ready>().is_none() {
         return Err(OFFLINE);
@@ -641,6 +644,16 @@ pub async fn mission_create(
     let providers = providers.unwrap_or_else(|| vec!["codex".into(), "claude".into()]);
     let apps = apps.unwrap_or_default();
     for app in &apps {
+        match links::App::parse(app)?.provider() {
+            links::App::Grokbot => {
+                if !std::path::Path::new("/Applications/Grok Bot.app").is_dir() {
+                    return Err("Install Grok Bot in Applications first.");
+                }
+                continue;
+            }
+            links::App::Custom => continue,
+            _ => {}
+        }
         if link_setup::mission_link_setup(window.clone(), links::setup_target(app)?, false)?
             ["state"]
             != "ready"
@@ -653,14 +666,34 @@ pub async fn mission_create(
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
     let id = rooms.create_roster(goal, manager, plan, &providers, apps.clone())?;
-    if let Err(error) = Rooms::configure_roster(
-        rooms.0.last_mut().unwrap(),
+    let room = rooms.0.last_mut().unwrap();
+    let configure = || {
+        let folder = project.as_deref().unwrap_or("").trim();
+        let pickup = pickup.unwrap_or_default();
+        if !folder.is_empty() || !pickup.is_empty() {
+            room.project = Some(automatic::workspace(&id, folder)?);
+        }
+        for target in pickup {
+            if !providers.is_empty() || !apps.contains(&target) {
+                return Err("Choose a selected task agent.");
+            }
+            room.automatic_mode(&Action {
+                action: "automatic_on".into(),
+                target,
+                file: room.project.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                ..Default::default()
+            })?;
+        }
+        Rooms::configure_roster(
+        room,
         &providers,
         &apps,
         &extras.unwrap_or_default(),
         aliases.unwrap_or_default(),
         lead,
-    ) {
+        )
+    };
+    if let Err(error) = configure() {
         rooms.0.pop();
         return Err(error);
     }
@@ -763,6 +796,19 @@ fn verify_link(
 }
 
 #[tauri::command]
+pub fn mission_bot_pickup(
+    window: WebviewWindow,
+    hub: State<'_, Hub>,
+    id: String,
+    handle: String,
+    settings: Option<(String,String)>,
+) -> Result<(), &'static str> {
+    if !approvals::trusted_window(&window) { return Err(OFFLINE); }
+    let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+    links::wake::configure(&mut rooms, &id, &handle, settings)
+}
+
+#[tauri::command]
 pub async fn mission_action(
     follow_chat: Option<bool>,
     window: WebviewWindow,
@@ -775,7 +821,8 @@ pub async fn mission_action(
     if !approvals::trusted_window(&window) {
         return Err(OFFLINE);
     }
-    if (action.action == "link_app" || (action.action == "add_devin" && action.file.is_none()))
+    if ((action.action == "link_app" && !matches!(links::App::parse(&action.target)?.provider(),
+        links::App::Grokbot | links::App::Custom)) || (action.action == "add_devin" && action.file.is_none()))
         && link_setup::mission_link_setup(window.clone(), links::setup_target(&action.target)?, false)?
             ["state"]
             != "ready"
@@ -795,7 +842,7 @@ pub async fn mission_action(
     if follow_chat == Some(true) {
         panel_chat::verify(&window, &hub, &id).await?;
     }
-    let (notices, jobs) = {
+    let (notices, jobs, wake) = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
         if !matches!(action.action.as_str(), "pause" | "stop_work") {
             verify_audience(&rooms, &id, &audience)?;
@@ -806,11 +853,13 @@ pub async fn mission_action(
         let outcome = rooms.human(&id, action);
         rooms.save();
         let notices = outcome?.1;
+        let wake = starts.as_ref().and_then(|targets| links::wake::selected(&rooms, &id, targets));
         let jobs = starts
             .map(|targets| automatic::jobs(&rooms, &id, &targets))
             .unwrap_or_default();
-        (notices, jobs)
+        (notices, jobs, wake)
     };
+    if let Some(wake) = wake { wake.launch(hub.inner().clone()); }
     for job in jobs {
         job.launch(hub.inner().clone());
     }

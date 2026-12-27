@@ -32,9 +32,20 @@ pub(super) enum App {
     Cursor,
     Gemini,
     Grok,
+    Grokbot,
+    Custom,
+    #[serde(rename = "custom-2")]
+    Custom2,
+    #[serde(rename = "custom-3")]
+    Custom3,
+    #[serde(rename = "custom-4")]
+    Custom4,
 }
 
 pub(super) fn setup_target(target: &str) -> Result<String, &'static str> {
+    if matches!(App::parse(target)?.provider(), App::Grokbot | App::Custom) {
+        return Err("Use Add agent in Start work for this connection.");
+    }
     Ok(json!(App::parse(target)?.provider())
         .as_str()
         .unwrap()
@@ -54,7 +65,7 @@ impl App {
     ];
 
     // Each Devin session has its own seat, while setup and the CLI are shared.
-    pub(super) const SEATS: [Self; 10] = [
+    pub(super) const SEATS: [Self; 15] = [
         Self::Antigravity,
         Self::Devin,
         Self::Devin2,
@@ -65,10 +76,16 @@ impl App {
         Self::Cursor,
         Self::Gemini,
         Self::Grok,
+        Self::Grokbot,
+        Self::Custom,
+        Self::Custom2,
+        Self::Custom3,
+        Self::Custom4,
     ];
     pub(super) fn provider(self) -> Self {
         match self {
             Self::Devin2 | Self::Devin3 | Self::Devin4 => Self::Devin,
+            Self::Custom2 | Self::Custom3 | Self::Custom4 => Self::Custom,
             other => other,
         }
     }
@@ -89,6 +106,11 @@ impl App {
             Self::Cursor => "Cursor",
             Self::Gemini => "Gemini CLI",
             Self::Grok => "Grok Build",
+            Self::Grokbot => "Grok Bot",
+            Self::Custom => "Custom MCP",
+            Self::Custom2 => "Custom MCP 2",
+            Self::Custom3 => "Custom MCP 3",
+            Self::Custom4 => "Custom MCP 4",
         }
     }
 }
@@ -163,6 +185,13 @@ impl Link {
     pub(super) fn active(&self) -> bool {
         self.pulse.is_some_and(|(at, _)| at.elapsed() < 3 * PULSE) && self.seat.digest.is_some()
     }
+    // Grok Bot has no idle MCP process. A valid local credential supports
+    // queuing work, while only an actual poll can count as listening.
+    pub(super) fn accepts_work(&self) -> bool {
+        self.automatic()
+            || self.active()
+            || (self.seat.app == App::Grokbot && self.seat.digest.is_some_and(bot::available))
+    }
     pub(super) fn restore(seats: Vec<Seat>, next: u64) -> Vec<Self> {
         let mut links: Vec<Self> = vec![];
         for seat in seats {
@@ -175,7 +204,7 @@ impl Link {
                 continue;
             }
             let mut work = super::linked_work::Slot::default();
-            if seat.automatic.is_some() {
+            if seat.automatic.is_some() || (seat.app == App::Grokbot && seat.digest.is_some()) {
                 work.ready();
             }
             links.push(Self {
@@ -220,12 +249,12 @@ impl Room {
                         "invited"
                     } else if self.paused {
                         "paused"
-                    } else if l.active() || l.automatic() {
+                    } else if l.accepts_work() {
                         "linked"
                     } else {
                         "offline"
                     };
-                    json!({"app":l.seat.app,"code":code,"status":status,"lastSeen":l.pulse.map_or(l.seat.last_seen,|(_,time)|time.max(l.seat.last_seen)),
+                    json!({"app":l.seat.app,"botAutomatic":wake::enabled(l),"botHandle":if l.seat.app==App::Grokbot {l.seat.digest.map(bot::handle)} else {None},"code":code,"status":status,"lastSeen":l.pulse.map_or(l.seat.last_seen,|(_,time)|time.max(l.seat.last_seen)),
                    "automatic":l.seat.automatic,"chatConnected":l.active(),"work":l.work.view(status=="linked"),"sinceEntry":l.seat.since_entry,"cardRevision":l.card_revision,"task":l.seat.task,"chatSince":l.seat.chat_since})
                 })
                 .collect(),
@@ -375,6 +404,7 @@ impl Room {
         if !invite {
             if let Some(i) = self.links.iter().position(|l| l.seat.app == app) {
                 self.end_link_work(i, "interrupted");
+                wake::forget(&self.links[i]);
             }
             self.links.retain(|l| l.seat.app != app);
             self.clear_lead(target);
@@ -712,6 +742,7 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
             });
         }
         Call::Join { .. } => {
+            wake::forget(link);
             link.invite = None;
             link.seat.digest = Some(identity);
             link.seat.since_entry = next;
@@ -725,9 +756,12 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
     }
     link.pulse = Some((Instant::now(), chrono::Utc::now().timestamp_millis()));
     link.seat.last_seen = chrono::Utc::now().timestamp_millis();
-    let mission = room.shared_markdown();
-    let mut result =
-        json!({"mission":mission,"guidance":GUIDANCE,"seat":app,"manager":room.coordinator()});
+    // Local Bot calls see only explicitly addressed work and opted-in chat.
+    let mut result = if app == App::Grokbot {
+        json!({"seat":app})
+    } else {
+        json!({"mission":room.shared_markdown(),"guidance":GUIDANCE,"seat":app,"manager":room.coordinator()})
+    };
     if !automatic {
         room.links[index].work.check(&mut result);
     }
@@ -869,8 +903,15 @@ fn handle(msg: &Value, app: App, key: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 
+mod bot;
+pub(super) mod wake;
+pub use bot::command as bot_command;
+
 pub fn stdio(name: &str) -> io::Result<()> {
     let app = App::parse(name).map_err(io::Error::other)?;
+    if app == App::Grokbot || app != app.provider() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     // Never expose the live key to a model, a config file or process arguments.
     let key = format!("{:032x}", rand::random::<u128>());
     // Only a successful join starts liveness checks. Unused helpers stay idle.
@@ -936,6 +977,99 @@ pub(super) mod tests {
         }
     }
 
+    #[test]
+    fn new_crew_with_bot_only_uses_a_separate_invitation() {
+        let mut rooms=Rooms::default();
+        let id=rooms.create_roster("Bot test".into(),"codex".into(),None,&[],vec!["grokbot".into()]).unwrap();
+        let code=rooms.0[0].links[0].pending().unwrap().to_owned();
+        let linked=process(&mut rooms,req(App::Grokbot, Call::Join{code})).unwrap();
+        assert_eq!(linked["seat"],"grokbot");
+        assert_eq!(rooms.0[0].id,id);
+        assert!(rooms.0[0].chat_audience().is_empty());
+        assert!(wake::pending(&rooms.0[0]).is_none());
+    }
+
+    #[test]
+    fn bot_and_custom_connections_have_separate_work_and_opt_in_chat() {
+        let (mut rooms, _, _) = paired();
+        let id = rooms.0[0].id.clone();
+        let code = issue(&mut rooms, "grokbot");
+        let bot = |call| req(App::Grokbot, call);
+        assert!(process(
+            &mut rooms,
+            req(App::Grok, Call::Join { code: code.clone() })
+        )
+        .is_err());
+        let joined = process(&mut rooms, bot(Call::Join { code: code.clone() })).unwrap();
+        assert_eq!(joined, json!({"seat":"grokbot"}));
+        assert!(process(&mut rooms, bot(Call::Join { code })).is_err());
+        let code = issue(&mut rooms, "custom-2");
+        let custom = |call| Request {
+            app: App::Custom,
+            key: "b".repeat(32),
+            supports_work: true,
+            call,
+        };
+        assert_eq!(
+            process(&mut rooms, custom(Call::Join { code })).unwrap()["seat"],
+            "custom-2"
+        );
+        rooms
+            .human(&id, window("message", "both", "Before joining chat"))
+            .unwrap();
+        rooms
+            .human(&id, window("link_chat", "grokbot", ""))
+            .unwrap();
+        rooms
+            .human(&id, window("message", "both", "Reply once"))
+            .unwrap();
+        let view = process(&mut rooms, bot(Call::Check {})).unwrap();
+        assert!(view.get("mission").is_none());
+        let inbox = view["chat"]["awaitingYourReply"].as_array().unwrap();
+        assert_eq!(inbox.len(), 1);
+        let q = inbox[0]["id"].as_u64().unwrap();
+        process(&mut rooms, bot(answer(q, "ready"))).unwrap();
+        assert!(process(&mut rooms, bot(answer(q, "again"))).is_err());
+        let mut work = window("start_link_work", "", "Report status");
+        work.linked_targets = work_targets(&rooms.0[0])
+            .into_iter()
+            .filter(|(app, _)| app == "grokbot")
+            .collect();
+        rooms.human(&id, work).unwrap();
+        let reply_to = process(&mut rooms, bot(Call::Check {})).unwrap()["pendingWork"]["id"]
+            .as_u64()
+            .unwrap();
+        assert!(wake::pending(&rooms.0[0]).is_some());
+        assert!(wake::selected(&rooms,&id,&[("devin".into(),"other".into())]).is_none());
+        assert!(wake::configure(&mut rooms,&id,"wrong",None).is_err());
+        rooms.0[0].paused=true;
+        assert!(wake::pending(&rooms.0[0]).is_none());
+        rooms.0[0].paused=false;
+        assert!(process(&mut rooms, custom(Call::Pickup { reply_to })).is_err());
+        assert_eq!(
+            process(&mut rooms, bot(Call::Pickup { reply_to })).unwrap()["userTask"]["for"],
+            "grokbot"
+        );
+        assert!(wake::pending(&rooms.0[0]).is_none());
+        assert!(process(&mut rooms, bot(Call::Pickup { reply_to })).is_err());
+        process(
+            &mut rooms,
+            bot(Call::Finish {
+                reply_to,
+                text: "Done".into(),
+            }),
+        )
+        .unwrap();
+        let saved = serde_json::to_string(&rooms.0[0].saved().unwrap()).unwrap();
+        assert!(!saved.contains(&"a".repeat(32)));
+        rooms.human(&id, window("pause", "", "")).unwrap();
+        assert!(process(&mut rooms, bot(Call::Check {})).is_err());
+        rooms
+            .human(&id, window("unlink_app", "grokbot", ""))
+            .unwrap();
+        rooms.0[0].paused = false;
+        assert!(process(&mut rooms, bot(Call::Check {})).is_err());
+    }
     #[test]
     fn stale_card_cannot_remove_a_replacement_or_cancel_a_new_chat_invitation() {
         let (mut rooms, _, _) = paired();
@@ -1917,6 +2051,31 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn mixed_picker_rejects_stale_chats_and_links_before_dispatch() {
+        let (mut rooms, _, _) = paired();
+        let id = rooms.0[0].id.clone();
+        rooms.0[0].edit_link("devin", true).unwrap();
+        let code = rooms.0[0].link_view()[0]["code"].as_str().unwrap().into();
+        process(&mut rooms, req(App::Devin, Call::Join { code })).unwrap();
+        let mut a = Action {
+            action: "start_link_work".into(),
+            chat_targets: vec!["codex".into(), "missing".into()],
+            linked_targets: work_targets(&rooms.0[0]),
+            text: "Check totals".into(),
+            ..Default::default()
+        };
+        assert!(rooms.human(&id, a.clone()).is_err());
+        a.chat_targets[1] = "claude".into();
+        let mut stale = a.clone();
+        stale.linked_targets[0].1 = "old".into();
+        assert!(rooms.human(&id, stale).is_err());
+        assert!(rooms.0[0].starts.is_empty());
+        assert!(rooms.0[0].links[0].work.entry().is_none());
+        assert_eq!(rooms.human(&id, a).unwrap().1.len(), 2);
+        assert!(rooms.0[0].links[0].work.entry().is_some());
+    }
+
+    #[test]
     fn panel_mission_checks_four_recipients_before_issuing_any_work() {
         let (mut rooms, caller, _) = paired();
         let id = rooms.0[0].id.clone();
@@ -1935,9 +2094,12 @@ pub(super) mod tests {
         let action = Action {
             action: "start_panel_mission".into(),
             linked_targets: work_targets(&rooms.0[0]),
-            subcrew: Some(serde_json::from_value(json!({
-                "name":"Release", "goal":"Check totals", "done":false, "parts":parts
-            })).unwrap()),
+            subcrew: Some(
+                serde_json::from_value(json!({
+                    "name":"Release", "goal":"Check totals", "done":false, "parts":parts
+                }))
+                .unwrap(),
+            ),
             ..Default::default()
         };
         assert!(rooms.process(&caller, "p".into(), action.clone()).is_err());
@@ -1952,7 +2114,10 @@ pub(super) mod tests {
             let notice = process(&mut rooms, req(app, Call::Wait {})).unwrap();
             let reply_to = notice["pendingWork"]["id"].as_u64().unwrap();
             let result = process(&mut rooms, req(app, Call::Pickup { reply_to })).unwrap();
-            assert_eq!(result["userTask"]["text"], format!("Release · Check totals · {}",app.name()));
+            assert_eq!(
+                result["userTask"]["text"],
+                format!("Release · Check totals · {}", app.name())
+            );
         }
     }
 

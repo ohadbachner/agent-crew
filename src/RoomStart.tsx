@@ -1,5 +1,6 @@
-import {agentName} from "./roomTeam";
-import { useEffect, useRef, useState } from "react";
+import { AddAgent } from "./AddAgent";
+import {agentName, audience} from "./roomTeam";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./affect/button";
 import { harnessLogo } from "./logos";
 import { invalidTask } from "./roomChatWork";
@@ -8,10 +9,10 @@ import type { Agent } from "./types";
 import type { Room } from "./Rooms";
 import "./room-start.css";
 
-import { names, providerOf, seat, type Target } from "./roomTeam";
+import { seat, type Seat, type Target } from "./roomTeam";
 
-import { linkedProblem, linkedStatus, workLabel, linkedTargets, type LinkedTarget, type WorkChoice } from "./linkedWork";
-import { AppName, apps, type App } from "./LinkedApps";
+import { linkedProblem, linkedStatus, workLabel, linkedTargets, type LinkedTarget, selectedStart, type StartAction } from "./linkedWork";
+import { AppName, type App } from "./LinkedApps";
 import { chatState, inviteOptions, linkState, latestLinkedReports } from "./RoomLinks";
 
 export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; ready?:App[]}) {
@@ -34,9 +35,9 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
       const chat=link?.chatSince!=null && !room.paused ? chatState(link) : "";
       const work=linkedStatus(link);
       const latest=reports.find(r=>r.app===target);
-      const label=(state==="Linked" && (work || chat || link?.task ||
+      const label=(state==="Linked" && (work || (link?.botAutomatic && "Automatic pickup") || chat || link?.task ||
         (latest?.kind==="linked_work" ? workLabel(latest.delivery) : latest?.text))) || state;
-      const warn=link?.work?.permission || state==="Offline" || (!work && chat && chat!=="Listening");
+      const warn=link?.work?.permission || state==="Offline" || (!work && chat && chat!=="Listening" && !link?.botAutomatic);
       return <div key={target} className="rm-now-line" data-tone={warn?"warn":state==="Linked"?"ok":""}>
         <AppName target={target} size={16} iconOnly/><b>{agentName(room,target)}</b><span title={label}>{label}</span>
       </div>;
@@ -45,71 +46,114 @@ export function Now({room, agents, ready=[]}: {room: Room; agents: Agent[]; read
   </section>;
 }
 
-export function StartWork({room, initial, busy, error, close, start, bar, expand, allowed}: {
-  allowed?: import("./roomTeam").AgentId[];
+export function StartWork({room, initial, busy, error, close, start, bar, expand, group, send}: {
+  send?: import("./Rooms").Send;
+  group?: import("./Subcrews").Subcrew;
   bar?: boolean; expand?: () => void;
   room: Room; initial: {target: Target | ""; linked?:LinkedTarget[]; text: string}; busy: boolean; error: string;
-  close: () => void; start: (choice: WorkChoice, text: string) => Promise<void>;
+  close: () => void; start: (action: StartAction) => Promise<void>;
 }) {
   const [confirm, setConfirm] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
-  const [target, choose] = useState(initial.target);
+  const allowed = (id:string) => !group || group.parts.some(p=>p.name===id);
+  const chats = room.chat_only ? [] : room.members.filter(m=>allowed(seat(m)));
+  const [picked, choose] = useState<Seat[]>(()=>chats.map(seat).filter(id=>initial.target==="both" || initial.target===id));
   const [linked, setLinked] = useState<LinkedTarget[]>(initial.linked ?? []);
-  const options = linkedTargets(room).filter(([id])=>!allowed || allowed.includes(id));
-  const problem = linkedProblem(room,linked);
+  const options = linkedTargets(room).filter(([id])=>allowed(id));
+  // Never reuse a confirmation across membership changes. Retain the task
+  // and selections on a pure addition, never select the newcomer implicitly.
+  const snapshot = audience(room);
+  const previous = useRef(room);
+  const priorGroup=useRef(group?.revision);
+  const [changed, warn] = useState(false);
+  useLayoutEffect(()=>{
+    const before=previous.current;
+    previous.current=room;
+    const groupChanged=priorGroup.current!==group?.revision;
+    priorGroup.current=group?.revision;
+    if(!groupChanged && audience(before)===snapshot) return;
+    setConfirm(false);
+    if(groupChanged || before.members.some(m=>!room.members.some(next=>seat(next)===seat(m) && next.id===m.id && next.since===m.since))
+       || JSON.stringify(before.chatAudience)!==JSON.stringify(room.chatAudience)
+       || Object.entries(before.aliases??{}).some(([id,name])=>room.aliases?.[id as keyof typeof room.aliases]!==name)) {
+      choose([]);setLinked([]);warn(true);
+    }
+  },[snapshot,room,group?.revision]);
+  const selected = chats.filter(m=>picked.includes(seat(m)));
+  const problem = selected.length!==picked.length || linked.some(([app])=>!allowed(app)) || group?.done
+    ? "The crew changed. Reopen the task." : linkedProblem(room,linked);
   const [text, change] = useState(initial.text);
   const clean = text.trim();
   const invalid = invalidTask(clean);
-  const titles = {...names, both: options.length ? room.members.length > 2 ? "All paired chats" : "Codex + Claude Code" : room.members.length > 2 ? "All chats" : "Both chats"};
-  const selected = room.members.filter(m => target === "both" || seat(m) === target);
-  const waiting = room.pendingStarts?.some(s => target === "both" || seat(s) === target);
-  const participants=[...selected.map(m=>agentName(room,seat(m))+" · "+m.id.slice(-6)),...linked.map(([app])=>agentName(room,app))];
-  const blocked = room.paused || (!!target && (room.members.length < 2 || room.members.some(m => m.connected === false)));
-  const label = linked.length ? participants.length===1 ? "Start "+participants[0] : "Start "+participants.length+" agents" :
-    target==="both" ? room.members.length > 2 ? "Start all chats" : "Start both chats" : target ? "Start "+agentName(room,target) : "Start task";
+  const waiting = room.pendingStarts?.some(s=>picked.includes(seat(s)));
+  const participants = [...selected.map(seat), ...linked.map(([app])=>app)];
+  const blocked = room.paused || (picked.length>0 && (room.members.length<2 || room.members.some(m=>m.connected===false)));
+  const label = participants.length===1 ? "Start "+agentName(room,participants[0]) :
+    participants.length ? "Start "+participants.length+" agents" : "Start";
+  const folder = room.project||room.members[0]?.cwd;
+  const botAuto = room.links?.some(l=>l.app==="grokbot" && l.botAutomatic);
+  const automatic = (app:App)=>room.links?.find(l=>l.app===app)?.automatic;
+  const folders = [...new Set([...(selected.length ? selected.map(m=>m.cwd) : [folder]),...linked.map(([app])=>automatic(app))].filter(Boolean))];
+  const [acceptedPaths,acceptPaths]=useState("");
+  const pathChoice=JSON.stringify([room.id,participants,folders]);
+  const devin = linked.some(([app])=>app.startsWith("devin") && automatic(app));
   useEffect(() => {
     const dialog = modal.current!;
     dialog.showModal();
     dialog.querySelector("textarea")?.focus();
     return () => dialog.close();
   }, []);
-  const ready = !busy && !blocked && !waiting && !invalid && !!clean && !problem && !!participants.length;
+  const ready = (bar&&!confirm||folders.length<2||acceptedPaths===pathChoice) && !busy && !blocked && !waiting && !invalid && !!clean && !problem && !!participants.length;
   const editing = bar && !confirm;
   return <dialog ref={modal} className="rm-start-work" aria-label="Start work" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
     {expand ? <button onClick={expand} aria-label="Expand task">↗</button> : <>
-    <h2>Start work</h2>
-    {!bar && <small>{room.goal}{room.members[0]?.cwd && " · "+room.members[0].cwd}</small>}
+    {bar ? <h2>Start work</h2> : <div className="rm-start-heading">
+      <h2>Start work</h2>
+      <small className="rm-start-context" title={room.goal}>{group?.name ?? room.goal}</small>
+    </div>}
     {(!bar || editing) && <>
+    {send && <AddAgent room={room} group={group} send={send} disabled={busy || !!room.paused}/>}
+    {changed && !participants.length && <small>Team changed. Select agents again.</small>}
     <fieldset disabled={busy}>
-      <legend>Who should start?</legend>
-      <div>{!room.chat_only && (["both", ...room.members.map(seat)] as Target[]).filter(p=>!allowed || (p!=="both" && allowed.includes(p))).map(p =>
-        <button type="button" key={p} aria-label={(p==="both"?titles.both:agentName(room,p))} aria-pressed={target===p} onClick={()=>choose(p===target && options.length ? "" : p)}>
-          {p==="both" ? <>{harnessLogo("codex",15)}{harnessLogo("claude",15)}</> : harnessLogo(providerOf(p),17)}{(p==="both"?titles.both:agentName(room,p))}
-        </button>)}
-        {options.map(([app,revision])=>{
-          const picked=linked.some(([a])=>a===app);
-          const busyApp=room.links?.find(l=>l.app===app)?.work?.current;
-          return <button key={app} type="button" disabled={!!busyApp && !picked} aria-pressed={picked} aria-label={agentName(room,app)}
-            onClick={()=>setLinked(picked ? linked.filter(([a])=>a!==app) : [...linked,[app,revision]])}>
-            <AppName target={app} size={17} iconOnly/>{agentName(room,app)}{busyApp && " · Busy"}
-          </button>;
-        })}</div>
+      <legend className={send?"rm-sr-agents":undefined}>Agents</legend>
+      <div>{chats.map(m=>{
+        const id=seat(m), on=picked.includes(id);
+        return <button type="button" key={id} aria-label={agentName(room,id)} aria-pressed={on}
+          onClick={()=>choose(on ? picked.filter(p=>p!==id) : [...picked,id])}>
+          {harnessLogo(m.provider,17)}<span>{agentName(room,id)}</span>
+        </button>;
+      })}
+      {options.map(([app,revision])=>{
+        const on=linked.some(([a])=>a===app);
+        const busyApp=room.links?.find(l=>l.app===app)?.work?.current;
+        return <button key={app} type="button" disabled={!!busyApp && !on} aria-pressed={on} aria-label={agentName(room,app)}
+          onClick={()=>setLinked(on ? linked.filter(([a])=>a!==app) : [...linked,[app,revision]])}>
+          <AppName target={app} size={17} iconOnly/><span>{agentName(room,app)}{busyApp && " · Busy"}</span>
+        </button>;
+      })}</div>
+      {!chats.length && !options.length && <small>No agents available for work.</small>}
     </fieldset>
-    <label>What should {participants.length===1 ? participants[0].split(" · ")[0] : "they"} do?
+    <label>Task
       <textarea disabled={busy} value={text} onChange={e=>change(e.target.value)} rows={3}
-        placeholder="For example, check the checkout totals and report any differences."/>
+        placeholder="What should they do?"/>
     </label>
     </>}
     <div className="rm-audience-check">
-    {bar && <strong>{room.goal}{room.members[0]?.cwd && " · "+room.members[0].cwd}</strong>}
-    {bar && confirm && <p>{clean}</p>}
+    {bar && confirm && <><strong>{room.goal}</strong><p>{clean}</p>
+      <small>{participants.map(id=>agentName(room,id)).join(", ")}</small></>}
     {!editing && <>
-    <small aria-live="polite">{participants.length ? "Shared with the crew. Sending to "+participants.join(", ")+". Normal permissions apply." : "Choose at least one agent."}</small>
-    {linked.map(([app])=>{
-      const folder=room.links?.find(l=>l.app===app)?.automatic;
-      return folder && <small key={app} style={{overflowWrap:"anywhere"}}>{agentName(room,app)} · Automatic pickup in <code>{folder}</code>. Review requests here. {app.startsWith("devin") && "Devin Code mode can edit files without prompting."}</small>;
-    })}
-    {linked.some(([app])=>!room.links?.find(l=>l.app===app)?.automatic) && <small>Manually linked apps pick up tasks at check-in. Any chat sharing the connection can collect the task. Check the project in each app.</small>}
+      <small>Visible to the whole crew.{devin && " Devin can edit files without asking."}</small>
+      {linked.some(([app])=>app==="grokbot") && (botAuto ? <small>Grok Bot picks up automatically. Review requests in Grok Bot.</small> : <small>Grok Bot checks in manually. After starting, use Copy for Grok Bot on its crew card within 15 minutes.</small>)}
+      {linked.some(([app])=>app!=="grokbot" && !automatic(app)) && <small>Any chat sharing a manual connection can pick up its task. Check the project first.</small>}
+      {folders.length>1 && <label><input type="checkbox" checked={acceptedPaths===pathChoice} onChange={e=>acceptPaths(e.target.checked?pathChoice:"")}/> Use separate folders for this task</label>}
+      <details open={folders.length>1}>
+        <summary>Details</summary>
+        <small>{group ? room.goal+" · " : ""}Normal permissions apply.</small>
+        {folders.length===1 && <small>{folders[0]}</small>}
+        {selected.map(m=><small key={seat(m)}>{agentName(room,seat(m))} · {m.id.slice(-6)}{folders.length>1 && " · "+m.cwd}</small>)}
+        {linked.map(([app])=><small key={app}>{agentName(room,app)} · {automatic(app) ? "Automatic pickup. Review requests here." : app==="grokbot" && botAuto ? "Automatic pickup via Grok Bot." : "Manual pickup."}
+          {folders.length>1 && automatic(app) && " "+automatic(app)}</small>)}
+      </details>
     </>}
     {invalid && <p role="alert">Use one line of up to 1,000 bytes without credentials.</p>}
     {problem ? <p role="alert">{problem}</p> : blocked ? <p role="alert">Reconnect all chats and resume sharing first.</p> :
@@ -120,7 +164,7 @@ export function StartWork({room, initial, busy, error, close, start, bar, expand
       {bar && confirm ? <Button variant="ghost" disabled={busy} onClick={()=>setConfirm(false)}>Back</Button> :
         <Button variant="ghost" disabled={busy} onClick={close}>Cancel</Button>}
       {editing ? <Button key="review" disabled={!ready} onClick={()=>setConfirm(true)}>Review</Button> :
-      <Button key={label} disabled={!ready} onClick={()=>start({target,linked_targets:linked},clean)}>
+      <Button key={label} disabled={!ready} onClick={()=>start(selectedStart(room,picked,linked,clean,group))}>
         {label}
       </Button>}
     </div>

@@ -1,5 +1,6 @@
 import type {ReactNode} from "react";
 import {appSeats,appProvider} from "./appNames";
+import { botInvite, BotPickup, BotPrompt } from "./BotPrompt";
 import {OpenAgent} from "./DirectApps";
 import { PickupSetting } from "./AutomaticTasks";
 import { Button } from "./affect/button";
@@ -9,9 +10,9 @@ import { chatLinks,agentName,coordinator,type Seat } from "./roomTeam";
 import type { Room } from "./Rooms";
 
 export type AppLink = {
-  app: App; code: string | null; status: "invited" | "linked" | "paused" | "offline";
+  app: App; botHandle?:string|null; botAutomatic?:boolean; code: string | null; status: "invited" | "linked" | "paused" | "offline";
   automatic?:string|null; chatConnected?:boolean;
-  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;text:string;picked:boolean;by?:Seat|"you"}|null};
+  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;wake?:boolean|null;text:string;picked:boolean;by?:Seat|"you"}|null};
   lastSeen: number; sinceEntry: number; cardRevision?:number; task?: string | null; chatSince?: number | null;
 };
 // A runner can keep its task history when a different optional chat joins.
@@ -24,7 +25,7 @@ export type LinkEdit =
   | {action:"automatic_on";target:App;file:string}
   | {action:"automatic_off";target:App}
   | {action:"allow_link_once"|"allow_link_task"|"deny_link_once";target:App;reply_to:number;code:string}
-  | { action:"link_app" | "revoke_link" | "unlink_app" | "link_chat" | "unlink_chat"; target:App } | {action:"close_link_work"|"ask_link_again";target:App;reply_to:number};
+  | { action:"link_app" | "revoke_link" | "unlink_app" | "link_chat" | "unlink_chat"; target:App; text?:string } | {action:"close_link_work"|"ask_link_again";target:App;reply_to:number};
 type Props = { disabled:boolean; post:(action:LinkEdit)=>Promise<boolean> };
 
 export function latestLinkedReports(room:Room) {
@@ -72,6 +73,7 @@ export function inviteOptions(ready:App[], links:AppLink[]) {
 // A task runner can be available even when its separate chat is offline.
 // Both chat-only waits and manual task/message waits can receive a message.
 export function chatState(link:AppLink) {
+  if(link.app==="grokbot" && link.status==="linked" && !link.work?.chatListening && !link.work?.listening) return link.botAutomatic?"Chat on demand":"Manual check-in";
   if (link.status!=="linked" || !link.chatConnected) return "Chat offline";
   return link.work?.chatListening || link.work?.listening ? "Listening" : "Chat idle";
 }
@@ -94,8 +96,8 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
     const link=links.find(l=>l.app===target);
     const name=agentName(room,target), state=linkState(link);
     const report=link && reports?.find(r=>r.app===target);
-    const invite=link?.code && 'Use the agent_crew mission_link tool with action join and code '+link.code+
-      '. Read MISSION.md as shared context only. Wait for my instructions. Use action update with task and text for public progress reports.';
+    const invite=link?.code && (target==="grokbot" ? botInvite(link.code) : 'Use the agent_crew mission_link tool with action join and code '+link.code+
+      '. Read MISSION.md as shared context only. Wait for my instructions. Use action update with task and text for public progress reports.');
     const task=link?.work?.current;
     const last=room && link && lastLinkedTask(room,link);
     const work=linkedStatus(link);
@@ -107,18 +109,21 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
     const unanswered=chats ? waitingFor(room,target) : 0;
     const chat=chats && !room.paused && !invite ? chatState(link) : "";
     return <section key={target+":"+(link?.sinceEntry??"new")} className="rm-person rm-linked" aria-label={name+" work"}>
-      <header><strong><AppName target={target} iconOnly/>{name}</strong>{room && coordinator(room)===target && <small>Manager</small>}<small>{work || (auto ? "Automatic pickup" : link?.work?.revision ? "Ready for tasks" : chats ? "Chat only" : "Mission updates only")}</small>
+      <header><strong><AppName target={target} iconOnly/>{name}</strong>{room && coordinator(room)===target && <small>Manager</small>}<small>{work || (auto || link?.botAutomatic ? "Automatic pickup" : link?.work?.revision ? "Ready for tasks" : chats ? "Chat only" : "Mission updates only")}</small>
         {chat && chat!==work && <small>{chat}</small>}
         <span className="rm-state" data-tone={state==="Linked"?"ok":state==="Offline"?"warn":""}>{state}</span>
       </header>
       <div className="rm-work-body">
+        {target==="grokbot" && (invite ? <BotPrompt prompt={invite} disabled={disabled || room.paused}/> :
+          link?.botHandle && <BotPickup key={link.botHandle} id={room.id} handle={link.botHandle} automatic={link.botAutomatic} busy={!!task} disabled={disabled || (!!room.paused && !link.botAutomatic)}/>)}
+        {target==="grokbot" && task && !task.picked && task.wake===false && <small role="alert">Couldn’t confirm delivery. Check Grok Bot or use manual fallback.</small>}
         {invite ? <p>Paste this single-use invite in a trusted {name} chat within 10 minutes.</p> :
           !link ? <p className="rm-empty">Not in this crew yet</p> :
           <>
             {task ? <>
               <h3 className="rm-progress">{task.text}</h3>
               {task.picked && report?.reply_to===task.id && <p className="rm-progress">{report.text}</p>}
-              {!auto && !task.picked && !link.work?.listening && <>
+              {target!=="grokbot" && !auto && !task.picked && !link.work?.listening && <>
                 <small>Ask {name} to check the crew in its own app.</small>
                 <Copy label={"Copy pickup for "+name} value={"Use agent_crew mission_link action pickup with reply_to "+task.id+". Work only if you get the matching one-time userTask. Use update and finish with the task ID in reply_to and a public summary in text. Normal permissions apply."}/>
               </>}
@@ -139,7 +144,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
       </div>
       {room && (primary==="devin" || primary==="antigravity") && !available && <small>Automatic tasks · CLI unavailable</small>}
       {unanswered>0 && !invite && <div className="rm-link-chat"><small>{unanswered} {unanswered===1?"message is":"messages are"} waiting for {name}.</small>
-            {chat==="Chat idle" && <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/>}</div>}
+            {target!=="grokbot" && chat==="Chat idle" && <Copy value="Use the agent_crew mission_link tool with action check. Answer each message in chat.awaitingYourReply with action reply." label={"Copy for "+name}/>}</div>}
       {/* A linked app keeps its rarely used controls folded. Anything needing a decision stays open. */}
       <Fold when={state==="Linked"} name={name}>
       {room && (primary==="devin" || primary==="antigravity") && <>
@@ -147,8 +152,8 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
         {auto && !task && !link?.chatConnected && !invite && ready.includes(primary) &&
           <Button size="sm" variant="secondary" disabled={disabled} onClick={()=>post({action:"link_app",target})}>Invite chat separately</Button>}
       </>}
-      {(auto || available) && <PickupSetting name={name} app={target} link={link} project={room?.members[0]?.cwd} post={post} disabled={disabled}/>}
-      {!auto && state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
+      {(auto || available) && <PickupSetting name={name} app={target} link={link} project={room?.project||room?.members[0]?.cwd} post={post} disabled={disabled}/>}
+      {target!=="grokbot" && !auto && state==="Linked" && link?.work?.revision && !link.work.listening && !task && <details>
         <summary>Listen for the next task or message</summary>
         <small>Paste in the intended {name} chat. It can wait for up to 40 seconds at a time.</small>
         <Copy label={"Copy for "+name} value="Use agent_crew mission_link action wait once. Answer each message in chat.awaitingYourReply with reply. For pendingWork use pickup with its id in reply_to. Only a matching one-time userTask starts work. Keep normal tool permissions. Report with update and finish, using the task ID in reply_to and a short summary in text."/>
@@ -164,7 +169,7 @@ export function InviteApps({links,disabled,post,ready,room,newTask}:Props & {lin
           onClick={()=>post({action:chats?"unlink_chat":"link_chat",target})}>{chats?"Turn off chat":"Turn on chat"}</Button>
       </div>}
       <footer>
-        {invite ? <Copy value={invite} label={"Copy for "+name}/> :
+        {invite ? target==="grokbot" ? null : <Copy value={invite} label={"Copy for "+name}/> :
           (!link || state==="Offline") && ready.includes(primary) && !auto ?
             <Button variant="secondary" size="sm" disabled={disabled || room?.paused}
               aria-label={(link?"Reconnect ":"Add ")+name+(link?"":" to crew")}

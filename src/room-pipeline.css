@@ -105,3 +105,8 @@
   .rm-pipeline li button { flex-wrap: wrap; gap: 4px; }
   .rm-pipeline li button small { flex-basis: 100%; text-align: left; padding-left: 24px; }
 }
+.rp-fold {margin:5px 0;color:var(--body)}
+.rp-fold summary {color:var(--muted);font-size:12px;cursor:pointer;padding:4px 0}
+.rp-fold[open] summary,.rp-fold summary:hover {color:var(--accent)}
+.rm-title h2[title] {font-size:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rm-title h2[title]+small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

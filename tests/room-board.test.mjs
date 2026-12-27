@@ -62,7 +62,7 @@ test("all five sessions have unique tasks, recipients, handoffs, approvals and s
     assert.ok(dialog(room,m.name).includes('Start ' + label));
     assert.equal(ui.approvalName(room,{provider:m.provider,session:m.id,cwd:m.cwd}),label);
   }
-  assert.match(dialog(room,"both"),/Start all chats/);
+  assert.match(dialog(room,"both"),/Start 5 agents/);
   const m=room.members.at(-1);
   const request={provider:m.provider,session:m.id,cwd:m.cwd};
   assert.ok(!ui.inRoom(room,{...request,cwd:"/different"}));

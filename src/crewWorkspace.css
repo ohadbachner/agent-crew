@@ -325,3 +325,13 @@
 @container studio (min-width:821px) {
   #ac-orbit #orb-top {padding-left:84px}
 }
+#ac-orbit .graphscroll .node[data-dragging=true] {z-index:3; cursor:grabbing; opacity:.82}
+#ac-orbit .graphscroll .node[data-over=true] {outline:2px solid var(--blue); background:color-mix(in srgb,var(--blue) 9%,var(--tile))}
+.v2-modal:has(.canvas-assignment) {width:min(92vw,400px)}
+.canvas-assignment {display:grid; gap:15px; font-size:13px}
+.canvas-assignment :is(div,footer) {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
+.canvas-assignment :is(span,small) {color:var(--muted); overflow-wrap:anywhere; font-size:12px}
+.canvas-assignment footer button:first-child {margin-right:auto}
+.canvas-assignment label {display:grid;gap:5px;font-weight:550}
+.canvas-assignment :is(input,select) {font:400 14px system-ui; color:var(--ink);background:var(--chip);padding:9px;border:1px solid var(--line);border-radius:8px;min-width:0;width:100%}
+#ac-orbit .graphscroll .node {user-select:none;-webkit-user-select:none}

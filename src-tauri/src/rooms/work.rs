@@ -41,6 +41,31 @@ impl Room {
 
     pub(super) fn start_work(&mut self, a: &Action) -> Outcome {
         let text = a.text.trim();
+        // Stage explicit subsets under the room lock. Each selected chat has
+        // its own receipt, and a stale or busy last seat cancels the batch.
+        if !a.chat_targets.is_empty() {
+            if !a.target.is_empty() || a.chat_targets.len() > self.members.len() {
+                return Err("Check the selected chats.");
+            }
+            let mut staged = self.clone();
+            let mut notices = Vec::new();
+            for (index, name) in a.chat_targets.iter().enumerate() {
+                if name == "both"
+                    || a.chat_targets[..index].contains(name)
+                    || !self.members.iter().any(|m| m.name == *name)
+                {
+                    return Err("Check the selected chats.");
+                }
+                let (_, batch) = staged.start_work(&Action {
+                    target: name.clone(),
+                    text: text.to_owned(),
+                    ..Default::default()
+                })?;
+                notices.extend(batch);
+            }
+            *self = staged;
+            return Ok((Value::Null, notices));
+        }
         let chosen = |name: &str| a.target == "both" || a.target == name;
         if self.paused || self.members.len() < 2 || self.members.iter().any(|m| !m.connected) {
             return Err("Reconnect every chat and resume sharing before starting work.");

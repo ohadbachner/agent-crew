@@ -8,9 +8,9 @@ import { apps, appIds, appProvider, type App } from "./appNames";
 export { apps, appIds, type App };
 const installedNames = {
   antigravity:"Antigravity", devin:"Devin", copilot:"Visual Studio Code",
-  desktop:"Claude", cursor:"Cursor", gemini:null, grok:null,
+  desktop:"Claude", cursor:"Cursor", gemini:null, grok:null, grokbot:"Grok Bot", custom:null,
 };
-const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce",grok:"#252733"};
+const colors = {antigravity:"#2a60ce",devin:"#1a8c7c",copilot:"#7953be",desktop:"#c76142",cursor:"#343944",gemini:"#3b68ce",grok:"#252733",grokbot:"#171719",custom:"#3f6b85"};
 export function AppName({target,size=24,iconOnly=false}:{target:App;size?:number;iconOnly?:boolean}) {
   const name=apps[target], icon=installedNames[appProvider(target)];
   const fallback=<Tile letter={name[0]} bg={colors[appProvider(target)]} size={Math.min(size,22)}/>;
@@ -31,8 +31,13 @@ export function useReadyApps() {
     let last=0;
     async function refresh(){
       const request=++last;
-      const results=await Promise.all(appIds.map(target=>config(target).catch(()=>null)));
-      if(request===last) setReady(appIds.filter((_,i)=>results[i]?.state==="ready"));
+      const [results,report]=await Promise.all([
+        Promise.all(appIds.map(target=>config(target).catch(()=>null))),
+        call<Report>("mission_connections",{target:null}).catch(()=>null)
+      ]);
+      const available:App[]=appIds.filter((_,i)=>results[i]?.state==="ready");
+      if(report?.grokBotInstalled) available.push("grokbot");
+      if(request===last) setReady([...available,"custom"]);
     }
     void refresh();
     window.addEventListener("focus",refresh);
@@ -163,7 +168,7 @@ function GrokBotGuide({installed,refresh}:{installed?:boolean;refresh:()=>Promis
   return <div className="linked-option">
     <div className="pref-action">
       <div><span className="linked-name"><Tile letter="X" bg="#36363b" size={24}/>xAI Grok Bot</span>
-        <small>External drafts only · {installed==null?"Unknown":installed?"App found":"App not found"}</small></div>
+        <small>Local command · {installed==null?"Unknown":installed?"App found":"App not found"}</small></div>
       <div className="linked-choice">
         <button className="personal-link" aria-expanded={open} onClick={()=>set(!open)}>{open?"Close guide":"Connection guide"}</button>
         <Button size="sm" variant="secondary" onClick={async()=>{set(true);confirm(await refresh());}}>Check app</Button>

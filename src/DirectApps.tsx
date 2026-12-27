@@ -44,7 +44,7 @@ export function GrokBot({disabled=false}:{disabled?:boolean}) {
   }
   return <details className="rm-grok">
     <summary>xAI Grok Bot · External draft</summary>
-    <p>Opens your primary Bot. Sign in and leave its message box empty. You send the draft there. Grok Bot doesn’t join the crew.</p>
+    <p>Opens your primary Bot. Sign in and leave its message box empty. You send the draft there. For a crew connection, use Add agent in the task picker.</p>
     <label className="rm-field">Draft for Grok Bot
       <input autoComplete="off" value={draft} maxLength={1000} disabled={disabled||busy}
         onChange={e=>{edit(e.target.value);report("")}} placeholder="Only the text you enter here"/>
