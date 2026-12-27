@@ -56,7 +56,7 @@ enum Front {
 fn front(windows: &[Window]) -> Front {
     for (i, w) in windows.iter().enumerate() {
         if w.own {
-            return Front::Own;
+            continue;
         }
         let covered = |host: &Rect| {
             windows[..i].iter().any(|o| o.rect.overlap(host) > host.w * host.h / 2.0)
@@ -65,7 +65,8 @@ fn front(windows: &[Window]) -> Front {
             return Front::Host(w.id, w.rect);
         }
     }
-    Front::Other
+    // A dashboard on a different display cannot occlude the active host.
+    if windows.first().is_some_and(|w| w.own) { Front::Own } else { Front::Other }
 }
 
 /// The side of the window the user picked.
@@ -443,7 +444,8 @@ mod tests {
         let list = [window("Safari", codex), window("ChatGPT", codex), window("Claude", claude)];
         assert_eq!(front(&list), Front::Host(6, claude));
         assert_eq!(front(&list[..2]), Front::Other);
-        assert_eq!(front(&[window("Agent Crew", codex), window("Claude", claude)]), Front::Own);
+        assert_eq!(front(&[window("Agent Crew", codex), window("Claude", claude)]), Front::Host(6, claude));
+        assert_eq!(front(&[window("Agent Crew", codex), window("ChatGPT", codex)]), Front::Own);
         assert_eq!(front(&[window("Claude Duet", claude)]), Front::Other);
         assert_eq!(front(&[]), Front::Other);
     }

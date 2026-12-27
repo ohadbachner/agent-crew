@@ -89,6 +89,19 @@ fn matching_room<'a>(rooms: &'a Rooms, provider: &str, id: &str) -> Option<&'a s
     hits.next().is_none().then_some(&room.id)
 }
 
+// Re-read the focused window inside the mutating command. A UI poll is
+// advisory and cannot authorize sending an old draft into another crew.
+pub(super) async fn verify(
+    window: &WebviewWindow,
+    hub: &State<'_, Hub>,
+    expected: &str,
+) -> Result<(), &'static str> {
+    if panel_chat(window.clone(), hub.clone()).await? != expected {
+        return Err("Chat changed. Check the crew and try again.");
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn panel_chat(
     window: WebviewWindow,

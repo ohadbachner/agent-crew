@@ -104,6 +104,69 @@ impl Room {
         }
     }
 
+    // This is a separate owner action. Saving a subcrew never dispatches work.
+    // Stage requests on a copy under the room lock. A stale last recipient
+    // must not leave pending starts or notifications for earlier recipients.
+    pub(super) fn start_panel_mission(&mut self, action: Action) -> state::Outcome {
+        let draft = action.subcrew.ok_or(STALE)?;
+        if self.paused || draft.done || !draft.valid() || draft.parts.is_empty() {
+            return Err("Resume sharing and check the mission and its agents.");
+        }
+        let prefix = if draft.id == 0 && draft.revision == 0 {
+            String::new()
+        } else {
+            let group = self
+                .subcrews
+                .iter()
+                .find(|g| g.id == draft.id && g.revision == draft.revision && !g.done)
+                .ok_or(STALE)?;
+            if !draft.parts.iter().all(|p| {
+                group
+                    .parts
+                    .iter()
+                    .any(|m| m.name == p.name && m.since == p.since)
+            }) {
+                return Err(STALE);
+            }
+            format!("[{}] ", group.name)
+        };
+        let mut staged = self.clone();
+        let mut notices = vec![];
+        let mut links = action.linked_targets;
+        for part in draft.parts {
+            if !self.has_part(&part) {
+                return Err(STALE);
+            }
+            let text = format!("{}{} · {} · {}", prefix, draft.name, draft.goal, part.task);
+            let result = if self.members.iter().any(|m| m.name == part.name) {
+                if self.chat_only {
+                    return Err(STALE);
+                }
+                staged.start_work(&Action {
+                    target: part.name,
+                    text,
+                    ..Default::default()
+                })?
+            } else {
+                let index = links
+                    .iter()
+                    .position(|(name, _)| *name == part.name)
+                    .ok_or(STALE)?;
+                staged.start_link_work(&Action {
+                    linked_targets: vec![links.remove(index)],
+                    text,
+                    ..Default::default()
+                })?
+            };
+            notices.extend(result.1);
+        }
+        if !links.is_empty() {
+            return Err(STALE);
+        }
+        *self = staged;
+        Ok((Value::Null, notices))
+    }
+
     pub(super) fn edit_group(&mut self, a: Action) -> Result<(), &'static str> {
         if self.paused {
             return Err("Resume sharing to change subcrews.");
@@ -192,6 +255,71 @@ mod tests {
             subcrew: Some(g),
             ..Default::default()
         }
+    }
+
+    fn start(g: Group) -> Action {
+        Action {
+            action: "start_panel_mission".into(),
+            subcrew: Some(g),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn panel_starts_each_selected_chat_with_only_its_own_part() {
+        let (mut rooms, caller, _) = paired();
+        let id = rooms.0[0].id.clone();
+        let mut g = draft();
+        g.parts.push(Part {
+            name: "claude".into(),
+            since: 0,
+            task: "Review patch".into(),
+        });
+        assert!(rooms
+            .process(&caller, "p".into(), start(g.clone()))
+            .is_err());
+        assert_eq!(rooms.human(&id, start(g.clone())).unwrap().1.len(), 2);
+        let room = &rooms.0[0];
+        assert_eq!(room.starts.len(), 2);
+        let latest = room.entries.iter().rev().take(2).collect::<Vec<_>>();
+        assert_eq!(latest[0].to, "claude");
+        assert!(latest[0].text.ends_with("Review patch"));
+        assert_eq!(latest[1].to, "codex");
+        assert!(latest[1].text.ends_with("Test launch"));
+        assert!(rooms.human(&id, start(g)).is_err());
+        assert_eq!(rooms.0[0].starts.len(), 2);
+    }
+
+    #[test]
+    fn stale_or_out_of_scope_missions_issue_no_partial_starts() {
+        let (mut rooms, _, _) = paired();
+        let id = rooms.0[0].id.clone();
+        rooms.human(&id, edit(draft())).unwrap();
+        let g = rooms.0[0].subcrews[0].clone();
+        let before = rooms.0[0].next_entry();
+        let mut outside = g.clone();
+        outside.parts.push(Part {
+            name: "claude".into(),
+            since: 0,
+            task: "Other".into(),
+        });
+        assert!(rooms.human(&id, start(outside)).is_err());
+        let mut stale = g.clone();
+        stale.revision += 1;
+        assert!(rooms.human(&id, start(stale)).is_err());
+        let mut changed = draft();
+        changed.parts.push(Part {
+            name: "claude".into(),
+            since: 55,
+            task: "Old seat".into(),
+        });
+        assert!(rooms.human(&id, start(changed)).is_err());
+        let mut extra = start(g.clone());
+        extra.linked_targets.push(("devin".into(), "old".into()));
+        assert!(rooms.human(&id, extra).is_err());
+        assert!(rooms.0[0].starts.is_empty());
+        assert_eq!(rooms.0[0].next_entry(), before);
+        assert_eq!(rooms.human(&id, start(g)).unwrap().1.len(), 1);
     }
 
     #[test]

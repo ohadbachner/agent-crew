@@ -63,7 +63,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = AgentStartEdit | RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "reconnect" } |
+type Action = import("./panelMission").PanelMission | AgentStartEdit | RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -86,7 +86,7 @@ const receipts: Record<string, string> = {
 
 export { instructions } from "./LinkedApps";
 
-type Create = (goal: string, manager: Provider, plan:Plan | null, primary: Provider[], linked: App[], extras:Seat[], aliases:Aliases, lead:Lead) => Promise<void>;
+export type Create = (goal: string, manager: Provider, plan:Plan | null, primary: Provider[], linked: App[], extras:Seat[], aliases:Aliases, lead:Lead) => Promise<string>;
 const providers = ["codex", "claude"] as const;
 
 export function Start({ create, cancel, storageWarning }: { create: Create; cancel?: () => void; storageWarning?: string | null }) {
@@ -163,7 +163,7 @@ export function Start({ create, cancel, storageWarning }: { create: Create; canc
   </form>;
 }
 
-function Invitations({ room }: {room: Room}) {
+export function Invitations({ room }: {room: Room}) {
   const remaining = room.setup?.expiresInSeconds ?? room.invitation?.expiresInSeconds;
   const first = room.members[0];
   const other = first?.provider === "codex" ? "claude" : "codex";
@@ -1033,10 +1033,15 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     top.current?.scrollIntoView({block:"start"});
   }, []);
   const create: Create = async (goal, manager, plan, providers, apps, extras, aliases, lead) => {
-    const room = await call<string>("mission_create", { goal, manager, plan, providers, apps, extras, aliases, lead });
+    const expectedRoom = follow.following ? follow.selection.id : undefined;
+    // An unlinked chat may create a separate empty crew. It never joins or
+    // inherits members from the last selected room.
+    const room = await call<string>("mission_create", { goal, manager, plan, providers, apps, extras, aliases, lead, expectedRoom });
+    if (follow.following) follow.toggle(false);
     await refresh(() => true);
     open(room);
     showDetail(true);
+    return room;
   };
   const refresh = useCallback(async (current: () => boolean) => {
     const now = ++version.current;
@@ -1119,13 +1124,13 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     } else {
       const link = "target" in action ? selected.links?.find(l=>l.app===action.target) : undefined;
       const linkRevision = linkCardRevision(link);
-      await call("mission_action", { ...current, linkRevision, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
+      await call("mission_action", { ...current, followChat:follow.following || undefined, linkRevision, action: action.action === "message" ? { action:"message", target:action.target, text:action.text } : action });
     }
     await refresh(()=>true);
   };
   const send:Send = action => sendTo(selected,action);
   const recentAgents = Date.now() - scannedAt < 15_000 ? agents : [];
-  if (classic) return <ActivityPanel follow={follow} rooms={data?.rooms} room={selected} offline={offline}
+  if (classic) return <ActivityPanel create={create} follow={follow} rooms={data?.rooms} room={selected} offline={offline}
     warning={data?.storageWarning} agents={recentAgents} open={open} send={send} classic={classic} hide={close}/>;
   const single = dashboard && !offline && selected && !showList;
   const workspace = dashboard && data;

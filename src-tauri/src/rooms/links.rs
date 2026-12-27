@@ -1917,6 +1917,46 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn panel_mission_checks_four_recipients_before_issuing_any_work() {
+        let (mut rooms, caller, _) = paired();
+        let id = rooms.0[0].id.clone();
+        let mut parts = vec![
+            json!({"name":"codex", "task":"Build", "since":0}),
+            json!({"name":"claude", "task":"Check", "since":0}),
+        ];
+        for (i, app) in [App::Devin, App::Antigravity].into_iter().enumerate() {
+            let name = json!(app);
+            rooms.0[0].edit_link(name.as_str().unwrap(), true).unwrap();
+            let code = rooms.0[0].link_view()[i]["code"].as_str().unwrap().into();
+            process(&mut rooms, req(app, Call::Join { code })).unwrap();
+            let since = rooms.0[0].link_view()[i]["sinceEntry"].clone();
+            parts.push(json!({"name":name, "task":app.name(), "since":since}));
+        }
+        let action = Action {
+            action: "start_panel_mission".into(),
+            linked_targets: work_targets(&rooms.0[0]),
+            subcrew: Some(serde_json::from_value(json!({
+                "name":"Release", "goal":"Check totals", "done":false, "parts":parts
+            })).unwrap()),
+            ..Default::default()
+        };
+        assert!(rooms.process(&caller, "p".into(), action.clone()).is_err());
+        let mut stale = action.clone();
+        stale.linked_targets[1].1 = "old".into();
+        assert!(rooms.human(&id, stale).is_err());
+        assert!(rooms.0[0].starts.is_empty());
+        assert!(rooms.0[0].links.iter().all(|l| l.work.entry().is_none()));
+        assert_eq!(rooms.human(&id, action).unwrap().1.len(), 2);
+        assert_eq!(rooms.0[0].starts.len(), 2);
+        for app in [App::Devin, App::Antigravity] {
+            let notice = process(&mut rooms, req(app, Call::Wait {})).unwrap();
+            let reply_to = notice["pendingWork"]["id"].as_u64().unwrap();
+            let result = process(&mut rooms, req(app, Call::Pickup { reply_to })).unwrap();
+            assert_eq!(result["userTask"]["text"], format!("Release · Check totals · {}",app.name()));
+        }
+    }
+
+    #[test]
     fn owner_can_start_two_linked_apps_without_primary_chats_or_chat_access() {
         let (mut rooms, id, start) = linked_crew();
         assert!(rooms.0[0].members.is_empty());

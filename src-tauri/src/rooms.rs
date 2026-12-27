@@ -622,7 +622,8 @@ pub fn fixture_host() -> io::Result<()> {
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // Keep the optional Tauri fields backwards compatible.
-pub fn mission_create(
+pub async fn mission_create(
+    expected_room: Option<String>,
     window: WebviewWindow,
     hub: State<'_, Hub>,
     goal: String,
@@ -646,6 +647,9 @@ pub fn mission_create(
         {
             return Err("Finish setting up the selected apps in Settings first.");
         }
+    }
+    if let Some(id) = expected_room {
+        panel_chat::verify(&window, &hub, &id).await?;
     }
     let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
     let id = rooms.create_roster(goal, manager, plan, &providers, apps.clone())?;
@@ -760,6 +764,7 @@ fn verify_link(
 
 #[tauri::command]
 pub async fn mission_action(
+    follow_chat: Option<bool>,
     window: WebviewWindow,
     hub: State<'_, Hub>,
     id: String,
@@ -771,7 +776,7 @@ pub async fn mission_action(
         return Err(OFFLINE);
     }
     if (action.action == "link_app" || (action.action == "add_devin" && action.file.is_none()))
-        && link_setup::mission_link_setup(window, links::setup_target(&action.target)?, false)?
+        && link_setup::mission_link_setup(window.clone(), links::setup_target(&action.target)?, false)?
             ["state"]
             != "ready"
     {
@@ -787,13 +792,17 @@ pub async fn mission_action(
         .await
         .map_err(|_| OFFLINE)?;
     }
+    if follow_chat == Some(true) {
+        panel_chat::verify(&window, &hub, &id).await?;
+    }
     let (notices, jobs) = {
         let mut rooms = hub.0.lock().map_err(|_| OFFLINE)?;
         if !matches!(action.action.as_str(), "pause" | "stop_work") {
             verify_audience(&rooms, &id, &audience)?;
         }
         verify_link(&rooms, &id, &action, link_revision)?;
-        let starts = (action.action == "start_link_work").then(|| action.linked_targets.clone());
+        let starts = matches!(action.action.as_str(), "start_link_work" | "start_panel_mission")
+            .then(|| action.linked_targets.clone());
         let outcome = rooms.human(&id, action);
         rooms.save();
         let notices = outcome?.1;

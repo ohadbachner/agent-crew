@@ -909,6 +909,7 @@ impl Rooms {
                     | "resume"
                     | "message"
                     | "start_link_work"
+                    | "start_panel_mission"
                     | "close_link_work"
                     | "automatic_on"
                     | "automatic_off"
@@ -1144,6 +1145,7 @@ impl Rooms {
                 room.decide_automatic(&a)?
             }
             "ask_link_again" => room.ask_again(&a)?,
+            "start_panel_mission" => return room.start_panel_mission(a),
             "start_work" => return room.start_work(&a),
             "cancel_start" => return room.cancel_start(&a),
             "message" | "handoff" | "cancel" => return room.act("you", &a, None),

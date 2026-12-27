@@ -1,28 +1,33 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { call, openRoomInDashboard } from "./api";
-import { activityRows, chatKey, chatLabel, panelAudience, panelLayout, panelThread, type Row } from "./activityModel";
+import { chatKey, chatLabel, panelAudience, panelLayout, panelThread, type Row } from "./activityModel";
 import { linkedTargets, startAction } from "./linkedWork";
 import { AppName, apps, type App } from "./LinkedApps";
 import { harnessLogo } from "./logos";
-import { readLocal, writeLocal } from "./personal";
+import { readLocal, useLocal, writeLocal } from "./personal";
 import { usePendingApprovals } from "./Reviews";
 import { StartWork } from "./RoomStart";
-import { chatLinks, entryName, isApp, providerOf, seat, type Recipient } from "./roomTeam";
+import { agentName, chatLinks, entryName, isApp, providerOf, seat, type Recipient } from "./roomTeam";
 import { recentSteps } from "./roomWork";
-import type { Room, Send } from "./Rooms";
+import { CreateCrew, CreatePlan, CrewWelcome } from "./PanelCreate";
+import { jobs, layoutFrom, layoutKey, tree, lineage } from "./crewWorkspaceModel";
+import type { Create, Room, Send } from "./Rooms";
 import type { Agent } from "./types";
 import { ACTIVITY_DRAFTS } from "./Updater";
 import mark from "../website/assets/mark.svg";
 import "./activity.css";
+import "./panel-create.css";
 
 const EDGE = "agentCrew.panelEdge";
 type Props = {
+  create: Create;
   follow: ReturnType<typeof import("./usePanelChat").usePanelChat>;
   rooms?: Room[]; room?: Room; agents: Agent[]; offline: boolean; warning?: string | null;
   open: (id: string) => void; send: Send; classic: () => void; hide: () => void;
 };
-type View = "activity" | "chat" | "menu";
+type View = "activity" | "chat" | "menu" | "missions";
+type Sheet = { mode:"crew"|"group"|"mission"|"welcome"; room?:string; restoreTop:boolean };
 type Draft = { room: string; key: string; text: string };
 const targets = (room: Room): Recipient[] => ["both", ...room.members.map(seat), ...chatLinks(room).map(l=>l.app)];
 const measure = () => panelLayout(window.innerWidth,window.innerHeight);
@@ -101,7 +106,7 @@ function Conversation({room,recipient,back}: {room: Room; recipient: Recipient; 
   </section>;
 }
 
-export function ActivityPanel({ follow, rooms, room, agents, offline, warning, open, send, classic, hide }: Props) {
+export function ActivityPanel({ create, follow, rooms, room, agents, offline, warning, open, send, classic, hide }: Props) {
   const [{top,folded}, resize] = useState(measure);
   const [view, show] = useState<View>("activity");
   const [detail, inspect] = useState<Row["id"]>();
@@ -113,23 +118,62 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
   const lock = useRef(false);
   const approvals = usePendingApprovals();
   const input = useRef<HTMLTextAreaElement>(null);
-  const roster = room && panelAudience(room);
+  const [branch, selectBranch] = useState("");
+  const [sheet, present] = useState<Sheet>();
+  const branches = tree(rooms??[], agents, approvals, layoutFrom(useLocal(layoutKey)));
+  const root = branches.find(b=>b.room===room && !b.group);
+  const scope = branches.find(b=>b.room===room && b.key===branch) ?? root;
+  const group = scope?.group;
+  const roster = room && JSON.stringify([panelAudience(room),group?.id,group?.revision]);
+  const missions = jobs(branches.filter(b=>b.room===room)).filter(j=>!group ||
+    (j.branch===scope || (j.owner && scope?.people.some(p=>p.id===j.owner) && j.title.startsWith("["+group.name+"] "))));
   const previous = useRef(roster);
   const previousRoom = useRef(room?.id);
-  const rows = room && !offline ? activityRows(room,agents,approvals) : [];
+  const rows = room && !offline ? scope?.people??[] : [];
   const selected = rows.find(r=>r.id===detail);
   const recipients = room ? targets(room) : [];
   const targetKey = room && chatKey(room,recipient);
   const draft = drafts.find(d=>d.room===room?.id && d.key===targetKey);
   const text = draft?.text ?? "";
   const available = room && !offline && !room.paused;
-  const canChat = available && recipients.length > 1 && recipients.includes(recipient);
+  const canChat = !group && available && recipients.length > 1 && recipients.includes(recipient);
   const canStart = available && (!room.chat_only || linkedTargets(room).length > 0);
 
-  const dirty = !!(drafts.length || start || busy);
+  const dirty = !!(sheet || drafts.length || start || busy);
   const screen = (next: View) => { show(next); inspect(undefined); fail(""); };
   const dashboard = () => void openRoomInDashboard(room?.id ?? null).catch(()=>fail("Couldn’t open the dashboard."));
   const fold = () => void call("fold_panel",{folded:!folded}).catch(()=>fail("Couldn’t resize the panel."));
+  async function begin(mode: Sheet["mode"]) {
+    fail("");
+    if (top) {
+      try { await call("set_panel_edge",{edge:"right"}); }
+      catch { fail("Couldn’t expand the form."); return; }
+    }
+
+    present({mode,room:room?.id,restoreTop:sheet?.restoreTop??top});
+  }
+  function finish() {
+    if (sheet?.restoreTop) void call("set_panel_edge",{edge:"top"}).catch(()=>fail("Choose Top in the panel menu."));
+    present(undefined);
+    screen("activity");
+  }
+  const createHere:Create=async (...args)=>{
+    if(lock.current) throw "Already creating a crew.";
+    lock.current=true;
+    pending(true);
+    try{
+      const id=await create(...args);
+      selectBranch("");
+      present({mode:"welcome",room:id,restoreTop:!!sheet?.restoreTop});
+      return id;
+    }finally{pending(false);lock.current=false;}
+  };
+  const submit:Send=async action=>{
+    if (lock.current || !available || folded || sheet?.room!==room?.id) throw "Check the selected crew.";
+    lock.current=true;
+    pending(true);
+    try{await send(action)}finally{pending(false);lock.current=false;}
+  };
   async function position(edge:"top"|"right") {
     try {
       await call("set_panel_edge",{edge});
@@ -153,6 +197,7 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
       });
       return valid.length===all.length ? all : valid;
     });
+    if (previousRoom.current !== room?.id && !scope?.group) selectBranch("");
     if (previous.current !== roster) {
       if (previous.current) {
         input.current?.blur();
@@ -198,20 +243,53 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
     follow.following ? follow.selection.hint ?? "No crew for this chat" : rooms.length ? "Choose a crew" : "New crew" : !rows.length ? "Invite agents" : "";
   const menu = view==="menu" && !folded;
   const chat = view==="chat" && !folded;
+  const bound=rooms?.find(r=>r.id===sheet?.room);
+  const changed=sheet && sheet.room!==room?.id && (sheet.mode!=="crew" || follow.following);
+  const chooser=!!rooms?.length && <div className="ap-crew">
+    <select disabled={busy} aria-label="Crew" title={scope?.name} value={scope?.key??""}
+      onChange={e=>{
+        const b=branches.find(b=>b.key===e.target.value);
+        if(!b)return;
+        if (follow.following && b.room.id!==room?.id) follow.toggle(false);
+        screen("activity"); selectBranch(b.key); open(b.room.id);
+      }}>
+      {!room && <option value="" disabled>Choose a crew</option>}
+      {branches.map(b=><option key={b.key} value={b.key}>{lineage(branches,b.key).map(n=>n.name).join(" / ")}</option>)}
+    </select>
+    <button onClick={dashboard} aria-label="Open crew in dashboard" title="Open crew in dashboard">↗</button>
+  </div>;
   return <main className="activity-panel" aria-label="Crew activity" data-top={top} data-fold={folded}>
     <header className="ap-bar">
-      <button className="ap-title" aria-label="Panel menu" aria-expanded={menu} title="Choose crew or panel position"
+      <button className="ap-title" disabled={!!sheet&&!folded} aria-label="Panel menu" aria-expanded={menu} title="Choose crew or panel position"
         onClick={()=>folded ? fold() : screen(menu ? "activity" : "menu")}>
         <img src={mark} width="22" alt=""/><span>Agent Crew</span><small>⌄</small>
       </button>
-      <button className="ap-fold" aria-label={folded?"Expand panel":"Collapse panel"} title={folded?"Expand":"Collapse"} onClick={fold}>
+      {!folded && !sheet && <button className="ap-new" aria-label="New crew" title="New crew" disabled={busy||offline||!rooms} onClick={()=>void begin("crew")}>＋</button>}
+      {(!sheet || folded) && <button className="ap-fold" aria-label={folded?"Expand panel":"Collapse panel"} title={folded?"Expand":"Collapse"} onClick={fold}>
         <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
           <rect x="1.8" y="2.8" width="14.4" height="12.4" rx="2.5"/><path d={top?"M2 7h14":"M11 3v12"}/>
         </svg>
-      </button>
+      </button>}
     </header>
+    {sheet ? <>
+      {changed && !folded && <section className="pc"><p>Active chat changed. Return to the original chat to continue or close this form.</p><button disabled={busy} onClick={finish}>Close</button></section>}
+      <div className="ap-sheet" hidden={!!changed||folded} inert={!!changed||folded}>
+        {sheet.mode==="crew" ? <CreateCrew rooms={rooms??[]} close={finish} create={createHere} following={follow.following} busy={busy||offline||!!changed||folded}/> :
+          bound && (sheet.mode==="welcome" ? <CrewWelcome room={bound} close={finish} dashboard={dashboard}
+            mission={()=>void begin("mission")} group={()=>void begin("group")}/> :
+            <CreatePlan room={bound} scope={group} group={sheet.mode==="group"} close={finish} busy={busy||offline||!!changed||folded} submit={submit}/>)}
+      </div>
+    </> : <>
+    {!folded && !top && <div className="ap-context-bar">
+      {chooser}
+      <button disabled={busy} className="ap-mode" aria-pressed={follow.following} title="Uses macOS Accessibility to match this chat" onClick={()=>{
+        if(follow.following && room)open(room.id);
+        follow.toggle(!follow.following);
+      }}>{follow.following?"◎ Following active chat":"◎ Follow active chat"}</button>
+    </div>}
     {!folded && !!room && !menu && <nav className="ap-tabs" aria-label="Panel view">
-      <button aria-pressed={!chat} onClick={()=>screen("activity")}>Activity</button>
+      <button aria-pressed={view==="activity"} onClick={()=>screen("activity")}>Activity</button>
+      <button aria-pressed={view==="missions"} onClick={()=>screen("missions")}>Missions</button>
       <button aria-pressed={chat} onClick={()=>screen("chat")}>Chat</button>
     </nav>}
     {menu ? <section className="ap-menu" aria-label="Panel settings">
@@ -219,41 +297,59 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
         <option value="right">Right</option><option value="top">Top</option>
       </select></label>
       <label>Follow active chat<input type="checkbox" checked={follow.following} disabled={busy}
-        onChange={e=>follow.toggle(e.target.checked)}/></label>
+        onChange={e=>{if(!e.target.checked&&room)open(room.id);follow.toggle(e.target.checked)}}/></label>
       <small>Uses macOS Accessibility to match the open chat to its crew on this Mac.</small>
+      {room && <button onClick={()=>void begin("welcome")}>Crew overview</button>}
+      {available && <button onClick={()=>void begin("group")}>＋ New sub-crew</button>}
+      {canStart && !group && <button onClick={()=>{fail("");review(roster);}}>Quick task</button>}
       <button onClick={dashboard}>Open dashboard ↗</button>
       <button disabled={dirty} title={dirty?"Finish drafts first":undefined} onClick={classic}>Classic panel</button>
       <button onClick={hide}>Hide panel</button>
+    </section> : view==="missions" && room && !folded ? <section className="pc ap-missions">
+      {!missions.length && <p>No missions yet. Choose agents and review their assignments before starting.</p>}
+      {missions.map(j=><div className="pc-ticket" key={j.key}>
+        <small>{j.owner?agentName(room,j.owner):j.branch.name} · {j.state}</small><p dir="auto">{j.title}</p>
+        {j.branch.group && !group && <button onClick={()=>selectBranch(j.branch.key)}>View sub-crew →</button>}
+      </div>)}
     </section> : chat && room ? <Conversation key={room.id+(recipient==="both" ? "" : targetKey)} room={room} recipient={recipient} back={()=>choose("both")}/> : selected && room && !folded ? <section className="ap-detail">
       <button onClick={()=>screen("activity")}>‹ Activity</button>
       <Person row={selected} click={()=>screen("activity")}/>
       {recentSteps(room,agents).filter(s=>s.provider===selected.id).slice(0,3).map((s,i)=><p key={i}>{s.label}</p>)}
-      {recipients.includes(selected.id) && <button disabled={busy} onClick={()=>{choose(selected.id); screen("chat"); input.current?.focus();}}>Message</button>}
+      {canChat && recipients.includes(selected.id) && <button disabled={busy} onClick={()=>{choose(selected.id); screen("chat"); input.current?.focus();}}>Message</button>}
       <button onClick={dashboard}>Open crew ↗</button>
-    </section> : empty ? <button className="ap-empty" disabled={!rooms} onClick={folded?fold:follow.following ? ()=>screen("menu") : dashboard}>{folded?"…":empty}</button> :
+    </section> : empty ? <button className="ap-empty" disabled={!rooms} onClick={folded?fold:follow.following ? ()=>screen("menu") : room?.setup||room?.invitation ? ()=>void begin("welcome") : !rooms?.length?()=>void begin("crew"):dashboard}>{folded?"…":empty}</button> :
     <div className="ap-tree" data-led={rows[0]?.lead}>
+      {!folded&&!top&&<div className="ap-summary">
+        <small>{group?"Sub-crew":"Crew"} · {rows.length} {rows.length===1?"agent":"agents"}</small>
+        <p>{group?.goal || room?.plan?.outcome || room?.goal}</p>
+      </div>}
       {rows.map(row=><Person key={row.id} row={row} click={()=>{
         if (row.tone==="review") return dashboard();
         if (folded) fold();
         screen("activity"); inspect(row.id);
       }}/>)}
+      {!top&&!folded&&room&&!!room.subcrews?.length&&<div className="ap-branches">
+        <small>{group?"Parent crew":"Sub-crews"}</small>
+        {group?<button onClick={()=>selectBranch("")}>‹ {room.goal}</button>:
+          branches.filter(b=>b.room===room&&b.group).map(b=><button key={b.key} onClick={()=>selectBranch(b.key)}>
+            <span>{b.name}</span><small>{b.group?.done?"Done":b.people.length+" "+(b.people.length===1?"agent":"agents")} ›</small>
+          </button>)}
+      </div>}
     </div>}
     {!folded && <footer className="ap-controls">
       {(error || warning) && <div className="ap-alert" role="alert">{error || warning}</div>}
-      {!!rooms?.length && <div className="ap-crew">
-        <select disabled={busy} aria-label="Crew" title={room?.goal} value={room?.id??""}
-          onChange={e=>{if (follow.following) follow.toggle(false); screen("activity"); open(e.target.value);}}>
-          {!room && <option value="" disabled>Choose a crew</option>}
-          {rooms.map(r=><option key={r.id} value={r.id}>{r.goal}</option>)}
-        </select>
-        {follow.following && <button className="ap-follow" title="Following active chat. Choosing a crew switches to manual." aria-label="Following active chat" onClick={()=>screen("menu")}>◎</button>}
-        <button onClick={dashboard} aria-label="Open crew in dashboard" title="Open crew in dashboard">↗</button>
+      {top && chooser}
+      {!room && !menu && <button disabled={!rooms||offline||busy} onClick={()=>void begin("crew")}>＋ New crew</button>}
+      {room && !menu && !top && <div className="ap-secondary">
+        <button onClick={()=>void begin("welcome")}>{room.setup||room.invitation?"Invitations":"Overview"}</button>
+        {available && !room.setup && !room.invitation && <button onClick={()=>void begin("group")}>＋ Sub-crew</button>}
       </div>}
       {room && !menu && (available ? <>
         <div className="ap-actions">
-          {canStart && <button disabled={busy} onClick={()=>{fail("");review(roster);}}>＋ Task</button>}
+          {!room.setup && !room.invitation && <button className="pc-primary" disabled={busy||!!group?.done} onClick={()=>void begin("mission")}>＋ New mission</button>}
           {!!room.mergeRequests?.some(m=>m.status==="ready") && <button title="Review merge" aria-label="Review merge" onClick={dashboard}>{top?"!":"Review merge"}</button>}
         </div>
+        {group && chat && <button onClick={()=>selectBranch("")}>Shared parent chat · Open crew to reply</button>}
         {canChat && <div className="ap-write">
           <select aria-label="Message recipient" value={recipient} title={chatLabel(room,recipient)} disabled={busy}
             onChange={e=>{choose(e.target.value as Recipient); screen("chat");}}>
@@ -270,5 +366,6 @@ export function ActivityPanel({ follow, rooms, room, agents, offline, warning, o
     {room && start && start===roster && <StartWork room={room} initial={{target:"",text:""}}
       bar={top} expand={folded ? fold : undefined} busy={busy || folded} error={offline?"Connection lost":error} close={()=>review(undefined)}
       start={(choice,text)=>post(startAction(choice.target,choice.linked_targets,text))}/>}
+  </>}
   </main>;
 }
