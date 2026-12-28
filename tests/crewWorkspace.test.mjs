@@ -345,12 +345,13 @@ test("collapsed mission rows preserve state and show each task's correction coun
 test("mission correction totals follow the selected subcrew", async () => {
   const { MissionRecord } = await server.ssrLoadModule("/src/Coordination.tsx");
   const room = fixture("scoped-counts");
-  const rows = [1, 2, 0].map((count, index) => {
+  const rows = [1, 2, 4].map((count, index) => {
     const rounds = Array.from({ length: count }, (_, n) => ({
       delivery: 50 + index * 10 + n, previous: "Draft", feedback: "Check again",
     }));
     return {
-      id: 10 + index, owner: "codex", group: index + 1, goal: "Check", dependencies: [],
+      id: 10 + index, owner: "codex", goal: "Check", dependencies: [],
+      ...(index < 2 ? { group: index + 1 } : {}),
       revision: 90 + index, state: index ? "review" : "accepted",
       correction: rounds.pop(), earlier_corrections: rounds,
     };
@@ -358,10 +359,10 @@ test("mission correction totals follow the selected subcrew", async () => {
   room.mission = { id: 3, manager: "claude", goal: "Review", people: {}, state: "active", tasks: rows };
   const [parent, first, second] = tree([room]);
   const summary = branch => renderToStaticMarkup(createElement(MissionRecord, { branch })).split("<details>")[0];
-  assert.match(summary(parent), /1\/3 accepted · 3 corrections/);
+  assert.match(summary(parent), /1\/3 accepted · 7 corrections/);
   assert.match(summary(first), /1\/1 accepted · 1 correction</);
   assert.match(summary(second), /0\/1 accepted · 2 corrections/);
   rows[0].correction = undefined;
   assert.doesNotMatch(summary(first), /correction/);
-  assert.match(summary(parent), /1\/3 accepted · 2 corrections/);
+  assert.match(summary(parent), /1\/3 accepted · 6 corrections/);
 });
