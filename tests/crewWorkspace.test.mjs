@@ -301,3 +301,34 @@ test("successive corrections keep the original and revised evidence under one ta
   assert.match(html, /Draft A.*Correction 1.*Show calculation.*Draft B.*Correction 2.*Add verification.*Verified C/);
   assert.equal(model.jobs(nodes).filter(row => row.owner === "devin").length, 1);
 });
+
+test("collapsed mission rows preserve state and show each task's correction count", async () => {
+  const { MissionRecord } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("labels");
+  const states = {
+    pending: "Awaiting receipt", received: "Received", blocked: "Blocked",
+    owner: "Needs you", review: "Needs review", accepted: "Accepted",
+  };
+  const tasks = [];
+  const expected = [];
+  for (const [state, label] of Object.entries(states)) {
+    for (const count of [0, 1, 2, 5]) {
+      const rounds = Array.from({ length: count }, (_, i) => ({
+        delivery: 100 + i, previous: "Original", feedback: "Revise",
+      }));
+      const id = tasks.length + 1;
+      tasks.push({
+        id, revision: 200, owner: count === 2 ? "codex" : "devin",
+        linked: count !== 2, dependencies: [], state, goal: "Check " + id,
+        correction: rounds.pop(), earlier_corrections: rounds.length ? rounds : undefined,
+      });
+      expected.push(!count ? label
+        : state === "pending" || state === "received" ? "Correction " + count + " requested"
+        : label + " · " + count + (count === 1 ? " correction" : " corrections"));
+    }
+  }
+  room.mission = { id: 1, state: "active", manager: "claude", people: {}, goal: "Check", tasks };
+  const html = renderToStaticMarkup(createElement(MissionRecord, { branch: tree([room])[0] }));
+  const labels = [...html.matchAll(/<summary><span>[^<]+<\/span><small>([^<]+)<\/small><\/summary>/g)];
+  assert.deepEqual(labels.map(match => match[1]), expected);
+});

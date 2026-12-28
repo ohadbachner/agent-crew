@@ -276,6 +276,16 @@ const states = {
   review: "Needs review",
   accepted: "Accepted",
 };
+
+function taskStatus(t: Task): string {
+  const label = states[t.state];
+  if (!t.correction) return label;
+  const n = (t.earlier_corrections?.length ?? 0) + 1;
+  if (t.state === "pending" || t.state === "received")
+    return `Correction ${n} requested`;
+  return `${label} · ${n} ${n === 1 ? "correction" : "corrections"}`;
+}
+
 export function MissionRecord({ branch }: { branch: Branch }) {
   const { room, group } = branch,
     m = room.mission;
@@ -336,13 +346,7 @@ export function MissionRecord({ branch }: { branch: Branch }) {
             <span>
               {agentName(room, t.owner)} · {t.goal}
             </span>
-            <small>
-              {t.correction && ["pending", "received"].includes(t.state)
-                ? "Correction " +
-                  ((t.earlier_corrections?.length ?? 0) + 1) +
-                  " requested"
-                : states[t.state]}
-            </small>
+            <small>{taskStatus(t)}</small>
           </summary>
           <small>
             #{t.id} · {t.stage || (t.write ? "Edit" : "Read only")} · Revision{" "}
