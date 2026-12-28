@@ -499,3 +499,38 @@
 #ac-orbit .graphscroll .node small {
   max-width: 100%;
 }
+
+/* Each crew opens its own navigation within the tree. */
+#ac-orbit #orb-nav .crew-pages {
+  margin: 5px 0 7px 15px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+#ac-orbit #orb-nav .crew-pages .menu {
+  gap: 1px;
+}
+#ac-orbit #orb-nav .crew-pages .menu button {
+  min-height: 29px;
+  font-size: 12px;
+}
+#ac-orbit .stats {
+  grid-template-columns: repeat(6, minmax(0,1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 12px 6px;
+  background: var(--tile);
+}
+@container main (max-width: 655px) {
+  #ac-orbit .stats {grid-template-columns: repeat(3, minmax(0,1fr)); row-gap: 12px}
+  #ac-orbit .stats button:nth-child(3n) {border-right: 0}
+}
+@container studio (max-width: 460px) {
+  #ac-orbit .layout #orb-top {gap: 3px; padding-inline: 6px}
+  #ac-orbit #orb-top .mc-page {max-width: 94px}
+  #ac-orbit #orb-top .act {padding-inline: 6px; flex-shrink: 0}
+  #ac-orbit #orb-top .act.primary svg {display: none}
+}
+@container studio (max-width: 350px) {
+  #ac-orbit #orb-top .mc-page {max-width: 78px}
+  #ac-orbit #orb-top .muted {display: none}
+}

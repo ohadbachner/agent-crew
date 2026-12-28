@@ -444,3 +444,22 @@ test("mission work counts each assigned seat and linked reviewer once, not corre
   m.tasks=[];
   assert.doesNotMatch(view(parent),/NaN|Infinity|\/0 tasks|Developer/);
 });
+
+test("Home counts all crews once and only a selected crew expands its tabs", () => {
+  const rooms = [fixture("a"), fixture("b")];
+  rooms[0].goal = "Stock";
+  rooms[1].goal = "Shipping";
+  rooms[1].subcrews[0].done = true;
+  const render = selectedId => renderToStaticMarkup(createElement(Workspace, {rooms, selectedId, agents:[]}));
+  const home = render();
+  assert.match(home, /All crew statistics/);
+  assert.match(home, />2<\/b><small>Crews/);
+  assert.match(home, />4<\/b><small>Agents/);
+  assert.match(home, />4<\/b><small>Work items/);
+  assert.match(home, />1<\/b><small>Done/);
+  assert.doesNotMatch(home, /class="crew-pages"|class="scope"[^>]*aria-pressed="true"/);
+  const selected = render("b");
+  assert.match(selected, /aria-label="Shipping tabs"/);
+  assert.doesNotMatch(selected, /All crew statistics|Stock tabs/);
+  assert.match(selected, /aria-pressed="true"[^>]*><svg[^]*?Overview<\/button>/);
+});

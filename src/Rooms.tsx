@@ -973,7 +973,7 @@ type RoomsProps = {
 export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, dashboard, classic, onUpdates, onLinear }: RoomsProps) {
   const [data, setData] = useState<Snapshot>();
   const [offline, setOffline] = useState(false);
-  const [id, select] = useState(() => requestedRoom?.id ?? previousRoom(dashboard));
+  const [id, select] = useState(() => requestedRoom?.id ?? (dashboard ? "" : previousRoom(dashboard)));
   const [creating, setCreating] = useState(requestedRoom?.id === null);
   const [created, setCreated] = useState<string>();
   const [detail, showDetail] = useState(!!requestedRoom);
@@ -1027,7 +1027,10 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   }, [requestedRoom, open]);
   const follow = usePanelChat(!!classic);
   // Never fall back to the first or last room for an unknown conversation.
-  const selected = !creating && data ? selectedRoom(data.rooms, id, follow.following ? follow.selection : undefined) : undefined;
+  // A dashboard with no explicit room is the all-crews Home.
+  const selected = !creating && data && (!dashboard || id)
+    ? selectedRoom(data.rooms, id, follow.following ? follow.selection : undefined)
+    : undefined;
   const missing = !creating && !!id && !!data && !selected;
   const showList = data && (data.rooms.length > 1 || (!selected && !!data.rooms.length));
   useEffect(() => {
@@ -1091,7 +1094,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   return <>
     {doomed && <DeleteCrew key={doomed.id} room={doomed} close={() => setDeleting("")} remove={() => remove(doomed)}/>}
   {workspace && <div hidden={detail||offline} inert={detail||offline} className="workspace-host">
-    <CrewWorkspace created={created} selectedId={id || selected?.id} selectRoom={open} suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
+    <CrewWorkspace created={created} selectedId={id} selectRoom={open} suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
       deleteCrew={room=>setDeleting(room.id)} send={sendTo} newRoom={()=>{setCreating(true); showDetail(true);}}
       inspect={room=>{open(room.id); showDetail(true);}} dashboard={close}
       onUpdates={onUpdates} onLinear={onLinear}/>
