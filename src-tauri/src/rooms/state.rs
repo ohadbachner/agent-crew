@@ -211,6 +211,11 @@ pub struct Entry {
     pub text: String,
     pub to: String,
     pub delivery: String,
+    // Monotonic durations for this delivery only. Old room histories have neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pickup_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) work_ms: Option<u64>,
     pub reply_to: Option<u64>,
     pub fetched_by: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2147,6 +2152,8 @@ impl Room {
             id,
             reply_to: None,
             fetched_by: Vec::new(),
+            pickup_ms: None,
+            work_ms: None,
             image: None,
             app: None,
             at: chrono::Utc::now().timestamp_millis(),

@@ -54,16 +54,26 @@ impl Hook {
         Self::parse(&h.url, &h.key).ok()
     }
 
-    fn request(self, task: u64) -> reqwest::Result<reqwest::RequestBuilder> {
-        let client = reqwest::Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(12))
-            .build()?;
-        Ok(client
-            .post(self.url)
-            .bearer_auth(self.key)
-            .json(&json!({"taskId":task})))
+    fn request(self, task: u64) -> Option<reqwest::RequestBuilder> {
+        // Reuse a warm connection for corrections. Credentials stay per request.
+        static CLIENT: std::sync::LazyLock<Option<reqwest::Client>> =
+            std::sync::LazyLock::new(|| {
+                reqwest::Client::builder()
+                    .retry(reqwest::retry::never())
+                    .pool_idle_timeout(Duration::from_secs(120))
+                    .https_only(true)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(Duration::from_secs(12))
+                    .build()
+                    .ok()
+            });
+        Some(
+            CLIENT
+                .as_ref()?
+                .post(self.url)
+                .bearer_auth(self.key)
+                .json(&json!({"taskId":task})),
+        )
     }
 }
 
@@ -223,20 +233,34 @@ impl Wake {
             }
             // No retries after an uncertain response. A 2xx acknowledges only
             // delivery. Only the paired connector can claim or finish a task.
-            let ok = match hook.request(task) {
-                Ok(req) => req.send().await.is_ok_and(|r| r.status().is_success()),
-                Err(_) => false,
+            let response = match hook.request(task) {
+                Some(req) => req.send().await.ok(),
+                None => None,
             };
-            let Ok(mut rooms) = hub.0.lock() else { return };
-            if let Some(link) = rooms.0.iter_mut().find(|r| r.id == room).and_then(|r| {
-                r.links.iter_mut().find(|l| {
-                    l.seat.app == App::Grokbot
-                        && l.seat.digest == Some(hash)
-                        && l.work.entry() == Some(task)
-                        && l.work.pending()
-                })
-            }) {
-                link.work.wake = Some(ok);
+            let ok = response.as_ref().is_some_and(|r| r.status().is_success());
+            {
+                let Ok(mut rooms) = hub.0.lock() else { return };
+                if let Some(link) = rooms.0.iter_mut().find(|r| r.id == room).and_then(|r| {
+                    r.links.iter_mut().find(|l| {
+                        l.seat.app == App::Grokbot
+                            && l.seat.digest == Some(hash)
+                            && l.work.entry() == Some(task)
+                            && l.work.pending()
+                    })
+                }) {
+                    link.work.wake = Some(ok);
+                }
+            }
+            // Surface delivery as soon as headers arrive. Drain small acknowledgements
+            // outside the rooms lock so HTTP/1 can return to the pool.
+            if let Some(mut response) = response {
+                let mut remaining = 8192;
+                while let Ok(Some(chunk)) = response.chunk().await {
+                    if chunk.len() >= remaining {
+                        break;
+                    }
+                    remaining -= chunk.len();
+                }
             }
         });
     }

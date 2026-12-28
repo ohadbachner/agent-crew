@@ -342,6 +342,22 @@ test("collapsed mission rows preserve state and show each task's correction coun
   assert.deepEqual(labels.map(match => match[1]), expected);
 });
 
+test("each linked delivery shows its own pickup and work time, old tasks stay untimed", async () => {
+  const { MissionRecord } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("timing");
+  const task = { id: 48, owner: "grokbot", state: "accepted", linked: true, revision: 57,
+    goal: "Verify", dependencies: [], correction: { delivery: 55, previous: "First", feedback: "Retry" } };
+  room.mission = { id: 45, state: "done", manager: "claude", people: {}, goal: "Test", tasks: [task] };
+  const render = () => renderToStaticMarkup(createElement(MissionRecord, { branch: tree([room])[0] }));
+  room.entries = [{ id: 48, kind: "linked_work" }];
+  assert.doesNotMatch(render(), /Pickup /);
+  room.entries[0].pickup_ms = 12010;
+  room.entries[0].work_ms = 70892;
+  room.entries.push({id: 55, kind: "linked_work", pickup_ms: 450, work_ms: 1200});
+  assert.match(render(), /Pickup 12s · Work 71s/);
+  assert.match(render(), /Pickup &lt;1s · Work 1s/);
+});
+
 test("mission correction totals follow the selected subcrew", async () => {
   const { MissionRecord } = await server.ssrLoadModule("/src/Coordination.tsx");
   const room = fixture("scoped-counts");

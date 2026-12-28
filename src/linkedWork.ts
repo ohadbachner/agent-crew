@@ -51,6 +51,13 @@ export const workLabel = (status:string) => ({
   finished:"Finished", failed:"Failed", interrupted:"Interrupted",
 }[status] ?? "Check task");
 
+export function deliveryTiming(entry?: Room["entries"][number]) {
+  if (entry?.kind !== "linked_work" || entry.pickup_ms == null) return "";
+  const duration = (ms: number) => ms < 1000 ? "<1s" : Math.round(ms / 1000) + "s";
+  return "Pickup " + duration(entry.pickup_ms) +
+    (entry.work_ms == null ? "" : " · Work " + duration(entry.work_ms));
+}
+
 export function linkedStatus(link?:AppLink) {
   const task=link?.work?.current;
   if(task && link?.work?.permission) return "Approval needed";

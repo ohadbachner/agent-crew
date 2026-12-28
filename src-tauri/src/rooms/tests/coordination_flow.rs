@@ -632,6 +632,32 @@ fn no_return_without_grant_or_after_connection_change() {
 }
 
 #[test]
+fn grok_receipts_survive_completion_and_do_not_leak_into_corrections() {
+    let (mut rooms, _, manager, id) = linked_return_fixture(true, "grokbot");
+    let receipt = |rooms: &Rooms, n| {
+        let entry = rooms.0[0].entries.iter().find(|e| e.id == n).unwrap();
+        serde_json::to_value(entry).unwrap()
+    };
+    let original = receipt(&rooms, id);
+    assert!(original.get("pickup_ms").is_none());
+    assert!(serde_json::from_value::<state::Entry>(original).is_ok());
+    assert!(rooms.0[0].pickup_link_work(0, id + 1).is_err());
+    rooms.0[0].pickup_link_work(0, id).unwrap();
+    assert!(rooms.0[0].pickup_link_work(0, id).is_err());
+    let picked = receipt(&rooms, id);
+    assert!(picked["pickup_ms"].is_u64() && picked.get("work_ms").is_none());
+    rooms.0[0].finish_link_work(0, id, "first").unwrap();
+    let done = receipt(&rooms, id);
+    assert_eq!(done["pickup_ms"], picked["pickup_ms"]);
+    assert!(done["work_ms"].is_u64());
+    send(&mut rooms, &manager, op("revise", id)).unwrap();
+    let next = rooms.0[0].links[0].work.entry().unwrap();
+    assert_ne!(next, id);
+    assert!(receipt(&rooms, next).get("pickup_ms").is_none());
+    assert_eq!(receipt(&rooms, id), done);
+}
+
+#[test]
 fn bot_review_wake_only_for_unclaimed_manager_delivery() {
     let (mut rooms, _, manager, id) = linked_return_fixture(true, "grokbot");
     for delivery in 0..2 {

@@ -214,7 +214,9 @@ impl Room {
             m.linked_state(id, "picked", None);
         }
         task.picked = true;
-        task.picked_at = Some(Instant::now());
+        let picked = Instant::now();
+        task.picked_at = Some(picked);
+        entry.pickup_ms = Some(picked.duration_since(task.issued).as_millis() as u64);
         entry.delivery = "picked".into();
         link.last_update = None;
         link.seat.task = None;
@@ -226,7 +228,7 @@ impl Room {
             // actual completion syntax and avoid extra status/update round trips.
             return Ok(json!({"room":self.id,
                 "userTask":{"id":id,"for":link.seat.app,"text":task.text,"source":"Start work in the local Agent Crew window"},
-                "guidance":format!("Only this read-only review. Answer directly from the supplied material in this turn. Use the same connector prefix immediately with finish {id} 'result' once. Give one public plain-text line, aim for 300 characters. No status polling, extra sessions, delegation or interim updates. If blocked, report the reason instead of waiting. Keep normal approvals and omit secrets.")}));
+                "guidance":format!("Only this read-only review. Answer directly from the supplied material in this turn. Use the same connector prefix immediately with finish {id} 'result' once. Give one public line of about 300 characters. Separate multiple items with | in that one answer. No status polling, extra sessions, delegation or interim updates. If blocked, report the reason instead of waiting. Keep normal approvals and omit secrets.")}));
         }
         Ok(json!({"room":self.id,
             "userTask":{"id":id,"for":link.seat.app,"text":task.text,"source":"Start work in the local Agent Crew window"},
@@ -289,6 +291,9 @@ impl Room {
             }
             if let Some(entry) = self.entries.iter_mut().find(|e| e.id == task.id) {
                 entry.delivery = status.into();
+                if status == "finished" {
+                    entry.work_ms = task.picked_at.map(|at| at.elapsed().as_millis() as u64);
+                }
             }
             work.permission = None;
             work.allowance = None;

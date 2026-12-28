@@ -98,6 +98,8 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
+      <article><strong>Separate pickup from work</strong><p>Open a linked task in Missions to see how long it took to start and how long the agent worked. Each correction has its own times.</p></article>
+      <article><strong>Fewer Grok Bot retries</strong><p>Short multiline results arrive as one message. Automatic pickup keeps your existing approval settings.</p></article>
       <article><strong>Organize a crew</strong><p>Choose a manager, add named agents and assign work across crews and sub-crews.</p></article>
       <article><strong>See who owns each task</strong><p>Open Missions to see assignments, linked reviews, corrections and the evidence behind each decision.</p></article>
       <article><strong>Keep a mission beside your chat</strong><p>Follow Codex or Claude from the side panel, or pin a crew. You keep control of permissions.</p></article>

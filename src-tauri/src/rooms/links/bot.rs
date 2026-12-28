@@ -57,12 +57,51 @@ fn parse(args: &[String]) -> Result<Value, &'static str> {
         [h, rest @ ..] if h.len() == 24 && h.bytes().all(|c| c.is_ascii_hexdigit()) => match rest {
             [action @ ("wait" | "check" | "listen")] => Ok(json!({"action":action})),
             ["pickup", n] => Ok(json!({"action":"pickup","reply_to":id(n)?})),
-            [action @ ("reply" | "finish" | "update"), n, text] if clean(text, 1000) => {
+            // Keep a short multiline result from requiring another cloud turn.
+            // Never change chat input, truncate a result or skip the public-text check.
+            ["finish", n, text] if text.len() <= 1000 => {
+                let line = text
+                    .lines()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                if !clean(&line, 1000) {
+                    return Err(USAGE);
+                }
+                Ok(json!({"action":"finish","reply_to":id(n)?,"text":line}))
+            }
+            [action @ ("reply" | "update"), n, text] if clean(text, 1000) => {
                 Ok(json!({"action":action,"reply_to":id(n)?,"text":text}))
             }
             _ => Err(USAGE),
         },
         _ => Err(USAGE),
+    }
+}
+
+#[test]
+fn compact_only_safe_finish_lines_without_reissuing_work() {
+    let call = |action: &str, text: &str| {
+        parse(&["a".repeat(24), action.into(), "48".into(), text.into()])
+    };
+    let report = call("finish", "First\r\nSecond\n\nThird\n").unwrap();
+    assert_eq!(
+        report,
+        json!({"action":"finish","reply_to":48,"text":"First | Second | Third"})
+    );
+    for action in ["reply", "update"] {
+        assert!(call(action, "One\nTwo").is_err());
+    }
+    for bad in [
+        "\r\n",
+        "one\rtwo",
+        "a\nb\u{202e}",
+        "a\tb",
+        "x\0y",
+        &"a\n".repeat(400),
+        &"x".repeat(1001),
+    ] {
+        assert!(call("finish", bad).is_err());
     }
 }
 

@@ -15,7 +15,7 @@ import { harnessLogo } from "./logos";
 import { Button } from "./affect/button";
 import { redact } from "./privacy";
 import { createDrafts } from "./roomDrafts";
-import { linkedNames, linkedTargets, startAction, workLabel, type StartAction, type LinkedTarget } from "./linkedWork";
+import { linkedNames, linkedTargets, startAction, workLabel, deliveryTiming, type StartAction, type LinkedTarget } from "./linkedWork";
 import { chatIntent, startProblem, type ChatIntent } from "./roomChatWork";
 import { activityByChat, connectionLabel, localChat, sharedAssignment, workReport } from "./roomWork";
 import { AttachButton, AttachmentPreview, Screenshot, attachments, useAttachment, type RoomImage } from "./RoomImages";
@@ -42,7 +42,7 @@ import {agentName, entryName, managerChoice, coordinator, type Aliases, type Lea
 import {TeamSettings, type RosterEdit} from "./Roster";
 type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; outdated?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
-type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: (Seat | App)[]; app?: App; image?: RoomImage };
+type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; pickup_ms?: number; work_ms?: number; reply_to?: number | null; fetched_by?: (Seat | App)[]; app?: App; image?: RoomImage };
 export type Room = {
   mission?:import("./Coordination").Mission;
   mappedSessions?:Chat[];
@@ -456,7 +456,7 @@ function receipt(room:Room,entry: Entry) {
 
 function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
   if (entry.kind==="linked_work")
-    return <small>{workLabel(entry.delivery)}</small>;
+    return <small>{[workLabel(entry.delivery), deliveryTiming(entry)].filter(Boolean).join(" · ")}</small>;
   if (entry.kind === "work" && entry.from === "you") {
     return <div className="rm-receipts">{room.members.map(member=>{
       const provider = seat(member);

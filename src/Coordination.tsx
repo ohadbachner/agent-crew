@@ -12,7 +12,7 @@ import {
 } from "./roomTeam";
 import type { Room } from "./Rooms";
 import type { Post } from "./WorkspaceDock";
-import { linkedTargets, type LinkedTarget } from "./linkedWork";
+import { deliveryTiming, linkedTargets, type LinkedTarget } from "./linkedWork";
 
 import { BotPrompt, botCheck } from "./BotPrompt";
 import { type Branch } from "./crewWorkspaceModel";
@@ -314,6 +314,10 @@ function MissionBreakdown({ branch: { room, group }, m }: { branch: Branch; m: M
   const linked = agents.filter(a => a.linked).length;
   const writers = agents.filter(a => a.edits).length;
   if (group && !rows.length) return null;
+  function timing(delivery: number) {
+    const label = deliveryTiming(room.entries?.find(e => e.id === delivery));
+    return label && <small>{label}</small>;
+  }
   const corrections = rows.reduce((total, t) => total + correctionCount(t), 0);
   return (
     <section className="co-record" aria-label="Mission handoff">
@@ -411,6 +415,7 @@ function MissionBreakdown({ branch: { room, group }, m }: { branch: Branch; m: M
                   "Sub-crew #" + t.group)
               : ""}
           </small>
+          {t.linked && timing(t.id)}
           {!!t.dependencies.length && (
             <p>After {t.dependencies.map((x) => "#" + x).join(", ")}</p>
           )}
@@ -427,6 +432,7 @@ function MissionBreakdown({ branch: { room, group }, m }: { branch: Branch; m: M
                 <p>
                   <strong>Correction {i + 1}</strong> {round.feedback}
                 </p>
+                {t.linked && timing(round.delivery)}
               </div>
             ))}
           {t.interface && <p>Interface · {t.interface}</p>}
