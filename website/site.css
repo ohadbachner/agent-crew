@@ -123,7 +123,20 @@ h1 span, h2 span { color: var(--sun); }
 .story li p { font-size: 15px; margin-bottom: 20px; }
 .story blockquote { margin: auto 0 0; padding: 14px 16px; min-height: 124px; border-radius: 4px 14px 14px 14px; background: #101624; color: #e5e8f0; font-size: 15px; line-height: 1.5; }
 .story blockquote b { display: block; font-size: 13px; font-weight: 600; color: #ffab6e; margin-bottom: 3px; }
-.story-note { font-size: 14px; color: var(--dim); margin-top: 28px; max-width: 78ch; }
+.timing-example { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6%; margin-top: 24px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 14px; font-size: 15px; }
+.timing-example strong { display: block; color: var(--paper); }
+.timing-example span, .story-note { color: var(--dim); font-size: 14px; }
+.timing-sample { display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 7px; }
+.timing-track { display: flex; width: 100%; gap: 3px; }
+.timing-track i { flex: 1; height: 7px; border-radius: 4px; background: #a1baff; }
+.timing-track i + i { flex: 4; background: var(--sun); }
+.timing-sample b { color: var(--paper); font-variant-numeric: tabular-nums; }
+.timing-sample span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #a1baff; margin-right: 6px; }
+.timing-sample span + span::before { background: var(--sun); }
+.story-note { margin-top: 14px; max-width: 78ch; }
+@media (max-width: 760px) {
+  .timing-example { grid-template-columns: 1fr; gap: 16px; padding: 18px; }
+}
 
 /* Side panel, install options and help */
 h2 { font-size: clamp(38px, 4.2vw, 60px); line-height: 1.05; }

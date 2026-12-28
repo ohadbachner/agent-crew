@@ -1,9 +1,9 @@
 cask "agent-crew" do
   arch arm: "aarch64", intel: "x64"
 
-  version "0.4.0"
-  sha256 arm:   "ccca15512b6964826b875286fbfee10f8f031cb6f9810d820483167015586ad9",
-         intel: "955e5292d500d4da9f92d3dbaf080d157c9f8b49c01b2cb1e52d59ea868398d2"
+  version "0.4.1"
+  sha256 arm:   "8a67a55827061e441e33c04af645f98bf19ba8417720aa8ec9e69f1616965f4b",
+         intel: "91aba20dfab439ef1a790d00cce9c63c04f25838fb863d35450b163682a93999"
 
   url "https://github.com/ohadbachner/agent-crew/releases/download/v#{version}/Agent.Crew_#{version}_#{arch}.dmg"
   name "Agent Crew"
