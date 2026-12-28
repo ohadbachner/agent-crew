@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { appProvider, type App } from "./appNames";
 import { call } from "./api";
 import { SessionFinder, type Recipient } from "./Messages";
 import {
@@ -43,6 +44,7 @@ type Task = {
 };
 export type Mission = {
   schema: 1;
+  onDemand?: { chats: Seat[]; reviews: App[] };
   allow_corrections?: boolean;
   repeat_corrections?: boolean;
   allow_writes: boolean;
@@ -84,6 +86,8 @@ export type CoordinationAction =
       action: "begin_mission";
       target: Seat;
       chat_targets: Seat[];
+      standby: [Seat, number][];
+      repeat_reviews: App[];
       linked_targets: LinkedTarget[];
       allow_writes: boolean;
       manager_checks: string;
@@ -423,7 +427,9 @@ export function Coordination({
     [criteria, setCriteria] = useState(""),
     [limits, setLimits] = useState("");
   const [workers, select] = useState<Seat[]>([]),
-    [helpers, allow] = useState<LinkedTarget[]>([]);
+    [standby, defer] = useState<[Seat, number][]>([]),
+    [helpers, allow] = useState<LinkedTarget[]>([]),
+    [repeat, setRepeat] = useState<App[]>([]);
   const [corrections, setCorrections] = useState<
     "Off" | "Once" | "Until goal met"
   >("Off");
@@ -491,6 +497,12 @@ export function Coordination({
               </button>
             </form>
           ))}
+        {!!m.onDemand?.reviews.length && (
+          <small>
+            Fresh reviews ·{" "}
+            {m.onDemand.reviews.map((k) => agentName(room, k)).join(", ")}
+          </small>
+        )}
         {remaining
           .filter((p) => !m.people[seat(p)])
           .map((p) => (
@@ -508,7 +520,10 @@ export function Coordination({
                 })
               }
             >
-              Start {agentName(room, seat(p))} on this mission
+              {m.onDemand?.chats.includes(seat(p))
+                ? "On standby · Start "
+                : "Start "}
+              {agentName(room, seat(p))} now
             </button>
           ))}
         {Object.entries(m.people).map(
@@ -540,18 +555,28 @@ export function Coordination({
               (t) =>
                 t.linked &&
                 (t.correction?.delivery ?? t.id) === l.work?.current?.id,
-            ) && (
-              l.work.current.picked ? (
-                <div key={l.app}>
-                  <small>Grok Bot picked up{l.work.current.pickupSeconds != null ? " in " + l.work.current.pickupSeconds + "s" : ""} · Waiting for report</small>
-                  {(l.work.current.workingSeconds ?? 0) >= 60 && (
-                    <details>
-                      <summary>Report delayed · Follow up</summary>
-                      <BotPrompt disabled={disabled} prompt={`Check only your existing Agent Crew task ${l.work.current.id}. If still pending, finish the review now using the original connection. Report one short line or a blocker. No new task, files, edits or approval changes.`} />
-                    </details>
-                  )}
-                </div>
-              ) : <div key={l.app}>
+            ) &&
+            (l.work.current.picked ? (
+              <div key={l.app}>
+                <small>
+                  Grok Bot picked up
+                  {l.work.current.pickupSeconds != null
+                    ? " in " + l.work.current.pickupSeconds + "s"
+                    : ""}{" "}
+                  · Waiting for report
+                </small>
+                {(l.work.current.workingSeconds ?? 0) >= 60 && (
+                  <details>
+                    <summary>Report delayed · Follow up</summary>
+                    <BotPrompt
+                      disabled={disabled}
+                      prompt={`Check only your existing Agent Crew task ${l.work.current.id}. If still pending, finish the review now using the original connection. Report one short line or a blocker. No new task, files, edits or approval changes.`}
+                    />
+                  </details>
+                )}
+              </div>
+            ) : (
+              <div key={l.app}>
                 {l.botAutomatic && (
                   <small>
                     {l.work.current.wake === false
@@ -576,7 +601,7 @@ export function Coordination({
                   />
                 )}
               </div>
-            ),
+            )),
         )}
         <details>
           <summary>End mission</summary>
@@ -608,6 +633,20 @@ export function Coordination({
         (p) => seat(p) === k && p.connected && (!writes || !p.outdated),
       ),
     ) &&
+    standby.every(([k, since]) =>
+      remaining.some(
+        (p) =>
+          seat(p) === k &&
+          p.since === since &&
+          p.connected &&
+          (!writes || !p.outdated),
+      ),
+    ) &&
+    repeat.every(
+      (key) =>
+        helpers.some(([k]) => k === key) &&
+        room.links?.some((l) => l.app === key && l.automatic),
+    ) &&
     helpers.every(([key, rev]) =>
       linked.some(([k, r]) => key === k && rev === r),
     );
@@ -628,6 +667,8 @@ export function Coordination({
                 target: manager,
                 chat_targets: [manager, ...workers],
                 linked_targets: helpers,
+                standby,
+                repeat_reviews: repeat,
                 allow_writes: writes,
                 manager_checks: checks.trim(),
                 allow_corrections: corrections !== "Off" && helpers.length > 0,
@@ -640,7 +681,8 @@ export function Coordination({
             }}
           >
             <small>
-              {agentName(room, manager)} coordinates and reviews. You keep approvals.
+              {agentName(room, manager)} coordinates and reviews. You keep
+              approvals.
             </small>
             <label>
               Goal
@@ -678,7 +720,11 @@ export function Coordination({
                 value={checks}
                 onChange={(e) => setChecks(e.target.value)}
               />
-              {checks.trim() && <small>Uses existing approvals. File and test evidence required.</small>}
+              {checks.trim() && (
+                <small>
+                  Uses existing approvals. File and test evidence required.
+                </small>
+              )}
             </label>
             <label>
               <input
@@ -689,61 +735,118 @@ export function Coordination({
               Allow edit assignments
             </label>
             <fieldset>
-              <legend>Workers</legend>
+              <legend>Paired chats · start at least one worker now</legend>
               {remaining.map((p) => {
                 const k = seat(p);
+                const selected = workers.includes(k)
+                  ? "now"
+                  : standby.some(([id]) => id === k)
+                    ? "later"
+                    : "off";
                 return (
-                  <label key={k}>
-                    <input
-                      type="checkbox"
-                      checked={workers.includes(k)}
-                      disabled={!p.connected && !workers.includes(k)}
-                      onChange={(e) =>
-                        select(
-                          e.target.checked
-                            ? [...workers, k]
-                            : workers.filter((w) => w !== k),
-                        )
-                      }
-                    />
-                    {agentName(room, k)} · {p.outdated ? "Read only" : p.cwd}
+                  <label className="co-choice" key={k}>
+                    <span>
+                      {agentName(room, k)}
+                      <small>
+                        {p.connected ? p.cwd : "Disconnected"}
+                        {p.outdated && " · Read only"}
+                      </small>
+                    </span>
+                    <select
+                      aria-label={agentName(room, k) + " start"}
+                      value={selected}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        select([
+                          ...workers.filter((id) => id !== k),
+                          ...(mode === "now" ? [k] : []),
+                        ]);
+                        const later = standby.filter(([id]) => id !== k);
+                        if (mode === "later" && p.since != null)
+                          later.push([k, p.since]);
+                        defer(later);
+                      }}
+                    >
+                      <option value="off">Off</option>
+                      <option value="now" disabled={!p.connected}>
+                        Start now
+                      </option>
+                      <option
+                        value="later"
+                        disabled={!p.connected || p.since == null}
+                      >
+                        When needed
+                      </option>
+                    </select>
                   </label>
                 );
               })}
+              {!!standby.length && (
+                <small>
+                  {agentName(room, manager)} can start these chats after kickoff.
+                </small>
+              )}
             </fieldset>
             {!!linked.length && (
               <fieldset>
-                <legend>Optional reviews · one per app</legend>
+                <legend>Read-only reviews</legend>
                 {linked.map(([key, rev]) => {
                   const l = room.links!.find((l) => l.app === key)!;
+                  const fresh =
+                    l.automatic &&
+                    ["devin", "antigravity"].includes(appProvider(key));
+                  const selected = helpers.some(
+                    ([k, r]) => k === key && r === rev,
+                  );
                   return (
-                    <label key={key}>
-                      <input
-                        type="checkbox"
-                        checked={helpers.some(
-                          ([k, r]) => k === key && r === rev,
-                        )}
+                    <label className="co-choice" key={key}>
+                      <span>
+                        {agentName(room, key)}
+                        <small>
+                          {fresh
+                            ? "New local session"
+                            : l.botAutomatic
+                              ? "Automatic pickup"
+                              : l.botHandle
+                                ? "You send the draft"
+                                : "Manual pickup"}
+                        </small>
+                      </span>
+                      <select
+                        aria-label={agentName(room, key) + " reviews"}
+                        value={
+                          !selected
+                            ? "off"
+                            : repeat.includes(key)
+                              ? "repeat"
+                              : "once"
+                        }
                         onChange={(e) => {
-                          setCorrections("Off");
-                          allow([
-                            ...helpers.filter(([k]) => k !== key),
-                            ...(e.target.checked
-                              ? [[key, rev] as LinkedTarget]
-                              : []),
+                          const mode = e.target.value;
+                          const chosen = helpers.filter(([k]) => k !== key);
+                          if (mode !== "off") chosen.push([key, rev]);
+                          allow(chosen);
+                          setRepeat([
+                            ...repeat.filter((k) => k !== key),
+                            ...(mode === "repeat" && fresh ? [key] : []),
                           ]);
+                          setCorrections("Off");
                         }}
-                      />
-                      {agentName(room, key)} ·{" "}
-                      {l.automatic
-                        ? "New local session"
-                        : l.botAutomatic
-                          ? "Automatic pickup"
-                          : l.botHandle
-                            ? "You send the draft"
-                            : "Manual pickup"}
+                      >
+                        <option value="off">Off</option>
+                        <option value="once">One review</option>
+                        {fresh && <option value="repeat">As needed</option>}
+                      </select>
                     </label>
                   );
                 })}
+                {!!repeat.length && (
+                  <small>
+                    After accepting a review, {agentName(room, manager)} can
+                    open a fresh session for a different task. Up to 12 tasks
+                    across this mission.
+                  </small>
+                )}
                 {helpers.length > 0 && (
                   <fieldset className="co-policy">
                     <legend>Read-only corrections</legend>
@@ -764,17 +867,31 @@ export function Coordination({
                 )}
               </fieldset>
             )}
+            {(!!repeat.length || !!standby.length) && (
+              <small>Pausing, stopping or restarting clears on-demand starts.</small>
+            )}
             {helpers.some(
               ([key, rev]) => !linked.some(([k, r]) => key === k && rev === r),
             ) && (
-              <button type="button" className="act" onClick={() => allow([])}>
+              <button
+                type="button"
+                className="act"
+                onClick={() => {
+                  allow([]);
+                  setRepeat([]);
+                  setCorrections("Off");
+                }}
+              >
                 Connection changed · clear reviews
               </button>
             )}
             {writes &&
               (lead?.outdated ||
                 remaining.some(
-                  (p) => workers.includes(seat(p)) && p.outdated,
+                  (p) =>
+                    (workers.includes(seat(p)) ||
+                      standby.some(([k]) => k === seat(p))) &&
+                    p.outdated,
                 )) && (
                 <small>
                   Reload MCP for edit assignments or turn edits off.

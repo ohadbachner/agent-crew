@@ -53,7 +53,7 @@
 #ac-orbit .co-form legend {
   margin-bottom: 8px;
 }
-#ac-orbit .co-form input:not([type="checkbox"]) {
+#ac-orbit .co-form input:not([type="checkbox"], [type="radio"]) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -92,4 +92,42 @@
   align-items: center;
   gap: 5px;
   cursor: pointer;
+}
+#ac-orbit .co-form .co-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding-block: 5px;
+}
+#ac-orbit .co-choice span {
+  flex: 1 1 128px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ac-orbit .co-choice small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  opacity: 0.78;
+}
+#ac-orbit .co-form .co-choice select {
+  width: auto;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background-color: transparent;
+  border: 1px solid #8886;
+  border-radius: 7px;
+  min-width: 132px;
+  padding: 6px 8px;
+}
+
+#ac-orbit .co-form label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+#ac-orbit .co-form .co-policy input[type="radio"] {
+  width: auto;
+  margin: 0;
 }

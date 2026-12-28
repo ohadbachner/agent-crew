@@ -62,12 +62,12 @@ impl Room {
     }
 
     // Only a collected Start work request can reach this.
-    pub(super) fn join_team(&mut self, who: &str, entry: u64) {
+    pub(super) fn join_team(&mut self, who: &str, entry: u64, reset_budget: bool) {
         let team = self.team.get_or_insert_default();
         if matches!(team.state(), "finished" | "stopped") {
             *team = Team::default();
         }
-        if team.parts.iter().all(|p| p.entry < entry) {
+        if reset_budget && team.parts.iter().all(|p| p.entry < entry) {
             team.used = 0;
         }
         team.parts.retain(|p| p.name != who);

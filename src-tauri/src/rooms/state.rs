@@ -76,6 +76,10 @@ pub struct Action {
     pub linked_targets: Vec<(String, String)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) chat_targets: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) standby: Vec<(String, u64)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) repeat_reviews: Vec<String>,
     #[serde(default)]
     pub(super) allow_writes: bool,
     #[serde(default)]
@@ -1872,6 +1876,9 @@ impl Room {
         value["coordinator"] = json!(self.coordinator());
         value["conflicts"] = json!(self.conflicts());
         value["pendingStarts"] = self.start_snapshot();
+        if let Some(m) = self.mission.as_ref().filter(|m| m.active()) {
+            value["mission"]["onDemand"] = m.on_demand(self);
+        }
         value["mergeRequests"] = Value::Array(self.merge_views(true));
         value["pending"] = json!(self.pending());
         value["team"] = json!(self.team.as_ref().map(Team::view));

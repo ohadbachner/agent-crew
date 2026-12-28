@@ -1,5 +1,6 @@
-//! User-started work is not an MCP action. Only the trusted window can create
-//! a request. The native inbox receives an opaque receipt, never task prose.
+//! Only the trusted window authorizes a start. A mission manager can trigger
+//! a preselected standby chat once with the owner's original request.
+//! The native inbox receives an opaque receipt, never task prose.
 //! Each selected live session can collect its own request once. Saved tasks,
 //! chat messages, peer assignments and screenshots cannot mint a receipt.
 use super::state::{clean, Outcome, Room};
@@ -16,6 +17,7 @@ pub(super) struct Start {
     pub entry: u64,
     pub issued: Instant,
     pub batch: u64,
+    pub(super) standby: bool,
     pub replacement_writer: Option<i32>,
     pub receipt: String,
     text: String,
@@ -138,6 +140,7 @@ impl Room {
                 entry: n.entry,
                 issued: Instant::now(),
                 batch: n.entry,
+                standby: false,
                 replacement_writer: None,
                 receipt,
                 text: text.to_owned(),
@@ -222,6 +225,10 @@ impl Room {
                     && s.issued.elapsed() < PICKUP_TTL
             })
             .ok_or(GONE)?;
+        if self.starts[i].standby {
+            self.can_exchange()?;
+            if !self.coordinating() { return Err(GONE); }
+        }
         let start = self.starts.remove(i);
         let entry = self
             .entries
@@ -246,7 +253,7 @@ impl Room {
         member.tests.clear();
         let name = member.name.clone();
         entry.fetched_by.push(name.clone());
-        self.join_team(&name, start.entry);
+        self.join_team(&name, start.entry, !start.standby);
         let scoped = self
             .mission
             .as_mut()
@@ -263,7 +270,7 @@ impl Room {
             json!({
                 "room":self.id, "plan":self.plan,
                 "userTask":{"id":start.entry, "for":name, "target":start.target,
-                    "text":start.text, "source":"Start work in the local Agent Crew window"},
+                    "text":start.text, "source":if start.standby { "Owner-selected standby chat activated by the mission manager" } else { "Start work in the local Agent Crew window" }},
                 "team":self.team.as_ref().map(super::team::Team::view),
                 "guidance":guidance
             }),

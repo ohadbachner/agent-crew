@@ -51,7 +51,7 @@ export function Manage({branch,back,add,edit,groups,select,childrenOfCrew,inbox,
         choose={target=>void post(room,{action:"set_lead",target,reply_to:members.find(m=>m.name===target)?.since})}/></div>}
       {parentOnly && (pending||room.delegate) && <div className="cm-inside"><small>{pending?"Close open requests before changing managers.":"Changing managers turns off delegated assignments."}</small></div>}
     </div>
-    {parentOnly&&!room.chat_only&&!waiting&&<Coordination key={JSON.stringify([room.id,room.coordinator,room.members.map(m=>m.id),room.mission?.id])} branch={branch} post={post} disabled={disabled}/>}
+    {parentOnly&&!room.chat_only&&!waiting&&<Coordination key={JSON.stringify([room.id,room.coordinator,room.members.map(m=>[m.id,m.since]),room.mission?.id,room.mission?.state])} branch={branch} post={post} disabled={disabled}/>}
     <div className="spread"><h2>Agents <small>{people.length}</small></h2>
       <button className="act" onClick={add} disabled={disabled}><Icon name="plus" size={14}/>Add agent</button></div>
     <div className="cm-list">

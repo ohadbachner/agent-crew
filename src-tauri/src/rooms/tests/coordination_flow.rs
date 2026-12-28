@@ -834,3 +834,333 @@ fn grok_review_requests_direct_finish_and_one_pickup() {
     rooms.0[0].finish_link_work(0, id, "Direct reply").unwrap();
     assert_eq!(record(&rooms)["tasks"][0]["state"], "review");
 }
+
+#[test]
+fn manager_recruits_only_the_selected_chat_then_assigns_after_checkpoint() {
+    let (mut rooms, worker, manager) = paired();
+    let (extra, name) = helper(&mut rooms, "second");
+    let since = rooms.0[0]
+        .members
+        .iter()
+        .find(|m| m.name == name)
+        .unwrap()
+        .since;
+    let mut start = begin();
+    start.standby.push((name.clone(), since));
+    assert_eq!(kickoff(&mut rooms, start).len(), 2);
+    assert!(!rooms.0[0].working(&name));
+    assert_eq!(
+        rooms.0[0].mission_view("claude")["availableChats"],
+        json!([name])
+    );
+    assert_eq!(
+        rooms.0[0].mission_view("codex")["availableChats"],
+        json!([])
+    );
+    let request = json!({"op":"recruit","owner":name});
+    for bad in [
+        json!({"op":"recruit","owner":"codex"}),
+        json!({"op":"recruit","owner":"claude-3"}),
+        json!({"op":"recruit","owner":name,"revision":1}),
+        json!({"op":"recruit","owner":name,"goal":"new instructions"}),
+        json!({"op":"recruit","owner":name,"write":true}),
+    ] {
+        assert!(send(&mut rooms, &manager, bad).is_err());
+    }
+    assert!(send(&mut rooms, &worker, request.clone()).is_err());
+    let notices = send(&mut rooms, &manager, request.clone()).unwrap().1;
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].target == extra);
+    assert_eq!(
+        rooms.0[0].mission_view("claude")["availableChats"],
+        json!([])
+    );
+    assert!(send(&mut rooms, &manager, request).is_err());
+    let mut task = assign();
+    task["owner"] = json!(name);
+    assert!(send(&mut rooms, &manager, task.clone()).is_err());
+    assert!(rooms
+        .process(&worker, "wrong".into(), pickup(&notices[0]))
+        .is_err());
+    let used = rooms.0[0].team.as_ref().unwrap().used;
+    assert!(used > 0);
+    rooms.0[0].team.as_mut().unwrap().used = team::MAX_EXCHANGES;
+    assert!(rooms
+        .process(&extra, "blocked-at-limit".into(), pickup(&notices[0]))
+        .is_err());
+    rooms.0[0].team.as_mut().unwrap().used = used;
+    let receipt = rooms
+        .process(&extra, "take".into(), pickup(&notices[0]))
+        .unwrap()
+        .0;
+    assert_eq!(rooms.0[0].team.as_ref().unwrap().used, used);
+    assert!(receipt["userTask"]["source"]
+        .as_str()
+        .unwrap()
+        .contains("standby"));
+    assert!(receipt["userTask"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Validate payment"));
+    assert!(rooms
+        .process(&extra, "replay".into(), pickup(&notices[0]))
+        .is_err());
+    assert!(send(&mut rooms, &manager, task.clone()).is_err());
+    send(&mut rooms,&extra,json!({"op":"checkpoint","summary":"Ready","dirty":false,"repo":"project","base":"1234","branch":"extra"})).unwrap();
+    let notices = send(&mut rooms, &manager, task).unwrap().1;
+    assert!(notices.len() == 1 && notices[0].target == extra);
+    let id = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+    send(&mut rooms, &extra, op("ack", id)).unwrap();
+    assert_eq!(record(&rooms)["tasks"][0]["state"], "received");
+    assert!(!rooms.0[0].delegate && rooms.0[0].agent_starts.is_none());
+}
+
+#[test]
+fn standby_is_bound_to_this_chat_and_uninterrupted_mission() {
+    for mode in ["pause", "replace", "stop", "restart", "limit"] {
+        let (mut rooms, _, manager) = paired();
+        let (_, name) = helper(&mut rooms, "second");
+        let since = rooms.0[0]
+            .members
+            .iter()
+            .find(|m| m.name == name)
+            .unwrap()
+            .since;
+        let id = rooms.0[0].id.clone();
+        rooms.0[0].lead = Some("claude".into());
+        for bad in [
+            vec![(name.clone(), since + 1)],
+            vec![(name.clone(), since); 2],
+            vec![("codex".into(), 0)],
+        ] {
+            assert!(rooms
+                .human(
+                    &id,
+                    Action {
+                        standby: bad,
+                        ..begin()
+                    }
+                )
+                .is_err());
+        }
+        kickoff(
+            &mut rooms,
+            Action {
+                standby: vec![(name.clone(), since)],
+                ..begin()
+            },
+        );
+        let dir = Folder::new();
+        match mode {
+            "pause" => {
+                rooms.human(&id, window("pause")).unwrap();
+                assert_eq!(record(&rooms)["onDemand"]["chats"], json!([]));
+            }
+            "stop" => {
+                rooms.human(&id, window("stop_work")).unwrap();
+                assert_eq!(record(&rooms)["onDemand"]["chats"], json!([]));
+            }
+            "replace" => {
+                rooms.0[0]
+                    .members
+                    .iter_mut()
+                    .find(|m| m.name == name)
+                    .unwrap()
+                    .since += 1
+            }
+            "limit" => rooms.0[0].team.as_mut().unwrap().used = team::MAX_EXCHANGES,
+            _ => {
+                let mut store = Rooms::open(dir.file());
+                store.0 = rooms.0;
+                store.save();
+                rooms = Rooms::open(dir.file());
+                assert_eq!(record(&rooms)["onDemand"]["chats"], json!([]));
+            }
+        }
+        assert!(send(&mut rooms, &manager, json!({"op":"recruit","owner":name})).is_err());
+        assert!(record(&rooms)["people"].get(&name).is_none());
+    }
+}
+
+fn reviews(app: &str, repeat: bool, corrections: bool) -> (Rooms, Chat, Chat) {
+    let (mut rooms, worker, manager) = paired();
+    rooms.0[0].edit_link(app, true).unwrap();
+    let link = &mut rooms.0[0].links[0];
+    link.switch_runner(Some("/tmp".into()));
+    let mut start = begin();
+    start.allow_corrections = corrections;
+    start
+        .linked_targets
+        .push((app.into(), link.work.revision.clone().unwrap()));
+    if repeat {
+        start.repeat_reviews.push(app.into());
+    }
+    kickoff(&mut rooms, start);
+    (rooms, worker, manager)
+}
+fn review(app: &str, n: usize) -> Value {
+    json!({"op":"assist","owner":app,"goal":format!("Review item {n}"),"acceptance":"42"})
+}
+
+#[test]
+fn distinct_reviews_launch_once_each_only_after_acceptance() {
+    for app in ["devin", "antigravity"] {
+        let (mut rooms, worker, manager) = reviews(app, true, false);
+        for n in 0..3 {
+            let rev = record(&rooms)["revision"].clone();
+            assert!(send(&mut rooms, &worker, review(app, n)).is_err());
+            let mut forged = review(app, n);
+            forged["write"] = json!(true);
+            assert!(send(&mut rooms, &manager, forged).is_err());
+            send(&mut rooms, &manager, review(app, n)).unwrap();
+            let id = record(&rooms)["tasks"][n]["id"].as_u64().unwrap();
+            assert_eq!(automatic::agent_jobs(&mut rooms, &manager).len(), 1);
+            assert!(automatic::agent_jobs(&mut rooms, &manager).is_empty());
+            assert!(send(&mut rooms, &manager, review(app, n + 1)).is_err());
+            let task = rooms.0[0].pickup_link_work(0, id).unwrap();
+            assert!(task["userTask"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Read-only review"));
+            rooms.0[0].finish_link_work(0, id, "proof").unwrap();
+            assert!(send(&mut rooms, &manager, review(app, n + 1)).is_err());
+            assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+            send(&mut rooms, &manager, op("accept", id)).unwrap();
+            assert_eq!(
+                rooms.0[0].mission_view("claude")["availableHelpers"],
+                json!([app])
+            );
+            assert!(send(&mut rooms, &manager, review(app, n)).is_err());
+            let mut stale = review(app, n + 1);
+            stale["revision"] = rev;
+            assert!(send(&mut rooms, &manager, stale).is_err());
+        }
+        assert_eq!(record(&rooms)["tasks"].as_array().unwrap().len(), 3);
+        assert!(rooms.0[0].agent_starts.is_none() && !rooms.0[0].delegate);
+    }
+}
+
+#[test]
+fn no_new_review_without_continuous_authority() {
+    for mode in [
+        "default",
+        "replace",
+        "stop",
+        "restart",
+        "failure",
+        "interrupted",
+    ] {
+        let (mut rooms, _, manager) = reviews("devin", mode != "default", false);
+        send(&mut rooms, &manager, review("devin", 0)).unwrap();
+        let id = rooms.0[0].links[0].work.entry().unwrap();
+        rooms.0[0].pickup_link_work(0, id).unwrap();
+        if mode == "failure" {
+            rooms.0[0].end_link_work(0, "interrupted");
+            send(
+                &mut rooms,
+                &manager,
+                json!({"op":"resolve","task":id,"summary":"Alternate","evidence":"42"}),
+            )
+            .unwrap();
+        } else {
+            rooms.0[0].finish_link_work(0, id, "42").unwrap();
+            if mode == "replace" {
+                rooms.0[0].links[0].switch_runner(Some("/tmp".into()));
+            }
+            if mode == "interrupted" {
+                rooms.0[0].cancel_support();
+            }
+            send(&mut rooms, &manager, op("accept", id)).unwrap();
+        }
+        let dir = Folder::new();
+        if mode == "restart" {
+            let mut store = Rooms::open(dir.file());
+            store.0 = rooms.0;
+            store.save();
+            rooms = Rooms::open(dir.file());
+            assert_eq!(record(&rooms)["onDemand"]["reviews"], json!([]));
+        }
+        if mode == "stop" {
+            let key = rooms.0[0].id.clone();
+            rooms.human(&key, window("stop_work")).unwrap();
+        }
+        assert!(
+            send(&mut rooms, &manager, review("devin", 1)).is_err(),
+            "{mode}"
+        );
+        assert!(rooms.0[0].links[0].work.entry().is_none());
+    }
+}
+
+#[test]
+fn fresh_review_never_inherits_a_task_approval_or_a_correction() {
+    let (mut rooms, _, manager) = reviews("devin", true, true);
+    send(&mut rooms, &manager, review("devin", 0)).unwrap();
+    let r = &mut rooms.0[0];
+    let id = r.links[0].work.entry().unwrap();
+    r.pickup_link_work(0, id).unwrap();
+    let prompt = automatic::Permission::new("Fixture request".into());
+    let decision = Action {
+        action: "allow_link_task".into(),
+        target: "devin".into(),
+        reply_to: Some(id),
+        code: prompt.visible().unwrap()["token"].as_str().unwrap().into(),
+        ..Default::default()
+    };
+    r.links[0].work.permission = Some(prompt);
+    r.decide_automatic(&decision).unwrap();
+    assert!(r.links[0].work.allowance.is_some());
+    r.finish_link_work(0, id, "41").unwrap();
+    send(&mut rooms, &manager, op("revise", id)).unwrap();
+    let r = &mut rooms.0[0];
+    assert!(r.links[0].work.allowance.is_none());
+    let correction = r.links[0].work.entry().unwrap();
+    r.pickup_link_work(0, correction).unwrap();
+    r.finish_link_work(0, correction, "42").unwrap();
+    assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+    send(&mut rooms, &manager, op("accept", id)).unwrap();
+    send(&mut rooms, &manager, review("devin", 1)).unwrap();
+    let r = &mut rooms.0[0];
+    let next = r.links[0].work.entry().unwrap();
+    assert!(next > correction);
+    r.pickup_link_work(0, next).unwrap();
+    assert!(r.links[0].work.allowance.is_none());
+    assert!(r.links[0].work.permission.is_none());
+    r.links[0].work.permission = Some(automatic::Permission::new("New request".into()));
+    assert!(r.decide_automatic(&decision).is_err());
+    assert!(r
+        .decide_automatic(&Action {
+            reply_to: Some(next),
+            ..decision
+        })
+        .is_err());
+    assert!(r.links[0].work.allowance.is_none());
+    let m = record(&rooms);
+    assert!(m["tasks"][0]["correction"].is_object());
+    assert!(m["tasks"][1]["correction"].is_null());
+}
+
+#[test]
+fn fresh_reviews_reject_unselected_manual_and_bot_seats() {
+    for app in ["devin", "grokbot", "cursor"] {
+        let (mut rooms, _, _) = paired();
+        let room = &mut rooms.0[0];
+        room.lead = Some("claude".into());
+        room.edit_link(app, true).unwrap();
+        let link = &mut room.links[0];
+        link.switch_runner(Some("/tmp".into()));
+        let mut start = begin();
+        start.repeat_reviews = vec![app.into()];
+        let revision = link.work.revision.clone().unwrap();
+        assert!(room.begin_mission(&start).is_err());
+        start.linked_targets.push((app.into(), revision));
+        if app == "devin" {
+            start.repeat_reviews.push(app.into());
+            assert!(room.begin_mission(&start).is_err());
+            start.repeat_reviews.pop();
+            room.links[0].switch_runner(None);
+        }
+        assert!(room.begin_mission(&start).is_err());
+        assert!(room.mission.is_none() && room.starts.is_empty());
+    }
+}

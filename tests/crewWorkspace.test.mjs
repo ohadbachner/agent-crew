@@ -207,8 +207,8 @@ test("mission evidence stays with its subcrew, parent and selected workspace", a
     renderToStaticMarkup(createElement(component, { branch, disabled: false }));
   const form = render(Coordination, parent);
   assert.match(form, /Claude Code coordinates and reviews/);
-  assert.match(form, /Codex · \/a/);
-  assert.doesNotMatch(form, /Claude Code · \/a/);
+  assert.match(form, /Codex<small>\/a<\/small><\/span><select aria-label="Codex start"/);
+  assert.doesNotMatch(form, /Claude Code start|Claude Code<small>\/a/);
   assert.match(form, /Allow edit assignments/);
   assert.match(
     renderToStaticMarkup(createElement(WorkspaceChat, { member: room.members[0] })),
@@ -365,4 +365,30 @@ test("mission correction totals follow the selected subcrew", async () => {
   rows[0].correction = undefined;
   assert.doesNotMatch(summary(first), /correction/);
   assert.match(summary(parent), /1\/3 accepted · 6 corrections/);
+});
+
+test("Manage offers standby only for paired chats and fresh reviews only for local runners", async () => {
+  const { Coordination } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("standby");
+  room.coordinator = "claude";
+  room.members.forEach(m => m.connected = true);
+  room.members.push({...room.members[0], id: "second", name: "codex-2", since: 11});
+  room.links = ["devin", "antigravity", "devin-2", "grokbot", "cursor"].map(app => ({
+    app, status: "linked", automatic: ["devin","devin-2","antigravity"].includes(app),
+    botAutomatic: app === "grokbot", work: { revision: app }
+  }));
+  const view = () => renderToStaticMarkup(createElement(Coordination, {branch:{room}}));
+  const html = view();
+  assert.equal(html.match(/When needed/g)?.length, 2);
+  assert.equal(html.match(/As needed/g)?.length, 3);
+  assert.equal(html.match(/selected="">Off/g)?.length, 7);
+  assert.doesNotMatch(html, /Claude Code start/);
+  room.mission = {
+    id: 1, state: "active", manager: "claude", people: {codex:{received:true},claude:{received:true}},
+    goal: "Verify", tasks: [], onDemand: {chats:["codex-2"], reviews:["devin"]}
+  };
+  assert.match(view(), /On standby · Start Codex 2 now/);
+  assert.match(view(), /Fresh reviews · Devin/);
+  delete room.mission.onDemand;
+  assert.doesNotMatch(view(), /On standby|Fresh reviews/);
 });

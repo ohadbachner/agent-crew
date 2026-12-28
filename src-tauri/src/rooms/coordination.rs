@@ -19,6 +19,7 @@ const PROTOCOL: &str = concat!(
     "Example text: {\"op\":\"ack\",\"task\":23,\"revision\":23}. Task actions need task ID and current task revision. ",
     "Worker: ack, report (summary, evidence, next, and for edits artifact relative path and version), block or ask (summary and next). ",
     "Manager: answer, revise, escalate or accept (summary), retry. Use assist with mission revision, owner from availableHelpers, goal and acceptance for one review. ",
+    "Manager: if needed, recruit with owner from availableChats and current mission revision only. Wait for that chat to checkpoint, then assign. For a distinct review use assist only when the app appears in availableHelpers. Never use a new task to bypass corrections. ",
     "To return a linked report, use revise with task, current task revision and a concise correction in summary only when task is in correctableTasks. Wait for fresh evidence. When record.repeat_corrections is true, keep returning incomplete work to the same reviewer until verified against the goal. Recheck correctableTasks each round. Escalate genuine blockers. ",
     "Resolve interrupted linked work with resolve (summary and alternate evidence). Complete with complete (mission revision, summary, evidence and, across repos, integration test result in integration). ",
     "If record.manager_checks is present, manager must inspect the specified files and run only the named checks under normal native approvals. On complete also supply artifact (relative file), version (reviewed revision), integration (test result). If blocked, do not complete. ",
@@ -52,6 +53,12 @@ pub(super) struct Mission {
     // Opaque connection revisions are a one-mission allowance, never restored.
     #[serde(skip)]
     permits: BTreeMap<String, String>,
+    // Owner selections last only for this uninterrupted mission. Neither the
+    // serialized mission nor any agent-supplied field can recreate a grant.
+    #[serde(skip)]
+    standby: BTreeMap<String, (u64, Chat)>,
+    #[serde(skip)]
+    repeat_reviews: Vec<String>,
     state: String,
     result: String,
 }
@@ -109,7 +116,7 @@ struct Task {
     next: String,
     review: String,
 }
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 struct Command {
     op: String,
@@ -341,9 +348,12 @@ impl Mission {
     }
     fn can_return(&self, t: &Task, room: &Room) -> bool {
         self.allow_corrections
-            && t.linked
-            && t.state == "review"
             && (self.repeat_corrections || t.correction.is_none())
+            && self.current_review(t, room)
+    }
+    fn current_review(&self, t: &Task, room: &Room) -> bool {
+        t.linked
+            && t.state == "review"
             && t.return_slot.is_some()
             && room.links.iter().any(|l| {
                 l.is(&t.owner)
@@ -504,14 +514,31 @@ impl Mission {
         }
         steps
     }
-    fn apply(
-        &mut self,
-        who: &str,
-        c: Command,
-        id: u64,
-        room: &Room,
-    ) -> Result<(String, String), &'static str> {
-        let manager = who == self.manager;
+    fn can_recruit(&self, name: &str, room: &Room) -> bool {
+        self.people.len() < 8
+            && self.tasks.len() < LIMIT
+            && !self.participant(name)
+            && self.standby.get(name).is_some_and(|(since, chat)| {
+                room.members.iter().any(|m| {
+                    m.name == name
+                        && m.since == *since
+                        && m.chat == *chat
+                        && m.connected
+                        && (!self.allow_writes || !m.outdated)
+                })
+            })
+    }
+
+    pub(super) fn on_demand(&self, room: &Room) -> Value {
+        let chats: Vec<_> = self
+            .standby
+            .keys()
+            .filter(|name| self.can_recruit(name, room))
+            .collect();
+        json!({"chats":chats, "reviews":self.repeat_reviews})
+    }
+
+    fn actor(&self, who: &str, room: &Room) -> Result<&Participant, &'static str> {
         let me = self
             .people
             .get(who)
@@ -530,6 +557,18 @@ impl Mission {
         {
             return Err(DENIED);
         }
+        Ok(me)
+    }
+
+    fn apply(
+        &mut self,
+        who: &str,
+        c: Command,
+        id: u64,
+        room: &Room,
+    ) -> Result<(String, String), &'static str> {
+        let manager = who == self.manager;
+        let me = self.actor(who, room)?;
         if !optional(&c.stage, 64)
             || !optional(&c.interface, 160)
             || !optional(&c.integration, 320)
@@ -553,6 +592,13 @@ impl Mission {
                 return Err(INVALID);
             }
             let permit = self.permits.remove(&c.owner).ok_or(DENIED)?;
+            if self.tasks.iter().any(|t| {
+                t.linked
+                    && t.owner == c.owner
+                    && (t.state != "accepted" || t.goal.trim().eq_ignore_ascii_case(c.goal.trim()))
+            }) {
+                return Err(INVALID);
+            }
             let l = room
                 .links
                 .iter()
@@ -792,6 +838,23 @@ impl Mission {
                     self.revision = id;
                     return Ok((String::new(), prompt));
                 }
+                // Only acceptance of actual evidence from the same live slot
+                // can make it available for another distinct review.
+                let prior = &self.tasks[i];
+                if manager
+                    && c.op == "accept"
+                    && self.repeat_reviews.contains(&prior.owner)
+                    && self.current_review(prior, room)
+                    && self.tasks.len() < LIMIT
+                    && room
+                        .links
+                        .iter()
+                        .any(|l| l.is(&prior.owner) && l.automatic())
+                {
+                    if let Some(slot) = &prior.return_slot {
+                        self.permits.insert(prior.owner.clone(), slot.clone());
+                    }
+                }
                 let t = &mut self.tasks[i];
                 if t.linked && !matches!(c.op.as_str(), "accept" | "resolve" | "escalate") {
                     return Err(DENIED);
@@ -871,6 +934,8 @@ impl Room {
     pub(super) fn cancel_support(&mut self) {
         if let Some(m) = &mut self.mission {
             m.permits.clear();
+            m.standby.clear();
+            m.repeat_reviews.clear();
             for t in &mut m.tasks {
                 t.return_slot = None;
             }
@@ -984,6 +1049,30 @@ impl Room {
                 },
             );
         }
+        let mut standby = BTreeMap::new();
+        if people.len() + a.standby.len() > 8 {
+            return Err(INVALID);
+        }
+        for (name, since) in &a.standby {
+            let member = self
+                .members
+                .iter()
+                .find(|m| {
+                    m.name == *name
+                        && m.since == *since
+                        && m.connected
+                        && (!a.allow_writes || !m.outdated)
+                })
+                .ok_or(STALE)?;
+            workspace(&member.chat.session.cwd)?;
+            if people.contains_key(name)
+                || standby
+                    .insert(name.clone(), (*since, member.chat.clone()))
+                    .is_some()
+            {
+                return Err(INVALID);
+            }
+        }
         let mut helpers = BTreeMap::new();
         let mut permits = BTreeMap::new();
         for (key, revision) in &a.linked_targets {
@@ -1003,7 +1092,24 @@ impl Room {
             }
             permits.insert(key.clone(), revision.clone());
         }
+        for (i, name) in a.repeat_reviews.iter().enumerate() {
+            if !permits.contains_key(name)
+                || a.repeat_reviews[..i].contains(name)
+                || !self.links.iter().any(|l| {
+                    l.is(name)
+                        && l.automatic()
+                        && matches!(
+                            l.seat.app.provider(),
+                            links::App::Devin | links::App::Antigravity
+                        )
+                })
+            {
+                return Err(INVALID);
+            }
+        }
         staged.mission = Some(Mission {
+            standby,
+            repeat_reviews: a.repeat_reviews.clone(),
             helpers,
             permits,
             schema: 1,
@@ -1100,6 +1206,7 @@ impl Room {
         );
         let outcome = self.start_work(&request)?;
         let m = self.mission.as_mut().unwrap();
+        m.standby.remove(&a.target);
         m.people.insert(a.target.clone(), p);
         m.revision = start;
         Ok(outcome)
@@ -1178,11 +1285,18 @@ impl Room {
         };
         let active =
             m.active() && self.working(who) && !self.paused && self.coordinates(&m.manager);
+        let chats = if active && who == m.manager && m.ready(who) && self.can_exchange().is_ok() {
+            m.on_demand(self)["chats"].clone()
+        } else {
+            json!([])
+        };
         let helpers: Vec<_> = m
             .permits
             .iter()
             .filter_map(|(key, rev)| {
                 (active
+                    && m.tasks.len() < LIMIT
+                    && self.can_exchange().is_ok()
                     && who == m.manager
                     && self.links.iter().any(|l| {
                         l.is(key)
@@ -1202,7 +1316,7 @@ impl Room {
             .map(|t| t.id)
             .collect();
         json!({"record":m,"skill":m.role(who),"protocol":PROTOCOL, "correctableTasks":correctable,
-            "availableHelpers":helpers, "nextActions":if active{m.actionable(who)}else{vec![]},
+            "availableChats":chats,"availableHelpers":helpers, "nextActions":if active{m.actionable(who)}else{vec![]},
             "active":active,
             "subcrews":self.subcrews.iter().filter(|g|!g.done).collect::<Vec<_>>()})
     }
@@ -1218,6 +1332,43 @@ impl Room {
             .filter(|m| Some(m.id) == a.reply_to)
             .ok_or(STALE)?;
         let c: Command = serde_json::from_str(&a.text).map_err(|_| INVALID)?;
+        if c.op == "recruit" {
+            m.actor(who, self)?;
+            if who != m.manager
+                || c.revision != m.revision
+                || !m.ready(who)
+                || !m.can_recruit(&c.owner, self)
+                || c != (Command {
+                    op: "recruit".into(),
+                    owner: c.owner.clone(),
+                    revision: m.revision,
+                    ..Default::default()
+                })
+            {
+                return Err(DENIED);
+            }
+            // Reuse only the original owner goal. No manager text enters the
+            // one-time start. Assignment still requires a fresh checkpoint.
+            let (_, notices) = self.extend_mission(&Action {
+                target: c.owner,
+                reply_to: Some(m.id),
+                ..Default::default()
+            })?;
+            let [notice] = notices.as_slice() else {
+                return Err(STALE);
+            };
+            let start = self
+                .starts
+                .iter_mut()
+                .find(|s| s.entry == notice.entry && s.chat == notice.target)
+                .ok_or(STALE)?;
+            start.standby = true;
+            self.count_exchange();
+            return Ok((
+                json!({"room":self.id,"mission":self.mission_view(who)}),
+                notices,
+            ));
+        }
         let accepted = matches!(c.op.as_str(), "accept" | "resolve").then_some(c.task);
         let (to, label) = m.apply(who, c, self.next_entry(), self)?;
         if to.is_empty() {
@@ -1232,7 +1383,9 @@ impl Room {
                 .position(|l| l.is(&t.owner))
                 .ok_or(STALE)?;
             self.issue_link_work(i, who, &label);
-            if m.allow_corrections && (m.repeat_corrections || t.correction.is_none()) {
+            if m.repeat_reviews.contains(&t.owner)
+                || (m.allow_corrections && (m.repeat_corrections || t.correction.is_none()))
+            {
                 t.return_slot = self.links[i].work.revision.clone();
             }
             self.mission = Some(m);
