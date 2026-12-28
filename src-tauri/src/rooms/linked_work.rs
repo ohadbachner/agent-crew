@@ -277,8 +277,11 @@ impl Room {
             }
             work.permission = None;
             work.allowance = None;
-            work.revision = None;
+            let before = work.revision.take();
             work.ready();
+            if let Some(m) = &mut self.mission {
+                m.rotate_return(task.id, before, work.revision.clone());
+            }
         }
     }
 

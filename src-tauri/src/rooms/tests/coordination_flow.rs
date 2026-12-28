@@ -538,3 +538,119 @@ fn cached_transport_only_for_owner_started_read_only_tasks() {
     assert!(send(&mut rooms, &worker, job.clone()).is_err());
     send(&mut rooms, &manager, job).unwrap();
 }
+
+fn linked_return_fixture(enabled: bool, app: &str) -> (Rooms, Chat, Chat, u64) {
+    let (mut rooms, worker, manager) = paired();
+    rooms.0[0].edit_link(app, true).unwrap();
+    let link = &mut rooms.0[0].links[0];
+    // Simulate availability without a provider, secret or webhook.
+    link.switch_runner(Some("/tmp".into()));
+    let mut start = begin();
+    start.allow_corrections = enabled;
+    start
+        .linked_targets
+        .push((app.into(), link.work.revision.clone().unwrap()));
+    kickoff(&mut rooms, start);
+    send(
+        &mut rooms,
+        &manager,
+        json!({"op":"assist","owner":app,"goal":"Calculate","acceptance":"42"}),
+    )
+    .unwrap();
+    let id = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+    (rooms, worker, manager, id)
+}
+
+#[test]
+fn one_return_keeps_logical_task_and_new_delivery_separate() {
+    let (mut rooms, worker, manager, id) = linked_return_fixture(true, "devin");
+    assert_eq!(automatic::agent_jobs(&mut rooms, &manager).len(), 1);
+    rooms.0[0].pickup_link_work(0, id).unwrap();
+    rooms.0[0].finish_link_work(0, id, "bad sum").unwrap();
+    // The returned task need not be the most recently assigned one.
+    send(&mut rooms, &manager, assign()).unwrap();
+    let fix = json!({"op":"revise","task":id,"revision":id,"summary":"Show six sevens"});
+    assert!(send(&mut rooms, &worker, fix.clone()).is_err());
+    assert_eq!(
+        rooms.0[0].mission_view("claude")["correctableTasks"],
+        json!([id])
+    );
+    send(&mut rooms, &manager, fix.clone()).unwrap();
+    assert!(send(&mut rooms, &manager, fix).is_err());
+    assert_eq!(automatic::agent_jobs(&mut rooms, &manager).len(), 1);
+    assert!(automatic::agent_jobs(&mut rooms, &manager).is_empty());
+    let t = record(&rooms)["tasks"][0].clone();
+    let fresh = t["correction"]["delivery"].as_u64().unwrap();
+    assert!(fresh > id);
+    assert_eq!(t["correction"]["previous"], "Devin · bad sum");
+    assert_eq!(t["evidence"], "");
+    assert!(rooms.0[0].pickup_link_work(0, id).is_err());
+    assert!(send(&mut rooms, &manager, op("accept", id)).is_err());
+    let pickup = rooms.0[0].pickup_link_work(0, fresh).unwrap();
+    let text = pickup["userTask"]["text"].as_str().unwrap();
+    for required in ["Show six sevens", "Calculate", "42", "No deployment"] {
+        assert!(text.contains(required));
+    }
+    assert!(rooms.0[0].finish_link_work(0, id, "late").is_err());
+    rooms.0[0]
+        .finish_link_work(0, fresh, "7+7+7+7+7+7=42")
+        .unwrap();
+    assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+    send(&mut rooms, &manager, op("accept", id)).unwrap();
+    assert_eq!(record(&rooms)["tasks"][0]["state"], "accepted");
+    assert!(record(&rooms)["tasks"][0]["evidence"]
+        .as_str()
+        .unwrap()
+        .contains("=42"));
+    let dir = Folder::new();
+    let mut store = Rooms::open(dir.file());
+    store.0 = rooms.0;
+    store.save();
+    let restored = Rooms::open(dir.file());
+    assert_eq!(record(&restored)["tasks"][0]["correction"], t["correction"]);
+}
+
+#[test]
+fn no_return_without_grant_or_after_connection_change() {
+    for enabled in [true, false] {
+        let (mut rooms, _, manager, id) = linked_return_fixture(enabled, "devin");
+        rooms.0[0].pickup_link_work(0, id).unwrap();
+        rooms.0[0].finish_link_work(0, id, "incomplete").unwrap();
+        if enabled {
+            rooms.0[0].links[0].switch_runner(Some("/tmp".into()));
+        }
+        assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+        assert!(rooms.0[0].links[0].work.entry().is_none());
+        send(&mut rooms, &manager, op("escalate", id)).unwrap();
+        assert_eq!(record(&rooms)["tasks"][0]["state"], "owner");
+    }
+}
+
+#[test]
+fn bot_review_wake_only_for_unclaimed_manager_delivery() {
+    let (mut rooms, _, manager, id) = linked_return_fixture(true, "grokbot");
+    for delivery in 0..2 {
+        let slot = links::wake::pending(&rooms.0[0])
+            .unwrap()
+            .work
+            .entry()
+            .unwrap();
+        rooms.0[0].paused = true;
+        assert!(links::wake::pending(&rooms.0[0]).is_none());
+        rooms.0[0].paused = false;
+        // No hook in this fixture. Consume the launch once and leave manual pickup available.
+        assert!(links::wake::take_review(&mut rooms, &manager).is_none());
+        assert!(!rooms.0[0].links[0].work.take_launch());
+        if delivery == 1 {
+            assert!(slot > id);
+            rooms.0[0].cancel_support();
+            break;
+        }
+        rooms.0[0].pickup_link_work(0, slot).unwrap();
+        assert!(links::wake::pending(&rooms.0[0]).is_none());
+        rooms.0[0].finish_link_work(0, slot, "first pass").unwrap();
+        send(&mut rooms, &manager, op("revise", id)).unwrap();
+    }
+    assert!(rooms.0[0].links[0].work.entry().is_none());
+    assert!(links::wake::pending(&rooms.0[0]).is_none());
+}

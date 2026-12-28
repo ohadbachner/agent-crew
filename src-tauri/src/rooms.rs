@@ -246,6 +246,7 @@ impl Hub {
         )?;
         let requesting_merge = action.action == "request_merge";
         let jobs;
+        let wake;
         let (mut result, notices, tidy) = {
             let mut rooms = self.0.lock().map_err(|_| OFFLINE)?;
             if recovery.is_some_and(|seat| !seat.allows(&rooms, chat, &action.action)) {
@@ -261,6 +262,7 @@ impl Hub {
             rooms.mark_tool(chat, current);
             rooms.commit_mission(guard)?;
             let (result, notices) = outcome?;
+            wake = links::wake::take_review(&mut rooms,chat);
             jobs = automatic::agent_jobs(&mut rooms, chat);
             let tidy = rooms
                 .0
@@ -269,6 +271,7 @@ impl Hub {
                 .map(|r| r.id.clone());
             (result, notices, tidy)
         };
+        if let Some(wake) = wake { wake.launch(self.clone()); }
         for job in jobs {
             job.launch(self.clone());
         }

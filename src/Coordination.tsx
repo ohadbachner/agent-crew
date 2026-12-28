@@ -37,9 +37,11 @@ type Task = {
   artifact: string;
   group?: number;
   linked: boolean;
+  correction?: { delivery: number; feedback: string; previous: string };
 };
 export type Mission = {
   schema: 1;
+  allow_corrections?: boolean;
   allow_writes: boolean;
   id: number;
   manager: Seat;
@@ -80,6 +82,7 @@ export type CoordinationAction =
       chat_targets: Seat[];
       linked_targets: LinkedTarget[];
       allow_writes: boolean;
+      allow_corrections: boolean;
       text: string;
       tests: string;
       next: string;
@@ -323,7 +326,11 @@ export function MissionRecord({ branch }: { branch: Branch }) {
             <span>
               {agentName(room, t.owner)} · {t.goal}
             </span>
-            <small>{states[t.state]}</small>
+            <small>
+              {t.correction && ["pending", "received"].includes(t.state)
+                ? "Correction requested"
+                : states[t.state]}
+            </small>
           </summary>
           <small>
             #{t.id} · {t.stage || (t.write ? "Edit" : "Read only")} · Revision{" "}
@@ -338,6 +345,16 @@ export function MissionRecord({ branch }: { branch: Branch }) {
             <p>After {t.dependencies.map((x) => "#" + x).join(", ")}</p>
           )}
           <p>{t.acceptance}</p>
+          {t.correction && (
+            <>
+              <p>
+                <strong>Original evidence</strong> {t.correction.previous}
+              </p>
+              <p>
+                <strong>Correction requested</strong> {t.correction.feedback}
+              </p>
+            </>
+          )}
           {t.interface && <p>Interface · {t.interface}</p>}
           {[
             ["Report", t.report],
@@ -375,6 +392,7 @@ export function Coordination({
     [limits, setLimits] = useState("");
   const [workers, select] = useState<Seat[]>([]),
     [helpers, allow] = useState<LinkedTarget[]>([]);
+  const [corrections, enableCorrections] = useState(false);
   const [writes, enableWrites] = useState(false);
   const lead = room.members.find((p) => seat(p) === coordinator(room));
   const manager = lead && seat(lead);
@@ -444,7 +462,9 @@ export function Coordination({
             <button
               className="act"
               key={seat(p)}
-              disabled={disabled || !p.connected || (m.allow_writes && p.outdated)}
+              disabled={
+                disabled || !p.connected || (m.allow_writes && p.outdated)
+              }
               onClick={() =>
                 post(room, {
                   action: "extend_mission",
@@ -481,12 +501,37 @@ export function Coordination({
           (l) =>
             l.botHandle &&
             l.work?.current &&
-            m.tasks.some((t) => t.linked && t.id === l.work?.current?.id) && (
-              <BotPrompt
-                key={l.app}
-                disabled={disabled}
-                prompt={botCheck(l.botHandle)}
-              />
+            !l.work.current.picked &&
+            m.tasks.some(
+              (t) =>
+                t.linked &&
+                (t.correction?.delivery ?? t.id) === l.work?.current?.id,
+            ) && (
+              <div key={l.app}>
+                {l.botAutomatic && (
+                  <small>
+                    {l.work.current.wake === false
+                      ? "Grok Bot delivery unconfirmed"
+                      : l.work.current.wake
+                        ? "Grok Bot notified · awaiting pickup"
+                        : "Notifying Grok Bot…"}
+                  </small>
+                )}
+                {l.botAutomatic ? (
+                  <details>
+                    <summary>Manual fallback</summary>
+                    <BotPrompt
+                      disabled={disabled}
+                      prompt={botCheck(l.botHandle)}
+                    />
+                  </details>
+                ) : (
+                  <BotPrompt
+                    disabled={disabled}
+                    prompt={botCheck(l.botHandle)}
+                  />
+                )}
+              </div>
             ),
         )}
         <details>
@@ -515,7 +560,9 @@ export function Coordination({
     (!writes || !lead.outdated) &&
     workers.length > 0 &&
     workers.every((k) =>
-      remaining.some((p) => seat(p) === k && p.connected && (!writes || !p.outdated)),
+      remaining.some(
+        (p) => seat(p) === k && p.connected && (!writes || !p.outdated),
+      ),
     ) &&
     helpers.every(([key, rev]) =>
       linked.some(([k, r]) => key === k && rev === r),
@@ -538,6 +585,7 @@ export function Coordination({
                 chat_targets: [manager, ...workers],
                 linked_targets: helpers,
                 allow_writes: writes,
+                allow_corrections: corrections && helpers.length > 0,
                 text: goal.trim(),
                 tests: criteria.trim(),
                 next: limits.trim(),
@@ -630,12 +678,24 @@ export function Coordination({
                       {agentName(room, key)} ·{" "}
                       {l.automatic
                         ? "New local session"
-                        : l.botHandle
-                          ? "You send the draft"
-                          : "Manual pickup"}
+                        : l.botAutomatic
+                          ? "Automatic pickup"
+                          : l.botHandle
+                            ? "You send the draft"
+                            : "Manual pickup"}
                     </label>
                   );
                 })}
+                {helpers.length > 0 && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={corrections}
+                      onChange={(e) => enableCorrections(e.target.checked)}
+                    />
+                    Allow one read-only correction per selected reviewer
+                  </label>
+                )}
               </fieldset>
             )}
             {helpers.some(
@@ -645,9 +705,15 @@ export function Coordination({
                 Connection changed · clear reviews
               </button>
             )}
-            {writes && (lead?.outdated || remaining.some(p => workers.includes(seat(p)) && p.outdated)) && (
-              <small>Reload MCP for edit assignments or turn edits off.</small>
-            )}
+            {writes &&
+              (lead?.outdated ||
+                remaining.some(
+                  (p) => workers.includes(seat(p)) && p.outdated,
+                )) && (
+                <small>
+                  Reload MCP for edit assignments or turn edits off.
+                </small>
+              )}
             <button
               className="act"
               type="submit"

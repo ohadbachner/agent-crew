@@ -1,10 +1,10 @@
 # Coordinated missions
 
-In **Manage**, choose a paired chat as manager. Expand **Coordinated mission**, enter the goal, acceptance criteria and constraints, then select workers. Edit assignments are off by default. Optional linked reviews are single-use. A coordinator can distribute work only inside this selection. The ordinary Start work flow remains available outside coordinated missions.
+In **Manage**, choose a paired chat as manager. Expand **Coordinated mission**, enter the goal, acceptance criteria and constraints, then select workers. Edit assignments are off by default. Optional linked reviews start once per selected app. Select **Allow one read-only correction per selected reviewer** to let the manager send a report back once. A coordinator can distribute work only inside this selection. The ordinary Start work flow remains available outside coordinated missions.
 
 After an update, a chat can reconnect while its client still lists the earlier MCP actions. In this case the **Read only** label means the chat can participate with edits off. The mission protocol uses the existing update action with `file` set to `mission://coordinate` and `reply_to` set to the mission ID. This route requires a connected participant, an owner-started read-only mission and the normal receipt and role checks. Reload the affected client’s MCP tools for edit assignments.
 
-Open **Missions** to review the latest result. Expand a worker to see evidence and the manager’s review. A linked review is single-use. The manager cannot launch a second session by requesting revisions. Grok Bot requires a separate handoff for a coordinated review even if automatic pickup is enabled for ordinary tasks.
+Open **Missions** to review the latest result. Expand a worker to see evidence and the manager’s review. Corrections keep the original task ID and evidence. The same reviewer gets a fresh delivery ID with the original goal, acceptance criteria, constraints and feedback. A new delivery inherits no tool approvals. Use revise with the current task revision and summary only when the linked task ID appears in correctableTasks. A changed connection or restart invalidates unused correction grants.
 
 ## Sessions and access
 
@@ -12,7 +12,7 @@ Open **Missions** to review the latest result. Expand a worker to see evidence a
 - A route check indicates delivery capability. Only a verified join connects the chat. If delivery is unavailable, reopen the exact session and use the invitation there. Use **Add agent** to invite another named chat, including a second chat from the same provider. The owner starts it separately on the mission.
 - Expand an agent to open its installed app or view recent local dialogue. This opens the app without forcing a thread switch. The preview reads at most the last 512 KiB and shows up to 20 text turns. It excludes tool output and stays outside the mission transport.
 - The crew sees the shared goal, plans and handoff. Workers should use repository labels and relative artifact paths. A reference does not grant read access. The owner keeps command, provider, merge and installation decisions. A coordinator can clarify work or ask for input through Inbox. A clarification cannot authorize a command.
-- Linked apps can review when their connector supports tasks and the owner selected them. A chat listener alone is insufficient. A configured automatic runner can open a local review session. Grok Bot uses a draft the owner sends. No general terminal launcher or credential transfer is involved.
+- Linked apps can review when their connector supports tasks and the owner selected them. A chat listener alone is insufficient. A configured automatic runner can open a local review session. Grok Bot uses the existing automatic pickup routine when configured. Only a task ID goes to the webhook. A successful notification still needs a pickup receipt. Manual fallback is available. No general terminal launcher or credential transfer is involved.
 
 ## Protocol and persistence
 

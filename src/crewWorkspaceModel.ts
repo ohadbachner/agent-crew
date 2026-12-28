@@ -155,7 +155,7 @@ export function jobs(nodes: Branch[]) {
     for (const link of room.links ?? []) {
       const current = link.work?.current;
       const last = lastLinkedTask(room, link);
-      if (mission?.tasks.some((t) => t.linked && t.id === (current?.id ?? last?.id))) continue;
+      if (mission?.tasks.some((t) => t.linked && (t.correction?.delivery ?? t.id) === (current?.id ?? last?.id))) continue;
       const title = current?.text || link.task || last?.text;
       if (!title) continue;
       items.push({

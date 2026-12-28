@@ -1,4 +1,4 @@
-//! Notify a single Grok Bot routine after a successful human start.
+//! Notify a single Grok Bot routine after an owner start or an authorized mission review.
 //! The webhook is a doorbell only. Authorization still happens in pickup_link_work.
 use super::*;
 use std::fs;
@@ -143,12 +143,16 @@ pub(in crate::rooms) struct Wake {
     hook: Hook,
 }
 
-pub(super) fn pending(room: &Room) -> Option<&Link> {
+pub(in crate::rooms) fn pending(room: &Room) -> Option<&Link> {
     room.links.iter().find(|l| {
         !room.paused
             && l.seat.app == App::Grokbot
             && l.pending().is_none()
-            && l.work.by() == Some("you")
+            && (l.work.by() == Some("you")
+                || l.work
+                    .by()
+                    .zip(l.work.entry())
+                    .is_some_and(|(by, id)| room.pending_review("grokbot", by, id)))
             && l.work.pending()
     })
 }
@@ -162,6 +166,31 @@ pub(in crate::rooms) fn selected(
         return None;
     }
     let link = pending(rooms.0.iter().find(|r| r.id == id)?)?;
+    if link.work.by() != Some("you") {
+        return None;
+    }
+    build(id, link)
+}
+
+// Consume the same one-shot launch marker as a local provider job. A normal
+// agent start, a check, or a restored task must never ring this webhook.
+pub(in crate::rooms) fn take_review(rooms: &mut Rooms, chat: &Chat) -> Option<Wake> {
+    let room = rooms
+        .0
+        .iter_mut()
+        .find(|r| r.members.iter().any(|m| m.chat == *chat && m.connected))?;
+    let link = pending(room)?;
+    if link.work.by() == Some("you") {
+        return None;
+    }
+    let link = room.links.iter_mut().find(|l| l.seat.app == App::Grokbot)?;
+    if !link.work.take_launch() {
+        return None;
+    }
+    build(&room.id, link)
+}
+
+fn build(id: &str, link: &Link) -> Option<Wake> {
     let hash = link.seat.digest?;
     Some(Wake {
         room: id.to_string(),
@@ -195,10 +224,7 @@ impl Wake {
             // No retries after an uncertain response. A 2xx acknowledges only
             // delivery. Only the paired connector can claim or finish a task.
             let ok = match hook.request(task) {
-                Ok(req) => req
-                    .send()
-                    .await
-                    .is_ok_and(|r| r.status().is_success()),
+                Ok(req) => req.send().await.is_ok_and(|r| r.status().is_success()),
                 Err(_) => false,
             };
             let Ok(mut rooms) = hub.0.lock() else { return };

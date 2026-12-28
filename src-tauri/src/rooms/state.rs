@@ -78,6 +78,8 @@ pub struct Action {
     pub(super) chat_targets: Vec<String>,
     #[serde(default)]
     pub(super) allow_writes: bool,
+    #[serde(default)]
+    pub(super) allow_corrections: bool,
     pub target: String,
     pub next: Option<String>,
     pub tests: Option<String>,

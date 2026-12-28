@@ -258,3 +258,29 @@ test("mission evidence stays with its subcrew, parent and selected workspace", a
   assert.equal(rows()[0].state, "Done");
   for (const branch of [parent, group]) assert.match(render(MissionRecord, branch), /verified subtotal/);
 });
+
+test("a linked correction keeps one row and shows notification separately from pickup", async () => {
+  const { Coordination } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("return");
+  room.lead = "claude";
+  const link = { app: "grokbot", status: "linked", botAutomatic: true, botHandle: "test", lastSeen: 1, work: { revision: "one" } };
+  room.links = [link];
+  const nodes = tree([room]);
+  const view = () => renderToStaticMarkup(createElement(Coordination, { branch: nodes[0], disabled: false }));
+  assert.match(view(), /Automatic pickup/);
+  assert.doesNotMatch(view(), /You send the draft/);
+  link.work.current = { id: 34, text: "New delivery", picked: false, wake: true };
+  room.mission = {
+    id: 9, state: "active", manager: "claude", people: { codex: {}, claude: {} }, goal: "Verify",
+    tasks: [{ id: 12, revision: 34, linked: true, owner: "grokbot", goal: "Sum", state: "pending",
+      dependencies: [], correction: { delivery: 34, previous: "Old calculation", feedback: "Show proof" } }],
+  };
+  assert.equal(model.jobs(nodes).filter(j => j.owner === "grokbot").length, 1);
+  assert.match(view(), /notified · awaiting pickup/);
+  assert.match(view(), /Old calculation/);
+  assert.match(view(), /Show proof/);
+  link.work.current.wake = false;
+  assert.match(view(), /delivery unconfirmed/);
+  link.work.current.picked = true;
+  assert.doesNotMatch(view(), /Manual fallback|delivery unconfirmed/);
+});
