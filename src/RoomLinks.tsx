@@ -12,7 +12,7 @@ import type { Room } from "./Rooms";
 export type AppLink = {
   app: App; botHandle?:string|null; botAutomatic?:boolean; code: string | null; status: "invited" | "linked" | "paused" | "offline";
   automatic?:string|null; chatConnected?:boolean;
-  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;wake?:boolean|null;text:string;picked:boolean;by?:Seat|"you"}|null};
+  work?: {chatListening?:boolean;permission?:{token:string;detail:string;secondsLeft?:number}|null; allowance?:{count:number;recent:string[]}|null; revision:string|null; listening:boolean; current?:{id:number;pickupSeconds?:number|null;workingSeconds?:number|null;wake?:boolean|null;text:string;picked:boolean;by?:Seat|"you"}|null};
   lastSeen: number; sinceEntry: number; cardRevision?:number; task?: string | null; chatSince?: number | null;
 };
 // A runner can keep its task history when a different optional chat joins.

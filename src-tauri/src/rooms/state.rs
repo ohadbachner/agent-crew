@@ -82,6 +82,8 @@ pub struct Action {
     pub(super) allow_corrections: bool,
     #[serde(default)]
     pub(super) repeat_corrections: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) manager_checks: String,
     pub target: String,
     pub next: Option<String>,
     pub tests: Option<String>,

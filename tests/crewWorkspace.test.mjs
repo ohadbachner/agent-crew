@@ -206,7 +206,7 @@ test("mission evidence stays with its subcrew, parent and selected workspace", a
   const render = (component, branch) =>
     renderToStaticMarkup(createElement(component, { branch, disabled: false }));
   const form = render(Coordination, parent);
-  assert.match(form, /Claude Code coordinates only/);
+  assert.match(form, /Claude Code coordinates and reviews/);
   assert.match(form, /Codex · \/a/);
   assert.doesNotMatch(form, /Claude Code · \/a/);
   assert.match(form, /Allow edit assignments/);
@@ -267,6 +267,7 @@ test("a linked correction keeps one row and shows notification separately from p
   room.links = [link];
   const nodes = tree([room]);
   const view = () => renderToStaticMarkup(createElement(Coordination, { branch: nodes[0], disabled: false }));
+  assert.match(view(), /Manager checks \(optional\)/);
   assert.match(view(), /Automatic pickup/);
   assert.doesNotMatch(view(), /You send the draft/);
   link.work.current = { id: 34, text: "New delivery", picked: false, wake: true };
@@ -283,6 +284,14 @@ test("a linked correction keeps one row and shows notification separately from p
   assert.match(view(), /delivery unconfirmed/);
   link.work.current.picked = true;
   assert.doesNotMatch(view(), /Manual fallback|delivery unconfirmed/);
+  link.work.current.pickupSeconds = 3;
+  link.work.current.workingSeconds = 59;
+  assert.match(view(), /picked up in 3s · Waiting for report/);
+  assert.doesNotMatch(view(), /Report delayed/);
+  link.work.current.workingSeconds = 60;
+  assert.match(view(), /Report delayed/);
+  link.work.current.id = 12;
+  assert.doesNotMatch(view(), /Report delayed/);
 });
 
 test("successive corrections keep the original and revised evidence under one task", async () => {

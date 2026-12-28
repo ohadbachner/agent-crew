@@ -46,6 +46,7 @@ export type Mission = {
   allow_corrections?: boolean;
   repeat_corrections?: boolean;
   allow_writes: boolean;
+  manager_checks?: string;
   id: number;
   manager: Seat;
   revision: number;
@@ -85,6 +86,7 @@ export type CoordinationAction =
       chat_targets: Seat[];
       linked_targets: LinkedTarget[];
       allow_writes: boolean;
+      manager_checks: string;
       allow_corrections: boolean;
       repeat_corrections: boolean;
       text: string;
@@ -314,6 +316,7 @@ export function MissionRecord({ branch }: { branch: Branch }) {
         <summary>Acceptance and workspaces</summary>
         <p>{m.acceptance}</p>
         <p>{m.constraints}</p>
+        {m.manager_checks && <p>Manager checks · {m.manager_checks}</p>}
         <small>
           {m.allow_writes ? "Scoped edits" : "Read only"}
           {m.allow_corrections &&
@@ -415,6 +418,7 @@ export function Coordination({
   const [corrections, setCorrections] = useState<
     "Off" | "Once" | "Until goal met"
   >("Off");
+  const [checks, setChecks] = useState("");
   const [writes, enableWrites] = useState(false);
   const lead = room.members.find((p) => seat(p) === coordinator(room));
   const manager = lead && seat(lead);
@@ -523,13 +527,22 @@ export function Coordination({
           (l) =>
             l.botHandle &&
             l.work?.current &&
-            !l.work.current.picked &&
             m.tasks.some(
               (t) =>
                 t.linked &&
                 (t.correction?.delivery ?? t.id) === l.work?.current?.id,
             ) && (
-              <div key={l.app}>
+              l.work.current.picked ? (
+                <div key={l.app}>
+                  <small>Grok Bot picked up{l.work.current.pickupSeconds != null ? " in " + l.work.current.pickupSeconds + "s" : ""} · Waiting for report</small>
+                  {(l.work.current.workingSeconds ?? 0) >= 60 && (
+                    <details>
+                      <summary>Report delayed · Follow up</summary>
+                      <BotPrompt disabled={disabled} prompt={`Check only your existing Agent Crew task ${l.work.current.id}. If still pending, finish the review now using the original connection. Report one short line or a blocker. No new task, files, edits or approval changes.`} />
+                    </details>
+                  )}
+                </div>
+              ) : <div key={l.app}>
                 {l.botAutomatic && (
                   <small>
                     {l.work.current.wake === false
@@ -607,6 +620,7 @@ export function Coordination({
                 chat_targets: [manager, ...workers],
                 linked_targets: helpers,
                 allow_writes: writes,
+                manager_checks: checks.trim(),
                 allow_corrections: corrections !== "Off" && helpers.length > 0,
                 repeat_corrections:
                   corrections === "Until goal met" && helpers.length > 0,
@@ -617,7 +631,7 @@ export function Coordination({
             }}
           >
             <small>
-              {agentName(room, manager)} coordinates only. You keep approvals.
+              {agentName(room, manager)} coordinates and reviews. You keep approvals.
             </small>
             <label>
               Goal
@@ -646,6 +660,16 @@ export function Coordination({
                 value={limits}
                 onChange={(e) => setLimits(e.target.value)}
               />
+            </label>
+            <label>
+              Manager checks (optional)
+              <input
+                maxLength={220}
+                placeholder="Folder, files and tests to run"
+                value={checks}
+                onChange={(e) => setChecks(e.target.value)}
+              />
+              {checks.trim() && <small>Uses existing approvals. File and test evidence required.</small>}
             </label>
             <label>
               <input

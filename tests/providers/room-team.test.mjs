@@ -413,7 +413,8 @@ test(
         },
         (s) => {
           assert.equal(s.userTask.for, "claude");
-          assert.match(s.guidance, /Only coordinate/);
+          assert.match(s.guidance, /Coordinate and review. Never implement, edit/);
+          assert.match(s.guidance, /Without owner-specified manager_checks, review reports only/);
           return checkpoint();
         },
         async () => {

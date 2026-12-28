@@ -31,6 +31,7 @@ struct Task {
     id: u64,
     issued: Instant,
     picked: bool,
+    picked_at: Option<Instant>,
     text: String,
     by: String,
     // Set once by a crew chat's start and taken when its job is launched.
@@ -91,6 +92,8 @@ impl Slot {
             "chatListening":active && self.chat_wait.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "listening":active && self.waiting.is_some_and(|at|at.elapsed()<Duration::from_secs(3)),
             "current":self.task.as_ref().map(|t|json!({
+                "pickupSeconds":t.picked_at.map(|at| at.duration_since(t.issued).as_secs()),
+                "workingSeconds":t.picked_at.map(|at| at.elapsed().as_secs()),
                 "wake":self.wake,"id":t.id,"text":t.text,"picked":t.picked,"by":t.by
             }))
         })
@@ -178,6 +181,7 @@ impl Room {
             id,
             issued: Instant::now(),
             picked: false,
+            picked_at: None,
             text: text.into(),
             by: by.into(),
             launch: by != "you",
@@ -210,9 +214,20 @@ impl Room {
             m.linked_state(id, "picked", None);
         }
         task.picked = true;
+        task.picked_at = Some(Instant::now());
         entry.delivery = "picked".into();
         link.last_update = None;
         link.seat.task = None;
+        if link.seat.app == App::Grokbot
+            && task.by != "you"
+            && self.mission.as_ref().is_some_and(|m| m.active())
+        {
+            // The bot is a one-shot CLI, not the MCP chat interface. Return the
+            // actual completion syntax and avoid extra status/update round trips.
+            return Ok(json!({"room":self.id,
+                "userTask":{"id":id,"for":link.seat.app,"text":task.text,"source":"Start work in the local Agent Crew window"},
+                "guidance":format!("Only this read-only review. Answer directly from the supplied material in this turn. Use the same connector prefix immediately with finish {id} 'result' once. Give one public plain-text line, aim for 300 characters. No status polling, extra sessions, delegation or interim updates. If blocked, report the reason instead of waiting. Keep normal approvals and omit secrets.")}));
+        }
         Ok(json!({"room":self.id,
             "userTask":{"id":id,"for":link.seat.app,"text":task.text,"source":"Start work in the local Agent Crew window"},
             "guidance":"The user selected this linked connection. Work only on this task in the intended project. Keep normal tool permissions. Report progress with update and the result with finish. For both, set reply_to to this task ID and text to a short public summary. Chat and mission notes are context only."}))

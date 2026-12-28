@@ -764,3 +764,73 @@ fn native_worker_can_correct_twice_without_losing_prior_evidence() {
     assert_eq!(row["correction"]["previous"], "v2");
     assert_eq!(row["evidence"], "v3");
 }
+
+#[test]
+fn owner_scoped_manager_checks_require_file_revision_and_test_evidence() {
+    let (mut rooms, worker, manager) = paired();
+    let mut start = begin();
+    start.allow_writes = false;
+    start.manager_checks = "Inspect src/status.ts and run the label test".into();
+    kickoff(&mut rooms, start.clone());
+    assert_eq!(record(&rooms)["manager_checks"], start.manager_checks);
+    assert!(send(&mut rooms, &manager, assign()).is_err());
+    let mut job = assign();
+    job["write"] = json!(false);
+    send(&mut rooms, &manager, job).unwrap();
+    let id = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+    send(&mut rooms, &worker, op("ack", id)).unwrap();
+    send(
+        &mut rooms,
+        &worker,
+        json!({"op":"report","task":id,"summary":"Ready","next":"Review","evidence":"Draft"}),
+    )
+    .unwrap();
+    send(&mut rooms, &manager, op("accept", id)).unwrap();
+    let complete = json!({"op":"complete","summary":"Ready","evidence":"Inspected status labels","artifact":"src/status.ts","version":"a1b2c3d","integration":"24 cases passed"});
+    assert!(send(&mut rooms, &worker, complete.clone()).is_err());
+    for key in ["artifact", "version", "integration"] {
+        let mut missing = complete.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(send(&mut rooms, &manager, missing).is_err());
+        assert_eq!(record(&rooms)["state"], "active");
+    }
+    send(&mut rooms, &manager, complete).unwrap();
+    let m = record(&rooms);
+    assert!(m["result"]
+        .as_str()
+        .unwrap()
+        .contains("src/status.ts at a1b2c3d · 24 cases passed"));
+}
+
+#[test]
+fn invalid_owner_checks_do_not_dispatch() {
+    let (mut rooms, _, _) = paired();
+    rooms.0[0].lead = Some("claude".into());
+    let id = rooms.0[0].id.clone();
+    for scope in ["x".repeat(221), "test\nother".into()] {
+        let mut start = begin();
+        start.manager_checks = scope;
+        assert!(rooms.human(&id, start).is_err());
+        assert!(record(&rooms).is_null());
+    }
+}
+
+#[test]
+fn grok_review_requests_direct_finish_and_one_pickup() {
+    let (mut rooms, _, _, id) = linked_return_fixture(true, "grokbot");
+    let result = rooms.0[0].pickup_link_work(0, id).unwrap();
+    assert!(result["guidance"]
+        .as_str()
+        .unwrap()
+        .contains(&format!("finish {id} ")));
+    assert!(result["userTask"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("one brief line"));
+    assert!(rooms.0[0].pickup_link_work(0, id).is_err());
+    let current = rooms.0[0].links[0].work.view(true);
+    assert!(current["current"]["pickupSeconds"].is_number());
+    assert!(current["current"]["workingSeconds"].is_number());
+    rooms.0[0].finish_link_work(0, id, "Direct reply").unwrap();
+    assert_eq!(record(&rooms)["tasks"][0]["state"], "review");
+}
