@@ -98,14 +98,13 @@ test("website analytics accepts every view in the tour", () => {
   }
 });
 
-// v0.3.0 has no rooms. Remove the notes and this test with the release that does.
-test("every download area says that rooms arrive in the next version", () => {
-  assert.ok(html.includes("releases/download/v0.3.0/"));
-  for (const id of ['id="tour"', 'id="install"', 'id="download"']) {
-    const area = html.slice(html.indexOf(id)).split(/<\/(?:section|dialog)>/)[0];
-    assert.match(area, /class="upcoming"[^]*Coming in the next version:[^]*v0\.3\.0, has the earlier dashboard/);
+test("released crew downloads match the verified installer everywhere", () => {
+  assert.doesNotMatch(html + readme, /class="upcoming"|has the earlier dashboard|arrive in the next version/);
+  for (const page of [html, readme]) {
+    const urls = matches(page, /releases\/(?:download|tag)\/v([0-9.]+)/g);
+    assert.ok(urls.length >= 3);
+    assert.deepEqual([...new Set(urls)], [version]);
   }
-  assert.ok(readme.indexOf("arrive in the next version") < readme.indexOf("## Install on macOS"));
 });
 
 test("the tour explains subcrews, connected apps and opting in to Linear",()=>{
