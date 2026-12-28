@@ -474,3 +474,67 @@ fn malformed_or_unknown_mission_version_prevents_overwrite() {
     loaded.save();
     assert_eq!(dir.text(), bad);
 }
+
+#[test]
+fn cached_transport_only_for_owner_started_read_only_tasks() {
+    let (mut rooms, worker, manager) = paired();
+    rooms.0[0].lead = Some("claude".into());
+    rooms.mark_tool(&worker, false);
+    rooms.mark_tool(&manager, false);
+    let room = rooms.0[0].id.clone();
+    assert!(rooms.human(&room, begin()).is_err());
+    let mut a = begin();
+    a.allow_writes = false;
+    let notices = rooms.human(&room, a).unwrap().1;
+    let update = Action {
+        action: "update".into(),
+        file: Some("mission://coordinate".into()),
+        text: json!({"op":"checkpoint","summary":"Ready","dirty":true}).to_string(),
+        reply_to: record(&rooms)["id"].as_u64(),
+        ..Default::default()
+    };
+    assert!(rooms
+        .compatible_mission(&worker, update.clone(), true)
+        .is_err());
+    for bad in [
+        Action {
+            files: Some(vec!["a".into()]),
+            ..update.clone()
+        },
+        Action {
+            reply_to: None,
+            ..update.clone()
+        },
+    ] {
+        assert!(rooms.compatible_mission(&worker, bad, false).is_err());
+    }
+    let cmd = rooms
+        .compatible_mission(&worker, update.clone(), false)
+        .unwrap();
+    assert!(rooms.guard_mission(&cmd).is_some());
+    assert!(rooms.process(&worker, "unclaimed".into(), cmd).is_err());
+    for n in notices {
+        rooms
+            .process(&n.target, format!("claim-{}", n.entry), pickup(&n))
+            .unwrap();
+        let cmd = rooms
+            .compatible_mission(&n.target, update.clone(), false)
+            .unwrap();
+        let mut result = rooms
+            .process(&n.target, format!("checkpoint-{}", n.entry), cmd)
+            .unwrap()
+            .0;
+        assert!(coordination::describe_compatibility(
+            result.as_object_mut().unwrap()
+        ));
+        assert!(result["mission"]["protocol"]
+            .as_str()
+            .unwrap()
+            .contains("mission://coordinate"));
+    }
+    assert!(send(&mut rooms, &manager, assign()).is_err());
+    let mut job = assign();
+    job["write"] = json!(false);
+    assert!(send(&mut rooms, &worker, job.clone()).is_err());
+    send(&mut rooms, &manager, job).unwrap();
+}

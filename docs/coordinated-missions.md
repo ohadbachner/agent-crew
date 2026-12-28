@@ -2,6 +2,10 @@
 
 In **Manage**, choose a paired chat as manager. Expand **Coordinated mission**, enter the goal, acceptance criteria and constraints, then select workers. Edit assignments are off by default. Optional linked reviews are single-use. A coordinator can distribute work only inside this selection. The ordinary Start work flow remains available outside coordinated missions.
 
+After an update, a chat can reconnect while its client still lists the earlier MCP actions. In this case the **Read only** label means the chat can participate with edits off. The mission protocol uses the existing update action with `file` set to `mission://coordinate` and `reply_to` set to the mission ID. This route requires a connected participant, an owner-started read-only mission and the normal receipt and role checks. Reload the affected client’s MCP tools for edit assignments.
+
+Open **Missions** to review the latest result. Expand a worker to see evidence and the manager’s review. A linked review is single-use. The manager cannot launch a second session by requesting revisions. Grok Bot requires a separate handoff for a coordinated review even if automatic pickup is enabled for ordinary tasks.
+
 ## Sessions and access
 
 - Use **Use an existing chat** on an open invitation to choose its original Codex or Claude Code session. Confirm the folder and bind the invitation before pasting it in that same chat at a safe checkpoint. A session bound to another crew stays there.

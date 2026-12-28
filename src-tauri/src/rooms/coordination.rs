@@ -751,7 +751,7 @@ impl Room {
             let m = self
                 .members
                 .iter()
-                .find(|m| m.name == *name && m.connected && !m.outdated)
+                .find(|m| m.name == *name && m.connected && (!a.allow_writes || !m.outdated))
                 .ok_or(WAIT)?;
             let root = workspace(&m.chat.session.cwd)?;
             if !root.is_dir() || people.contains_key(name) {
@@ -865,7 +865,7 @@ impl Room {
         let member = self
             .members
             .iter()
-            .find(|x| x.name == a.target && x.connected && !x.outdated)
+            .find(|x| x.name == a.target && x.connected && (!m.allow_writes || !x.outdated))
             .ok_or(WAIT)?;
         let root = workspace(&member.chat.session.cwd)?;
         let mut slot = m.people.values().map(|p| p.workspace).max().unwrap_or(0) + 1;
@@ -1080,6 +1080,63 @@ impl Room {
             json!({"room":self.id,"mission":self.mission_view(who)}),
             notices,
         ))
+    }
+}
+
+// A client may cache the previous tool list after the helper itself refreshes.
+// Keep the existing update envelope strictly scoped to the read-only protocol.
+const COMPAT: &str = "mission://coordinate";
+pub(super) fn describe_compatibility(reply: &mut serde_json::Map<String, Value>) -> bool {
+    let Some(view) = reply.get_mut("mission") else {
+        return false;
+    };
+    if view["record"]["allow_writes"] != false || view["protocol"] != PROTOCOL {
+        return false;
+    }
+    view["protocol"] = json!(PROTOCOL.replacen(
+        "action coordinate",
+        &format!("action update with file {COMPAT}"),
+        1
+    ));
+    reply.insert("connector".into(), json!("Read-only mission on a cached tool list. Follow mission.protocol. Reload MCP before edit assignments."));
+    true
+}
+impl Rooms {
+    pub(super) fn compatible_mission(
+        &self,
+        chat: &Chat,
+        a: Action,
+        current: bool,
+    ) -> Result<Action, &'static str> {
+        if a.file.as_deref() != Some(COMPAT) {
+            return Ok(a);
+        }
+        let expected = Action {
+            action: "update".into(),
+            text: a.text.clone(),
+            file: Some(COMPAT.into()),
+            reply_to: a.reply_to,
+            ..Default::default()
+        };
+        if current
+            || a != expected
+            || !self.0.iter().any(|r| {
+                r.members.iter().any(|p| p.chat == *chat && p.connected)
+                    && r.mission
+                        .as_ref()
+                        .is_some_and(|m| m.active() && !m.allow_writes && Some(m.id) == a.reply_to)
+            })
+        {
+            return Err(DENIED);
+        }
+        // Normalize before taking the persistence guard. All ordinary receipt,
+        // membership, role and revision checks still run in process().
+        Ok(Action {
+            action: "coordinate".into(),
+            text: a.text,
+            reply_to: a.reply_to,
+            ..Default::default()
+        })
     }
 }
 

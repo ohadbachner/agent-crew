@@ -444,7 +444,7 @@ export function Coordination({
             <button
               className="act"
               key={seat(p)}
-              disabled={disabled || !p.connected || p.outdated}
+              disabled={disabled || !p.connected || (m.allow_writes && p.outdated)}
               onClick={() =>
                 post(room, {
                   action: "extend_mission",
@@ -512,10 +512,10 @@ export function Coordination({
         : "";
   const ready =
     !!lead?.connected &&
-    !lead.outdated &&
+    (!writes || !lead.outdated) &&
     workers.length > 0 &&
     workers.every((k) =>
-      remaining.some((p) => seat(p) === k && p.connected && !p.outdated),
+      remaining.some((p) => seat(p) === k && p.connected && (!writes || !p.outdated)),
     ) &&
     helpers.every(([key, rev]) =>
       linked.some(([k, r]) => key === k && rev === r),
@@ -592,7 +592,7 @@ export function Coordination({
                     <input
                       type="checkbox"
                       checked={workers.includes(k)}
-                      disabled={!p.connected || p.outdated}
+                      disabled={!p.connected && !workers.includes(k)}
                       onChange={(e) =>
                         select(
                           e.target.checked
@@ -601,7 +601,7 @@ export function Coordination({
                         )
                       }
                     />
-                    {agentName(room, k)} · {p.outdated ? "Reload MCP" : p.cwd}
+                    {agentName(room, k)} · {p.outdated ? "Read only" : p.cwd}
                   </label>
                 );
               })}
@@ -645,8 +645,8 @@ export function Coordination({
                 Connection changed · clear reviews
               </button>
             )}
-            {lead?.outdated && (
-              <small>Reload the manager’s MCP connection first.</small>
+            {writes && (lead?.outdated || remaining.some(p => workers.includes(seat(p)) && p.outdated)) && (
+              <small>Reload MCP for edit assignments or turn edits off.</small>
             )}
             <button
               className="act"

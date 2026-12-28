@@ -255,6 +255,7 @@ impl Hub {
                 monitor.observe(chat.name(), chat.helper);
             }
             // A reconnected chat is saved even when its action is refused.
+            let action = rooms.compatible_mission(chat, action, current)?;
             let guard = rooms.guard_mission(&action);
             let outcome = rooms.process(chat, request.call, action);
             rooms.mark_tool(chat, current);
@@ -282,7 +283,9 @@ impl Hub {
         // the user why some reports are refused.
         if !current {
             if let Some(reply) = result.as_object_mut() {
-                reply.insert("connector".into(), json!(mcp::OUTDATED));
+                if !coordination::describe_compatibility(reply) {
+                    reply.insert("connector".into(), json!(mcp::OUTDATED));
+                }
             }
         }
         Ok(result)
