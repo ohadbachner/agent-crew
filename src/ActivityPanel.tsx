@@ -1,3 +1,4 @@
+import {AddAgent} from "./AddAgent";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { missionGoal, responsibility } from "./missionSummary";
 import { ThinkingLoader } from "./affect/thinking-loader";
@@ -28,7 +29,7 @@ type Props = {
   open: (id: string) => void; send: Send; classic: () => void; hide: () => void;
 };
 type View = "activity" | "chat" | "menu" | "missions";
-type Sheet = { mode:"crew"|"group"|"mission"|"welcome"; room?:string; restoreTop:boolean };
+type Sheet = { mode:"add"|"crew"|"group"|"mission"|"welcome"; room?:string; restoreTop:boolean };
 type Draft = { room: string; key: string; text: string };
 const targets = (room: Room): Recipient[] => ["both", ...room.members.map(seat), ...chatLinks(room).map(l=>l.app)];
 const measure = () => panelLayout(window.innerWidth,window.innerHeight);
@@ -278,7 +279,11 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
       {changed && !folded && <section className="pc"><p>Active chat changed. Return to the original chat to continue or close this form.</p><button disabled={busy} onClick={finish}>Close</button></section>}
       <div className="ap-sheet" hidden={!!changed||folded} inert={!!changed||folded}>
         {sheet.mode==="crew" ? <CreateCrew rooms={rooms??[]} close={finish} create={createHere} following={follow.following} busy={busy||offline||!!changed||folded}/> :
-          bound && (sheet.mode==="welcome" ? <CrewWelcome room={bound} close={finish} dashboard={dashboard}
+          bound && (sheet.mode==="add" ? <section className="pc">
+            <div className="ap-secondary"><strong>Add agent</strong><button disabled={busy} onClick={finish}>Done</button></div>
+            <small>{group?.name??bound.goal}</small>
+            <AddAgent expanded overview room={bound} group={group} send={submit} disabled={busy||offline||!!changed||folded||bound.paused||!!bound.setup||!!bound.invitation}/>
+          </section> : sheet.mode==="welcome" ? <CrewWelcome room={bound} close={finish} dashboard={dashboard}
             mission={()=>void begin("mission")} group={()=>void begin("group")}/> :
             <CreatePlan room={bound} scope={group} group={sheet.mode==="group"} close={finish} busy={busy||offline||!!changed||folded} submit={submit}/>)}
       </div>
@@ -350,6 +355,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
       {room && !menu && (available ? <>
         <div className="ap-actions">
           {!room.setup && !room.invitation && <button className="pc-primary" disabled={busy||!!group?.done} onClick={()=>void begin("mission")}>＋ New mission</button>}
+          {!room.setup && !room.invitation && <button aria-label="Add agent" disabled={busy} onClick={()=>void begin("add")}>＋ Agent</button>}
           {!!room.mergeRequests?.some(m=>m.status==="ready") && <button title="Review merge" aria-label="Review merge" onClick={dashboard}>{top?"!":"Review merge"}</button>}
         </div>
         {group && chat && <button onClick={()=>selectBranch("")}>Shared parent chat · Open crew to reply</button>}

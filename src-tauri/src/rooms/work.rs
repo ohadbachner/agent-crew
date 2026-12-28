@@ -112,6 +112,33 @@ impl Room {
         Ok((Value::Null, vec![]))
     }
 
+    // The desktop queue waits for the current turn to finish. Let that same
+    // open chat collect its delivered notice at check-in. The room snapshot
+    // and ordinary checks never carry a receipt or claim a task.
+    pub(super) fn queued_notice(&self, caller: &Chat) -> Option<&Start> {
+        if self.paused || caller.name() != "codex" {
+            return None;
+        }
+        self.starts.iter().find(|s| {
+            s.chat == *caller
+                && s.issued.elapsed() < PICKUP_TTL
+                && self
+                    .members
+                    .iter()
+                    .any(|m| m.connected && m.chat == *caller && m.name == s.name)
+                && self.entries.iter().any(|e| {
+                    e.id == s.entry
+                        && e.kind == "work"
+                        && e.from == "you"
+                        && e.to == s.target
+                        && e.text == s.text
+                        && e.delivery
+                            .split(", ")
+                            .any(|d| d == format!("{} · queued", s.name))
+                })
+        })
+    }
+
     pub(super) fn claim_work(&mut self, caller: &Chat, a: &Action) -> Outcome {
         if self.paused
             || a.action != "check"
@@ -122,6 +149,21 @@ impl Room {
             || a.files.is_some()
         {
             return Err(GONE);
+        }
+        // Return only the original notice, isolated from room messages.
+        // Cancellation, expiry and replay are checked again at redemption.
+        if a.code == "queued" {
+            let s = self
+                .queued_notice(caller)
+                .filter(|s| Some(s.entry) == a.reply_to)
+                .ok_or(GONE)?;
+            return Ok((
+                json!({
+                    "queuedNotice": {"action":"check","reply_to":s.entry,"code":s.receipt},
+                    "guidance":"Call mission once with queuedNotice as literal arguments. Only a matching userTask confirms work. Normal permissions apply."
+                }),
+                vec![],
+            ));
         }
         let i = self
             .starts

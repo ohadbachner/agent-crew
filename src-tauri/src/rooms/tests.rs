@@ -3820,3 +3820,34 @@ fn linked_only_can_add_claude_then_codex_without_losing_its_link() {
         assert!(state::Room::restore(r.saved().unwrap()).is_some());
     }
 }
+
+#[test]
+fn busy_codex_can_retrieve_only_its_delivered_notice_without_claiming() {
+    let (mut r, codex, claude) = paired();
+    let id = r.0[0].id.clone();
+    let (_, notes) = r.human(&id, start_action("both")).unwrap();
+    let n = notes.iter().find(|n| n.target == codex).unwrap();
+    let original = pickup(n);
+    let mut fetch = original.clone();
+    fetch.code = "queued".into();
+    assert!(r.process(&codex, "early".into(), fetch.clone()).is_err());
+    let entry = r.0[0].entries.iter_mut().find(|e| e.id == n.entry).unwrap();
+    entry.delivery = "codex · queued, claude · inbox".into();
+    let other = notes.iter().find(|n| n.target == claude).unwrap();
+    assert!(r.process(&claude, "cross".into(), fetch.clone()).is_err());
+    r.process(&claude, "fetch".into(), pickup(other)).unwrap();
+    let state = r.process(&codex, "routine".into(), action("check")).unwrap().0;
+    assert_eq!(state["queuedStart"]["reply_to"], n.entry);
+    assert!(!state.to_string().contains(&original.code));
+    assert!(state.get("userTask").is_none());
+    let mut wrong = fetch.clone();
+    wrong.reply_to = Some(n.entry + 1);
+    assert!(r.process(&codex, "wrong".into(), wrong).is_err());
+    let isolated = r.process(&codex, "notice".into(), fetch.clone()).unwrap().0;
+    assert_eq!(isolated["queuedNotice"]["code"], original.code);
+    assert!(isolated.get("recent").is_none() && isolated.get("userTask").is_none());
+    let result = r.process(&codex, "fetch".into(), original.clone()).unwrap().0;
+    assert_eq!(result["userTask"]["for"], "codex");
+    assert!(r.process(&codex, "replay".into(), fetch).is_err());
+    assert!(r.process(&codex, "replay".into(), original).is_err());
+}

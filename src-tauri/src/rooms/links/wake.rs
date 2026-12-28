@@ -192,13 +192,13 @@ impl Wake {
                     return;
                 }
             }
-            // No retries after an uncertain response. A 200 acknowledges only
+            // No retries after an uncertain response. A 2xx acknowledges only
             // delivery. Only the paired connector can claim or finish a task.
             let ok = match hook.request(task) {
                 Ok(req) => req
                     .send()
                     .await
-                    .is_ok_and(|r| r.status() == reqwest::StatusCode::OK),
+                    .is_ok_and(|r| r.status().is_success()),
                 Err(_) => false,
             };
             let Ok(mut rooms) = hub.0.lock() else { return };

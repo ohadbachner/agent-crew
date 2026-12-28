@@ -1,3 +1,4 @@
+import { Manage } from "./Manage";
 import { MissionHome } from "./MissionHome";
 import { AddAgent } from "./AddAgent";
 import { DailyReport } from "./DailyReport";
@@ -56,9 +57,10 @@ const tabs = [
   "Panel",
   "Settings",
 ] as const;
-const more = ["Agents", "Projects", "Timeline", "Conflicts", "Daily report"] as const;
+const more = ["Manage", "Agents", "Projects", "Timeline", "Conflicts", "Daily report"] as const;
 type Page = (typeof tabs)[number] | (typeof more)[number];
 type Props = {
+  created?: string;
   selectedId?: string;
   selectRoom?: (id: string) => void;
   suspended?: boolean;
@@ -66,6 +68,7 @@ type Props = {
   agents: Agent[];
   warning?: string | null;
   send: (room: Room, action: Parameters<Send>[0]) => Promise<void>;
+  deleteCrew?: (r: Room) => void;
   inspect: (r: Room) => void;
   newRoom: () => void;
   dashboard: () => void;
@@ -127,6 +130,7 @@ function Meter({ items }: { items: Job[] }) {
 }
 
 export function CrewWorkspace({
+  created,
   selectedId,
   selectRoom,
   suspended,
@@ -134,6 +138,7 @@ export function CrewWorkspace({
   agents,
   send,
   inspect,
+  deleteCrew,
   newRoom,
   dashboard,
   warning,
@@ -141,6 +146,8 @@ export function CrewWorkspace({
   onUpdates,
 }: Props) {
   const [page, tab] = useState<Page>("Home");
+  const [prior, remember] = useState<Page>("Home");
+  const [expanded, expand] = useState<{key:string; id:AgentId}>();
   const [side, show] = useState<Side>("Chat");
   const [left, l] = useState(() => typeof window === "undefined" || window.innerWidth > 820),
     [right, r] = useState(() => typeof window === "undefined" || window.innerWidth > 660);
@@ -150,6 +157,12 @@ export function CrewWorkspace({
     return initial ? branchId(initial) : "";
   });
   const previousId = useRef(selectedId);
+  useEffect(() => {
+    if (!created) return;
+    remember("Home");
+    tab("Manage");
+    open(undefined);
+  }, [created]);
   useEffect(() => {
     if (previousId.current === selectedId) return;
     previousId.current = selectedId;
@@ -196,6 +209,12 @@ export function CrewWorkspace({
     search("");
     fold((c) => c.filter((id) => !lineage(branches, b?.key ?? "").some((n) => n.key === id)));
   };
+  const manage = (b: Branch, id?: AgentId) => {
+    if (page !== "Manage") remember(page);
+    expand(id ? {key:b.key,id} : undefined);
+    pick(b);
+    tab("Manage");
+  };
   const visit = (b: Branch) => {
     pick(b);
     show("Crew");
@@ -205,7 +224,7 @@ export function CrewWorkspace({
     if (!writeLocal(layoutKey, next)) fail("Couldn’t save the layout on this Mac.");
   };
   const post: Post = async (room, action) => {
-    if (suspended || lock.current || (room.paused && action.action !== "resume") || !rooms.includes(room))
+    if (suspended || lock.current || (room.paused && action.action !== "resume" && action.action !== "reconnect") || !rooms.includes(room))
       return false;
     lock.current = true;
     setBusy(true);
@@ -243,7 +262,7 @@ export function CrewWorkspace({
       ((b.room.chat_only || b.room.members.length < 2) && !linkedTargets(b.room).length)
     ) {
       close();
-      inspect(b.room);
+      manage(b);
       return;
     }
     if (b.group && (b.group.done || !b.group.parts.length)) {
@@ -259,7 +278,7 @@ export function CrewWorkspace({
     open({ type, key: b.key, stamp: stamp(b) });
   }
   const addAgent = (b: Branch) => {
-    if (b.room.paused || b.room.setup || b.room.invitation) inspect(b.room);
+    if (b.room.paused || b.room.setup || b.room.invitation) manage(b);
     else edit(b, "add");
   };
   const assign = (b: Branch, person: AgentId, destination?: number) => {
@@ -394,6 +413,17 @@ export function CrewWorkspace({
   const empty = (message: string) => <div className="empty">{message}</div>;
   function body() {
     switch (page) {
+      case "Manage":
+        if (!focus) return <div className="stack"><h1>Choose a crew</h1>{nodes.map(row)}</div>;
+        return <Manage key={focus.key} branch={focus} busy={busy} post={post}
+          expanded={expanded?.key === focus.key ? expanded.id : undefined}
+          expand={id=>expand(id ? {key:focus.key,id} : undefined)}
+          back={()=>tab(prior)} add={()=>addAgent(focus)}
+          edit={()=>edit(focus,focus.group ? "groups" : "plan")}
+          groups={()=>edit(focus,"groups")} childrenOfCrew={kids(key)}
+          select={b=>manage(b)} inbox={()=>tab("Inbox")}
+          remove={deleteCrew ? ()=>deleteCrew(focus.room) : undefined}
+          advanced={()=>inspect(focus.room)}/>;
       case "Home":
         if (focus)
           return (
@@ -407,7 +437,7 @@ export function CrewWorkspace({
                 review={() => tab("Inbox")}
                 add={() => addAgent(focus)}
                 edit={() => edit(focus, focus.group ? "groups" : "plan")}
-                manage={() => inspect(focus.room)}
+                manage={() => manage(focus)}
                 assign={(row) => assign(focus, row.id)}
                 toggle={() => void post(focus.room, { action: focus.room.paused ? "resume" : "pause" })}
               />
@@ -500,8 +530,9 @@ export function CrewWorkspace({
                   >
                     {b.group ? "Edit plans" : "Sub-crews"}
                   </button>
-                  <button className="act" onClick={() => inspect(b.room)}>
-                    {b.group ? "Parent crew" : "Manage"}
+                  <button className="act" onClick={() => addAgent(b)}>+ Add agent</button>
+                  <button className="act" onClick={() => manage(b)}>
+                    Manage
                   </button>
                 </div>
               </div>
@@ -899,6 +930,9 @@ export function CrewWorkspace({
               </select>
               <Icon name="down" size={13} />
             </div>
+            {focus && <button className="act cm-add" aria-label="Add agent" onClick={()=>addAgent(focus)}>
+              <Icon name="plus" size={14}/><span>Add agent</span>
+            </button>}
             <button
               className="act primary"
               aria-label={
@@ -953,7 +987,7 @@ export function CrewWorkspace({
             </div>
           </nav>
           <section id="orb-work" key={page + key}>
-            {!(focus && page === "Home") && (
+            {page !== "Manage" && !(focus && page === "Home") && (
               <div className="pagehead">
                 <div className="spread">
                   <div className="grow">
@@ -963,8 +997,8 @@ export function CrewWorkspace({
                     </small>
                   </div>
                   {focus && (
-                    <button className="act" onClick={() => inspect(focus.room)}>
-                      {focus.group ? "Parent crew" : "Open crew"} <Icon name="next" size={14} />
+                    <button className="act" onClick={() => tab("Home")}>
+                      {"Open crew"} <Icon name="next" size={14} />
                     </button>
                   )}
                 </div>
@@ -984,6 +1018,7 @@ export function CrewWorkspace({
             </div>
           </section>
           <WorkspaceDock
+            manage={manage}
             addAgent={addAgent}
             nodes={nodes}
             focus={focus}
@@ -1028,9 +1063,10 @@ export function CrewWorkspace({
             <div className="mc-add">
               <AddAgent
                 expanded
+                overview
                 room={modal.room}
                 group={modal.group}
-                disabled={busy || modal.room.paused}
+                disabled={busy || modal.room.paused || !!modal.room.setup || !!modal.room.invitation}
                 send={(action) => send(modal.room, action)}
               />
             </div>

@@ -1,0 +1,35 @@
+#ac-orbit .cm {display:flex;flex-direction:column;gap:14px;container-type:inline-size;padding-bottom:22px}
+#ac-orbit .cm-title {display:grid;gap:4px;margin:0 0 4px}
+#ac-orbit .cm-list {background:var(--paper);border-radius:14px;border:1px solid var(--line);overflow:hidden}
+#ac-orbit .cm-list>:not(:first-child){border-top:1px solid var(--line)}
+#ac-orbit .cm-list :is(button.cm-item,label.rm-field){display:flex;gap:11px;align-items:center;min-height:51px;width:100%;padding:11px 16px;font-size:13px;font-weight:520}
+#ac-orbit .cm-list button.cm-item:hover{background:var(--rail)}
+#ac-orbit .cm-list .grow{display:grid;gap:4px}
+#ac-orbit .cm-list strong{font-weight:575;line-height:1.4}
+#ac-orbit .cm-list label.rm-field select{width:auto;max-width:55%;margin-left:auto;border:0;background:var(--rail);font-weight:530;padding:6px 10px}
+#ac-orbit .cm-list svg{color:var(--sub)}
+#ac-orbit .cm .cm-inside{padding:2px 16px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#ac-orbit .cm h2 small{margin-left:5px}
+#ac-orbit .cm .cm-lead{font-size:11px;padding:3px 7px;border-radius:5px;color:var(--blue);background:var(--focus)}
+#ac-orbit .cm-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap;flex-shrink:0;margin-left:auto}
+#ac-orbit .cm-state i{background:currentColor;width:6px;height:6px;border-radius:100%}
+@container (max-width:410px){#ac-orbit .cm-list button .cm-lead,#ac-orbit .cm-list button .cut+small{display:none}#ac-orbit .cm-list button.cm-item{padding:10px;gap:7px}}
+#ac-orbit .cm .cm-title{display:flex;gap:8px;align-items:center;margin:0}
+#ac-orbit .cm .cm-title h1{font-size:21px}
+#ac-orbit .cm-list .cm-state,#ac-orbit .cm .cm-list label,#ac-orbit .cm .cm-list button.cm-item{font-weight:450}
+#ac-orbit .cm-list strong{font-weight:550}
+#ac-orbit .cm{gap:17px}
+#ac-orbit #orb-nav .brand img{height:27px;width:27px;flex:none}
+
+#ac-orbit .cm-list .cm-item {text-align:left;overflow-wrap:anywhere}
+#ac-orbit .cm-list .cm-item .grow {min-width:0}
+#ac-orbit .cm .cm-inside.native>* {max-width:100%;overflow-wrap:anywhere}
+#ac-orbit .cm .cm-inside.native .rm-person {width:100%;border:0;padding:8px 0}
+#ac-orbit .cm .cm-inside form {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#ac-orbit .cm .cm-inside label input {margin-left:8px;max-width:170px}
+#ac-orbit .cm .cm-inside.native {padding-top:12px}
+#ac-orbit .cm-list .cm-manager {display:flex;align-items:center;padding-left:16px}
+#ac-orbit .cm .cm-manager .rm-field {flex:1;flex-direction:row;margin:0;padding-left:11px}
+@media (max-width:740px){#ac-orbit .cm-add span{display:none}}
+#ac-orbit .cm-inside .connection-list {width:100%;font-size:13px}
+#ac-orbit .cm-inside .pref-action {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}

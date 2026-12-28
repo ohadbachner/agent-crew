@@ -763,7 +763,14 @@ impl Rooms {
                 return room.claim_work(caller, &a);
             }
             if a.action == "check" {
-                return Ok((room.check(&who), vec![]));
+                let mut response = room.check(&who);
+                if let Some(s) = room.queued_notice(caller) {
+                    response["queuedStart"] = json!({
+                        "action":"check", "code":"queued", "reply_to":s.entry,
+                    });
+                    response["pickupGuidance"] = json!("A Start work notice is waiting in this chat’s queue. Retrieve it now with one literal mission call using queuedStart. Only a matching userTask authorizes work.");
+                }
+                return Ok((response, vec![]));
             }
             if a.action == "view" {
                 if room.paused {

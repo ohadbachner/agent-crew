@@ -117,6 +117,7 @@ type Props = {
   brief: (b: Branch) => void;
   post: Post;
   busy: boolean;
+  manage?: (b: Branch, id?:AgentId) => void;
   addAgent?: (b: Branch) => void;
 };
 export function WorkspaceDock({
@@ -130,6 +131,7 @@ export function WorkspaceDock({
   brief,
   post,
   busy,
+  manage,
   addAgent,
 }: Props) {
   const [targets, setTargets] = useState(memory.targets);
@@ -242,7 +244,7 @@ export function WorkspaceDock({
                   {b.name}
                 </button>
                 {b.people.map((p) => (
-                  <button className="md-row" key={p.id} onClick={() => inspect(b.room)}>
+                  <button className="md-row" key={p.id} onClick={() => manage ? manage(b,p.id) : inspect(b.room)}>
                     <Face id={p.id} size={22} />
                     <span className="md-grow">
                       <strong className="cut">{p.name}</strong>
@@ -262,7 +264,7 @@ export function WorkspaceDock({
                       <Icon name="plus" size={13} /> Add agent
                     </button>
                   )}
-                  <button className="md-link quiet" onClick={() => inspect(b.room)}>
+                  <button className="md-link quiet" onClick={() => manage ? manage(b) : inspect(b.room)}>
                     Manage crew <Icon name="next" size={12} />
                   </button>
                 </div>

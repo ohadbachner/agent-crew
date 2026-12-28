@@ -973,6 +973,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   const [offline, setOffline] = useState(false);
   const [id, select] = useState(() => requestedRoom?.id ?? previousRoom(dashboard));
   const [creating, setCreating] = useState(requestedRoom?.id === null);
+  const [created, setCreated] = useState<string>();
   const [detail, showDetail] = useState(!!requestedRoom);
   const [deleting, setDeleting] = useState("");
   const top = useRef<HTMLDivElement>(null);
@@ -990,7 +991,8 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     if (follow.following) follow.toggle(false);
     await refresh(() => true);
     open(room);
-    showDetail(true);
+    setCreated(room);
+    showDetail(false);
     return room;
   };
   const refresh = useCallback(async (current: () => boolean) => {
@@ -1017,7 +1019,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   useEffect(() => pollCrew(refresh), [refresh]);
   useEffect(() => {
     if (!requestedRoom) return;
-    showDetail(true);
+    showDetail(!requestedRoom.id);
     if (requestedRoom.id) open(requestedRoom.id);
     else setCreating(true);
   }, [requestedRoom, open]);
@@ -1085,9 +1087,10 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   const single = dashboard && !offline && selected && !showList;
   const workspace = dashboard && data;
   return <>
+    {doomed && <DeleteCrew key={doomed.id} room={doomed} close={() => setDeleting("")} remove={() => remove(doomed)}/>}
   {workspace && <div hidden={detail||offline} inert={detail||offline} className="workspace-host">
-    <CrewWorkspace selectedId={id || selected?.id} selectRoom={open} suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
-      send={sendTo} newRoom={()=>{setCreating(true); showDetail(true);}}
+    <CrewWorkspace created={created} selectedId={id || selected?.id} selectRoom={open} suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
+      deleteCrew={room=>setDeleting(room.id)} send={sendTo} newRoom={()=>{setCreating(true); showDetail(true);}}
       inspect={room=>{open(room.id); showDetail(true);}} dashboard={close}
       onUpdates={onUpdates} onLinear={onLinear}/>
   </div>}
@@ -1105,7 +1108,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
     <Reviews agents={agents} only={request => offline || !inRoom(selected, request)}/>
     {data?.storageWarning && <div className="rm-alert" role="alert">{data.storageWarning}</div>}
     {missing && <div role="status" className="rm-alert">This crew closed or its invitation expired. {data?.rooms.length ? "Choose another crew or start a new one." : "Start a new crew below."}</div>}
-    {doomed && <DeleteCrew key={doomed.id} room={doomed} close={() => setDeleting("")} remove={() => remove(doomed)}/>}
+
     {offline ? <p role="alert">{isMock ? "Pairing is available in the installed Mac app." : "Open one installed copy of Agent Crew to connect your chats."}</p> :
       !data ? <p>Checking crews…</p> : <div className="rm-workspace" data-list={showList}>
         {showList && <RoomList rooms={data.rooms} id={selected?.id ?? ""} open={open} remove={setDeleting}/>}

@@ -56,7 +56,7 @@ export function Leadership({ids,aliases,selected,choose,disabled,compact}:Option
 }
 
 type Props={room:Room;disabled:boolean;post:(a:RosterEdit)=>Promise<boolean>;ready:App[]};
-function Rename({room,disabled,post,id,since}:Props & {id:AgentId;since:number}) {
+export function Rename({room,disabled,post,id,since}:Props & {id:AgentId;since:number}) {
   const saved=room.aliases?.[id]??"";
   const [draft,edit]=useState(saved);
   return <form onSubmit={async e=>{

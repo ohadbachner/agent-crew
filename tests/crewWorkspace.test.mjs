@@ -176,3 +176,22 @@ test("flow positions give each named seat a separate location", async () => {
     assert(points.flat().every(n=>n>0 && n<100));
   }
 });
+
+test("an existing crew can invite another agent without opening a mission", async () => {
+  const room = fixture("existing");
+  const html = renderToStaticMarkup(createElement(Workspace, {rooms:[room],selectedId:room.id,agents:[]}));
+  assert.match(html, /aria-label="Add agent"/);
+  assert.match(html, /<option>Manage</);
+  const {Manage} = await server.ssrLoadModule("/src/Manage.tsx");
+  const branch = tree([room])[0];
+  const render = b=>renderToStaticMarkup(createElement(Manage, {branch:b,childrenOfCrew:[],busy:false}));
+  const root = render(branch);
+  assert.match(root, /Manage crew/);
+  assert.match(root, /Add agent/);
+  assert.match(root, /Automatic/);
+  assert.doesNotMatch(root, /Delete crew/);
+  const group = render(tree([room])[1]);
+  assert.match(group, /Manage sub-crew/);
+  assert.doesNotMatch(group, /No manager/);
+  assert.match(render({...branch,room:{...room,paused:true}}), /Resume the crew to add agents/);
+});

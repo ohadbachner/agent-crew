@@ -183,7 +183,7 @@ function GrokBotGuide({installed,refresh}:{installed?:boolean;refresh:()=>Promis
   </div>;
 }
 
-export function LinkedApps() {
+export function LinkedApps({only}:{only?:Client}={}) {
   const [report,setReport]=useState<Report>();
   const [unavailable,fail]=useState(false);
   const sequence=useRef(0);
@@ -201,6 +201,9 @@ export function LinkedApps() {
     const timer=window.setInterval(update,2000);
     return ()=>window.clearInterval(timer);
   },[refresh]);
+  if(only)return <div className="pref-group connection-list">
+    <Connection key={only} target={only} report={report} refresh={refresh} unavailable={unavailable}/>
+  </div>;
   return <>
     <h3>Linked apps</h3>
     <p className="linked-intro">Active means a running connector checked in within 90 seconds. Tests don’t join crews.</p>
