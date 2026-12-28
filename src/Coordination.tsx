@@ -279,13 +279,21 @@ const states = {
   accepted: "Accepted",
 };
 
+function correctionCount(t: Task): number {
+  return t.correction ? (t.earlier_corrections?.length ?? 0) + 1 : 0;
+}
+
+function correctionLabel(n: number): string {
+  return `${n} ${n === 1 ? "correction" : "corrections"}`;
+}
+
 function taskStatus(t: Task): string {
   const label = states[t.state];
-  if (!t.correction) return label;
-  const n = (t.earlier_corrections?.length ?? 0) + 1;
+  const n = correctionCount(t);
+  if (!n) return label;
   if (t.state === "pending" || t.state === "received")
     return `Correction ${n} requested`;
-  return `${label} · ${n} ${n === 1 ? "correction" : "corrections"}`;
+  return `${label} · ${correctionLabel(n)}`;
 }
 
 export function MissionRecord({ branch }: { branch: Branch }) {
@@ -294,6 +302,7 @@ export function MissionRecord({ branch }: { branch: Branch }) {
   if (!m) return null;
   const rows = m.tasks.filter((t) => !group || group.id === t.group);
   if (group && !rows.length) return null;
+  const corrections = rows.reduce((total, t) => total + correctionCount(t), 0);
   return (
     <section className="co-record" aria-label="Mission handoff">
       <div className="spread">
@@ -310,7 +319,7 @@ export function MissionRecord({ branch }: { branch: Branch }) {
       <small>
         {agentName(room, m.manager)} coordinates ·{" "}
         {rows.filter((t) => t.state === "accepted").length}/{rows.length}{" "}
-        accepted
+        accepted{corrections > 0 && ` · ${correctionLabel(corrections)}`}
       </small>
       <details>
         <summary>Acceptance and workspaces</summary>
