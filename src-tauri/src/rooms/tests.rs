@@ -3851,3 +3851,71 @@ fn busy_codex_can_retrieve_only_its_delivered_notice_without_claiming() {
     assert!(r.process(&codex, "replay".into(), fetch).is_err());
     assert!(r.process(&codex, "replay".into(), original).is_err());
 }
+
+#[test]
+fn first_confirmed_start_after_codex_restart_survives_once_with_its_siblings() {
+    for target in ["both", "subset"] {
+        let (mut rooms, old, claude) = paired();
+        let id = rooms.0[0].id.clone();
+        let mut new = old.clone();
+        new.pid += 10;
+        new.helper += 10;
+        let mut start = start_action(target);
+        if target == "subset" {
+            start.target.clear();
+            start.chat_targets = vec!["codex".into(), "claude".into()];
+        }
+        let (_, mut notes) = rooms.human(&id, start).unwrap();
+        rooms.0[0].bind_start_writers(&mut notes, |_| Some(new.pid));
+        let c = notes.iter().find(|n| n.name == "codex").unwrap();
+        let w = notes.iter().find(|n| n.name == "claude").unwrap();
+        assert_eq!(c.replacement_writer, Some(new.pid));
+        assert_eq!(w.replacement_writer, None);
+        assert!(rooms.0[0].accepts_notice(c));
+        assert!(rooms.process(&old, "old".into(), pickup(c)).is_err());
+        let result = rooms.process(&new, "new".into(), pickup(c)).unwrap().0;
+        assert_eq!(result["userTask"]["id"], c.entry);
+        assert!(rooms.process(&new, "again".into(), pickup(c)).is_err());
+        assert!(rooms.0[0].accepts_notice(w));
+        assert_eq!(
+            rooms.process(&claude, "peer".into(), pickup(w)).unwrap().0["userTask"]["for"],
+            "claude"
+        );
+        assert!(rooms.0[0].starts.is_empty());
+    }
+}
+
+#[test]
+fn a_restarted_codex_cannot_revive_unrelated_or_invalid_starts() {
+    for case in ["wrong process", "wrong folder", "expired", "cancelled", "paused", "forged", "valid"] {
+        let (mut rooms, old, claude) = paired();
+        let id = rooms.0[0].id.clone();
+        let mut new = old.clone();
+        new.pid += 10;
+        new.helper += 10;
+        let (_, earlier) = rooms.human(&id, start_action("claude")).unwrap();
+        let (_, mut notes) = rooms.human(&id, start_action("codex")).unwrap();
+        rooms.0[0].bind_start_writers(&mut notes, |_| Some(new.pid));
+        let mut check = pickup(&notes[0]);
+        match case {
+            "wrong process" => new.pid += 1,
+            "wrong folder" => new.session.cwd = "/elsewhere".into(),
+            "expired" => rooms.0[0].starts[1].issued -= work::PICKUP_TTL,
+            "cancelled" => {
+                rooms.human(&id, Action {
+                    target: "codex".into(),
+                    reply_to: check.reply_to,
+                    ..action("cancel_start")
+                }).unwrap();
+            }
+            "paused" => { rooms.human(&id, action("pause")).unwrap(); }
+            "forged" => check.code = "bad".into(),
+            _ => {}
+        }
+        let got = rooms.process(&new, "start".into(), check);
+        assert_eq!(got.is_ok(), case == "valid", "{case}");
+        if case == "valid" {
+            assert!(rooms.process(&claude, "earlier".into(), pickup(&earlier[0])).is_err());
+        }
+    }
+}

@@ -105,6 +105,39 @@ fn running(chat: &Chat) -> bool {
             })
 }
 
+// Resolve a new writer only at the user's Start click. A lock file alone
+// cannot identify a session. Require one live, signed Codex process holding
+// this user's exact thread lock. The helper still authenticates over MCP.
+fn replacement_writer(chat: &Chat) -> Option<i32> {
+    #[cfg(target_os = "macos")]
+    if chat.name() == "codex" && !running(chat) {
+        let lock = dirs::home_dir()?
+            .join(".codex/thread-writer-locks")
+            .join(format!("{}.lock", chat.session.id));
+        if !crate::session_files::owned_file(&lock) {
+            return None;
+        }
+        let output = std::process::Command::new("/usr/sbin/lsof")
+            .args(["-nP", "-a", "-c", "/^codex$/", "-Fp", "--"])
+            .arg(lock)
+            .output()
+            .ok()?;
+        let stdout = std::str::from_utf8(&output.stdout).ok()?;
+        let mut writers = stdout.lines().filter_map(|line| line.strip_prefix('p'));
+        let pid = writers.next()?.parse::<i32>().ok()?;
+        if output.status.success()
+            && writers.next().is_none()
+            && pid > 1
+            && pid != chat.pid
+            && peer::process_info(pid)?.pbi_uid == unsafe { libc::geteuid() }
+            && peer::signed_parent(pid) == Some("codex")
+        {
+            return Some(pid);
+        }
+    }
+    None
+}
+
 fn identify(
     provider: &str,
     pid: i32,
@@ -328,7 +361,11 @@ impl Hub {
             };
             let mut receipts = vec![];
             for n in notices {
-                let still_open = running(&n.target)
+                let mut writer = n.target.clone();
+                if let Some(pid) = n.replacement_writer {
+                    writer.pid = pid;
+                }
+                let still_open = running(&writer)
                     && hub
                         .0
                         .lock()

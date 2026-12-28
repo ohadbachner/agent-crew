@@ -313,6 +313,7 @@ pub struct Notice {
     pub room: String,
     pub entry: u64,
     pub target: Chat,
+    pub(super) replacement_writer: Option<i32>,
     pub text: String,
     /// While Codex is busy, only one notice with the same mark waits there.
     pub mark: String,
@@ -684,7 +685,9 @@ impl Rooms {
                 return Err("This chat already belongs to a crew. Open a fresh chat in the same project and paste the invitation there. Leave the existing crew intact.");
             }
             let room = &mut self.0[i];
-            if !room.members.iter().any(|m| &m.chat == caller) && !room.reconnect(caller) {
+            if !room.members.iter().any(|m| &m.chat == caller)
+                && !room.reconnect(caller, &a)
+            {
                 return Err(
                     "This chat restarted or changed project. Disconnect the old crew in Agent Crew and pair again.",
                 );
@@ -904,6 +907,19 @@ impl Rooms {
     }
 
     pub fn human(&mut self, id: &str, a: Action) -> Outcome {
+        let starts = matches!(
+            a.action.as_str(),
+            "start_work" | "start_link_work" | "start_panel_mission"
+        );
+        let (result, mut notices) = self.human_action(id, a)?;
+        if starts && !notices.is_empty() {
+            let room = self.0.iter_mut().find(|r| r.id == id).ok_or(NO_ROOM)?;
+            room.bind_start_writers(&mut notices, replacement_writer);
+        }
+        Ok((result, notices))
+    }
+
+    fn human_action(&mut self, id: &str, a: Action) -> Outcome {
         self.expire();
         let i = self.0.iter().position(|r| r.id == id).ok_or(NO_ROOM)?;
         if !a.chat_targets.is_empty()
@@ -1292,8 +1308,8 @@ impl Room {
     /// The host has already verified that `caller` is the live owner of its
     /// session. Only a new process for the same session and folder may return.
     /// Sharing continues once every chat is back, unless the user paused it.
-    /// Unanswered starts, invitations and approvals never carry over.
-    fn reconnect(&mut self, caller: &Chat) -> bool {
+    /// Only a newly confirmed start for this replacement writer can survive.
+    fn reconnect(&mut self, caller: &Chat, action: &Action) -> bool {
         if !self.ready() {
             return false;
         }
@@ -1304,6 +1320,18 @@ impl Room {
         else {
             return false;
         };
+        // The signed writer was observed before this notice was sent. Only
+        // its verified one-time pickup can carry the same click's siblings.
+        let batch = self
+            .starts
+            .iter()
+            .find(|s| {
+                !self.paused
+                    && member.connected
+                    && s.chat == member.chat
+                    && s.matches_replacement(caller, action)
+            })
+            .map(|s| s.batch);
         member.chat = caller.clone();
         member.connected = true;
         let id = member.name.clone();
@@ -1314,7 +1342,16 @@ impl Room {
         if !running {
             self.suspend_links();
         }
-        self.starts.clear();
+        self.starts.retain_mut(|s| {
+            if Some(s.batch) != batch {
+                return false;
+            }
+            if s.name == id {
+                s.chat = caller.clone();
+                s.replacement_writer = None;
+            }
+            true
+        });
         self.cancel_merges();
         self.clear_architect_invite();
         let state = if !self.paused {
@@ -1933,6 +1970,7 @@ impl Room {
             room: self.id.clone(),
             entry: id,
             target: member.chat.clone(),
+            replacement_writer: None,
             mark: format!("check.{}", self.id),
             text,
         };

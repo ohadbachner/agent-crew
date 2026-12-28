@@ -15,12 +15,55 @@ pub(super) struct Start {
     pub chat: Chat,
     pub entry: u64,
     pub issued: Instant,
+    pub batch: u64,
+    pub replacement_writer: Option<i32>,
     pub receipt: String,
     text: String,
     target: String,
 }
 
+impl Start {
+    pub(super) fn matches_replacement(&self, caller: &Chat, a: &Action) -> bool {
+        caller.name() == "codex"
+            && self.chat.session == caller.session
+            && self.replacement_writer == Some(caller.pid)
+            && self.issued.elapsed() < PICKUP_TTL
+            && *a
+                == (Action {
+                    action: "check".into(),
+                    code: self.receipt.clone(),
+                    reply_to: Some(self.entry),
+                    ..Action::default()
+                })
+    }
+}
+
 impl Room {
+    // A single owner action can create separate entries for a subset or panel.
+    // Keep the binding in memory only. Never refresh an older pending start.
+    pub(super) fn bind_start_writers(
+        &mut self,
+        notices: &mut [Notice],
+        resolve: impl Fn(&Chat) -> Option<i32>,
+    ) {
+        let Some(batch) = notices.first().map(|n| n.entry) else {
+            return;
+        };
+        for n in notices {
+            if let Some(s) = self
+                .starts
+                .iter_mut()
+                .find(|s| s.entry == n.entry && s.chat == n.target)
+            {
+                s.batch = batch;
+                if n.target.name() == "codex" {
+                    s.replacement_writer = resolve(&n.target);
+                    n.replacement_writer = s.replacement_writer;
+                }
+            }
+        }
+    }
+
     pub(super) fn expire_starts(&mut self) {
         self.starts.retain(|s| s.issued.elapsed() < PICKUP_TTL);
     }
@@ -94,6 +137,8 @@ impl Room {
                 chat: n.target.clone(),
                 entry: n.entry,
                 issued: Instant::now(),
+                batch: n.entry,
+                replacement_writer: None,
                 receipt,
                 text: text.to_owned(),
                 target: a.target.clone(),
@@ -121,6 +166,7 @@ impl Room {
         }
         self.starts.iter().find(|s| {
             s.chat == *caller
+                && s.replacement_writer.is_none()
                 && s.issued.elapsed() < PICKUP_TTL
                 && self
                     .members
@@ -170,6 +216,7 @@ impl Room {
             .iter()
             .position(|s| {
                 s.chat == *caller
+                    && s.replacement_writer.is_none()
                     && Some(s.entry) == a.reply_to
                     && s.receipt == a.code
                     && s.issued.elapsed() < PICKUP_TTL
