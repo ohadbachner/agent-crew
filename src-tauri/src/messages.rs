@@ -247,3 +247,16 @@ pub(crate) fn clear_open(s: &Session, keep: Vec<String>) -> Result<()> {
     worker::submit(s.clone(), home, Route::Queue, worker::Task::Clear { keep })?;
     Ok(())
 }
+
+#[tauri::command]
+pub(crate) async fn message_conversation(
+    window: WebviewWindow,
+    session: Session,
+) -> Result<Vec<(String, String)>> {
+    verify(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        history::conversation(&dirs::home_dir().ok_or(UNAVAILABLE)?, &session)
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?
+}

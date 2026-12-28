@@ -5,6 +5,8 @@ use std::process::Command;
 
 fn launch_args(target: &str, draft: &str) -> Result<(&'static str, Option<String>), &'static str> {
     let app = match target {
+        "codex" => "/Applications/ChatGPT.app",
+        "claude" => "/Applications/Claude.app",
         "antigravity" => "/Applications/Antigravity.app",
         "devin" => "/Applications/Devin.app",
         "grokbot" => "/Applications/Grok Bot.app",

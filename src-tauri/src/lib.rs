@@ -217,9 +217,28 @@ pub fn run() {
             rooms::tracking::linear_tracking, rooms::tracking::track_room,
             linear_issue, linear_connected, linear_connect, linear_disconnect,
             rooms::merge_review::mission_merge_review,
-            approvals::pending_approvals, approvals::answer_approval, approvals::review_count,
-            rooms::panel_chat::panel_chat, rooms::mission_rooms, rooms::connections::mission_connections, rooms::launch::mission_open_agent, rooms::link_setup::mission_link_setup, rooms::merges::mission_decide_merge, rooms::mission_create, rooms::mission_action, rooms::mission_bot_pickup, rooms::mission_share_image, rooms::mission_image, rooms::mission_restart_block, rooms::mission_rendered,
-            approvals::review_command, approvals::setup::approval_links, messages::message_history, messages::message_target, messages::send_message
+            approvals::pending_approvals,
+            approvals::answer_approval,
+            approvals::review_count,
+            rooms::panel_chat::panel_chat,
+            rooms::mission_rooms,
+            rooms::connections::mission_connections,
+            rooms::launch::mission_open_agent,
+            rooms::link_setup::mission_link_setup,
+            rooms::merges::mission_decide_merge,
+            rooms::mission_create,
+            rooms::mission_action,
+            rooms::mission_bot_pickup,
+            rooms::mission_share_image,
+            rooms::mission_image,
+            rooms::mission_restart_block,
+            rooms::mission_rendered,
+            approvals::review_command,
+            approvals::setup::approval_links,
+            messages::message_history,
+            messages::message_conversation,
+            messages::message_target,
+            messages::send_message
         ])
         .build(context)
         .expect("error while building Agent Crew")

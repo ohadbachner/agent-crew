@@ -24,6 +24,41 @@ export function activityRows(room: Room, agents: Agent[], requests: Request[]): 
   const lead = coordinator(room);
   const rows: Row[] = [];
   function add(id: AgentId, label: string, tone: Tone) {
+    const mission = room.mission;
+    if (mission?.state === "active" && tone !== "review" && tone !== "warn") {
+      const task = mission.tasks.find((t) => t.owner === id && t.state !== "accepted");
+      const participant = isApp(id) ? undefined : mission.people[id];
+      if (room.team?.state === "stopped" || room.team?.state === "limit") {
+        if (participant || task) {
+          label = "Paused";
+          tone = "quiet";
+        }
+      } else if (task) {
+        label = {
+          owner: "Needs you",
+          pending: "Pending",
+          received: "Received",
+          review: "In review",
+          blocked: "Blocked",
+          accepted: "Accepted",
+        }[task.state];
+        tone =
+          task.state === "blocked" || task.state === "owner"
+            ? "warn"
+            : task.state === "review"
+              ? "review"
+              : "quiet";
+      } else if (participant && tone !== "working") {
+        label = !participant.received
+          ? "Awaiting start"
+          : !participant.checkpoint
+            ? "Reconciling"
+            : id === mission.manager
+              ? "Coordinating"
+              : "Ready";
+        tone = "quiet";
+      }
+    }
     rows.push({id, name: room.aliases?.[id] || agentName(room,id), lead: id === lead,
       label: room.paused ? "Paused" : short[label] ?? label, tone: room.paused ? "quiet" : tone});
   }

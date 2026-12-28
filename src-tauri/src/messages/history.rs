@@ -172,3 +172,120 @@ pub(super) fn verify(home: &Path, session: &Session) -> Result<()> {
     }
     Ok(())
 }
+
+// A local, opt-in preview. Never return tool results, internal messages,
+// attachments or raw logs. The mission transport has no access to this API.
+fn turn(v: &Value, session: &Session) -> Option<(String, String)> {
+    let (role, text) = match session.provider.as_str() {
+        "claude"
+            if v["sessionId"] == session.id && v["isMeta"] != true && v["isSidechain"] != true =>
+        {
+            let role = v["type"].as_str()?;
+            if !matches!(role, "user" | "assistant") || v["message"]["role"] != role {
+                return None;
+            }
+            let content = &v["message"]["content"];
+            let text = if let Some(s) = content.as_str() {
+                s.to_owned()
+            } else {
+                content
+                    .as_array()?
+                    .iter()
+                    .filter(|b| b["type"] == "text")
+                    .filter_map(|b| b["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            (role, text)
+        }
+        "codex" if v["type"] == "event_msg" => {
+            let p = &v["payload"];
+            let role = match p["type"].as_str()? {
+                "user_message" => "user",
+                "agent_message" => "assistant",
+                _ => return None,
+            };
+            (role, p["message"].as_str()?.to_owned())
+        }
+        _ => return None,
+    };
+    let text = text.trim();
+    if text.is_empty()
+        || text.starts_with('<')
+        || text.starts_with("[Agent Crew")
+        || text.starts_with("Join Agent Crew")
+    {
+        return None;
+    }
+    Some((role.into(), clip(text, 1200)))
+}
+pub(super) fn conversation(home: &Path, session: &Session) -> Result<Vec<(String, String)>> {
+    verify(home, session)?;
+    let mut matches = vec![];
+    crate::session_files::visit(home, &session.provider, |path, id| {
+        if id == session.id {
+            matches.push(path.to_owned())
+        }
+    });
+    let [path] = matches.as_slice() else {
+        return Err(STALE);
+    };
+    if candidate(path, &session.provider, &session.id)
+        .as_ref()
+        .map(|x| &x.session)
+        != Some(session)
+    {
+        return Err(STALE);
+    }
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| STALE)?;
+    let meta = file.metadata().map_err(|_| STALE)?;
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } || meta.nlink() != 1 {
+        return Err(STALE);
+    }
+    let offset = meta.len().saturating_sub(512 * 1024);
+    file.seek(SeekFrom::Start(offset)).map_err(|_| STALE)?;
+    let mut turns = std::collections::VecDeque::new();
+    for line in BufReader::new(file.take(512 * 1024))
+        .split(b'\n')
+        .skip(usize::from(offset > 0))
+        .map_while(|l| l.ok())
+    {
+        if let Some(row) = serde_json::from_slice(&line)
+            .ok()
+            .and_then(|v| turn(&v, session))
+        {
+            if turns.len() == 20 {
+                turns.pop_front();
+            }
+            turns.push_back(row);
+        }
+    }
+    Ok(turns.into())
+}
+
+#[test]
+fn transcript_preview_only_shows_dialogue() {
+    let mut s = Session {
+        provider: "claude".into(),
+        id: "thread".into(),
+        cwd: "/tmp".into(),
+    };
+    let mut v = json!({"sessionId":"thread","type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"Answer"}]}});
+    assert_eq!(turn(&v, &s).unwrap().1, "Answer");
+    v["isSidechain"] = json!(true);
+    assert!(turn(&v, &s).is_none());
+    s.provider = "codex".into();
+    for kind in ["reasoning", "function_call_output", "tool_result"] {
+        assert!(turn(
+            &json!({"type":"event_msg","payload":{"type":kind,"message":"private"}}),
+            &s
+        )
+        .is_none());
+    }
+    assert!(turn(&json!({"type":"event_msg","payload":{"type":"user_message","message":"[Agent Crew] check"}}),&s).is_none());
+}

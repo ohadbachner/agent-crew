@@ -195,3 +195,66 @@ test("an existing crew can invite another agent without opening a mission", asyn
   assert.doesNotMatch(group, /No manager/);
   assert.match(render({...branch,room:{...room,paused:true}}), /Resume the crew to add agents/);
 });
+
+test("mission evidence stays with its subcrew, parent and selected workspace", async () => {
+  const { MissionRecord, Coordination, WorkspaceChat } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("m");
+  room.lead = "claude";
+  for (const member of room.members) member.connected = true;
+  const nodes = tree([room, fixture("other")]);
+  const [parent, group, sibling, unrelated] = nodes;
+  const render = (component, branch) =>
+    renderToStaticMarkup(createElement(component, { branch, disabled: false }));
+  const form = render(Coordination, parent);
+  assert.match(form, /Claude Code coordinates only/);
+  assert.match(form, /Codex · \/a/);
+  assert.doesNotMatch(form, /Claude Code · \/a/);
+  assert.match(form, /Allow edit assignments/);
+  assert.match(
+    renderToStaticMarkup(createElement(WorkspaceChat, { member: room.members[0] })),
+    /View conversation/,
+  );
+  const task = {
+    id: 18,
+    group: 1,
+    owner: "codex",
+    stage: "Test",
+    goal: "Verify subtotal",
+    state: "received",
+    dependencies: [],
+    revision: 22,
+    acceptance: "42",
+  };
+  room.mission = {
+    id: 7,
+    state: "active",
+    manager: "claude",
+    people: { codex: { received: true }, claude: { received: true } },
+    goal: "Reconcile",
+    tasks: [task],
+  };
+  const summary = await server.ssrLoadModule("/src/missionSummary.ts");
+  const rows = () => model.jobs(nodes).filter((j) => j.title === task.goal);
+  assert.equal(summary.missionGoal(room), "Reconcile");
+  assert.equal(summary.responsibility(parent, { id: "codex" }), task.goal);
+  assert.equal(summary.responsibility(parent, { id: "claude" }), "Coordinate and review");
+  room.team = { state: "limit" };
+  assert.equal(rows()[0].state, "Paused");
+  room.team = { state: "active" };
+  assert.equal(rows().length, 1);
+  assert.equal(rows()[0].branch.key, group.key);
+  assert.equal(rows()[0].state, "Running");
+  assert.match(render(MissionRecord, group), /Received/);
+  assert.equal(render(MissionRecord, sibling), "");
+  assert.equal(render(MissionRecord, unrelated), "");
+  task.state = "owner";
+  task.review = "Gross or net?";
+  assert.equal(model.tickets(nodes, []).length, 1);
+  assert.equal(model.tickets([sibling], []).length, 0);
+  assert.match(render(Coordination, parent), /Send clarification/);
+  task.evidence = "verified subtotal";
+  task.state = "accepted";
+  assert.equal(model.tickets(nodes, []).length, 0);
+  assert.equal(rows()[0].state, "Done");
+  for (const branch of [parent, group]) assert.match(render(MissionRecord, branch), /verified subtotal/);
+});

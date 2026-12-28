@@ -492,7 +492,16 @@ struct Request {
     call: Call,
 }
 
+#[cfg(test)]
 fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
+    process_with_notices(rooms, request, &mut Vec::new())
+}
+
+fn process_with_notices(
+    rooms: &mut Rooms,
+    request: Request,
+    notices: &mut Vec<state::Notice>,
+) -> Result<Value, &'static str> {
     if matches!(request.call, Call::TestConnection { .. }) {
         return Err(DENIED);
     }
@@ -514,6 +523,9 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
     if existing && matches!(call, Call::Join { .. }) {
         return Err("This connection already belongs to a crew. Use a separate connection for another agent.");
     }
+    let before = (matches!(call, Call::Pickup { .. } | Call::Finish { .. })
+        && rooms.0.iter().any(Room::coordinating))
+    .then(|| rooms.0.clone());
     let (room, index) = rooms
         .0
         .iter_mut()
@@ -608,7 +620,15 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
     let result = match &call {
         Call::Pickup { reply_to } => Some(room.pickup_link_work(index, *reply_to)?),
         Call::Finish { reply_to, text } => {
-            Some(room.finish_link_work(index, *reply_to, text.trim())?)
+            let sender = room.links[index].work.by().map(str::to_owned);
+            let result = room.finish_link_work(index, *reply_to, text.trim())?;
+            if let Some(by) = sender.filter(|_| room.coordinating()) {
+                if let Some(i) = room.members.iter().position(|m| m.name == by) {
+                    let entry = room.entries.last().unwrap().id;
+                    notices.push(room.signal(i, entry, "linked_update", "crew"));
+                }
+            }
+            Some(result)
         }
         _ => None,
     };
@@ -617,7 +637,7 @@ fn process(rooms: &mut Rooms, request: Request) -> Result<Value, &'static str> {
         room.links[index].pulse = Some((Instant::now(), now));
         room.links[index].seat.last_seen = now;
         room.touched = state::hour();
-        rooms.save();
+        rooms.commit_mission(before)?;
         return Ok(result);
     }
     let next = if matches!(call, Call::Join { .. }) {
@@ -815,10 +835,16 @@ pub(super) fn listen(hub: Hub) -> io::Result<()> {
                         monitor.observe(target, pid);
                     }
                 }
-                hub.0
+                let mut notices = vec![];
+                let result = hub
+                    .0
                     .lock()
                     .map_err(|_| OFFLINE)
-                    .and_then(|mut rooms| process(&mut rooms, req))
+                    .and_then(|mut rooms| process_with_notices(&mut rooms, req, &mut notices));
+                if result.is_ok() {
+                    hub.dispatch(notices);
+                }
+                result
             };
             let response = match result {
                 Ok(v) => json!({"data":v}),

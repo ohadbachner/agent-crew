@@ -1,3 +1,4 @@
+import { MissionRecord } from "./Coordination";
 import { Manage } from "./Manage";
 import { MissionHome } from "./MissionHome";
 import { AddAgent } from "./AddAgent";
@@ -256,6 +257,11 @@ export function CrewWorkspace({
       else open({ type: "pick", key: "", stamp: "" });
       return;
     }
+    if (b.room.mission?.state === "active") {
+      close();
+      manage(nodes.find((n) => n.room === b.room && !n.group) ?? b, person);
+      return;
+    }
     if (
       b.room.paused ||
       (person && !isApp(person) && b.room.chat_only) ||
@@ -282,6 +288,10 @@ export function CrewWorkspace({
     else edit(b, "add");
   };
   const assign = (b: Branch, person: AgentId, destination?: number) => {
+    if (b.room.mission?.state === "active") {
+      manage(nodes.find((n) => n.room === b.room && !n.group) ?? b, person);
+      return;
+    }
     if (b.room.paused || b.group?.done || !participants(b.room).some((p) => p.name === person)) {
       inspect(b.room);
       return;
@@ -428,6 +438,7 @@ export function CrewWorkspace({
         if (focus)
           return (
             <>
+              {focus.room.mission?.state === "active" && <MissionRecord branch={focus} />}
               <MissionHome
                 branch={focus}
                 agents={agents}
@@ -558,6 +569,13 @@ export function CrewWorkspace({
         );
         return (
           <>
+            {scopes(list)
+              .filter(
+                (b) => b.room.mission && b.room.mission.goal.toLowerCase().includes(query.trim().toLowerCase()),
+              )
+              .map((b) => (
+                <MissionRecord key={b.key} branch={b} />
+              ))}
             <div className="orbrow filterbar">
               <input
                 type="search"
@@ -706,7 +724,15 @@ export function CrewWorkspace({
             {decisions
               .filter((d) => !d.request)
               .map(({ branch, type, title }, i) => (
-                <button className="listitem" key={i} onClick={() => inspect(branch.room)}>
+                <button
+                  className="listitem"
+                  key={i}
+                  onClick={() =>
+                    type === "Mission question"
+                      ? manage(nodes.find((n) => n.room === branch.room && !n.group) ?? branch)
+                      : inspect(branch.room)
+                  }
+                >
                   <Icon name="Decisions" />
                   <span className="grow">
                     {title}

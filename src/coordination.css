@@ -1,0 +1,83 @@
+#ac-orbit .co-record,
+#ac-orbit .co-map {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ac-orbit details.co-record {
+  display: block;
+}
+#ac-orbit .co-record {
+  border: 1px solid var(--line, #8884);
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+#ac-orbit .co-record summary,
+#ac-orbit .co-map summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+#ac-orbit .co-record summary small {
+  float: right;
+  margin-left: 8px;
+}
+#ac-orbit .co-record details {
+  border-top: 1px solid var(--line, #8884);
+  padding-top: 10px;
+}
+#ac-orbit .co-record p,
+#ac-orbit .co-turns p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+#ac-orbit .co-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+#ac-orbit .co-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+#ac-orbit .co-form label,
+#ac-orbit .co-form legend {
+  font-size: 13px;
+  font-weight: 500;
+}
+#ac-orbit .co-form legend {
+  margin-bottom: 8px;
+}
+#ac-orbit .co-form input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #8886;
+  padding: 9px;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  margin-top: 6px;
+}
+#ac-orbit .co-form input[type="checkbox"] {
+  margin-right: 8px;
+}
+#ac-orbit .co-map code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  white-space: normal;
+}
+#ac-orbit .co-turns {
+  max-height: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#ac-orbit .co-map .orbrow {
+  flex-wrap: wrap;
+  gap: 8px;
+}

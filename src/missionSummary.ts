@@ -6,6 +6,7 @@ import { stageName } from "./pipelineView";
 
 export function missionGoal(room: Room, group?: Branch["group"]) {
   if (group) return group.goal;
+  if (room.mission?.state === "active") return room.mission.goal;
   const run = room.pipeline;
   if (run?.state === "active" && run.title?.trim()) return run.title.trim();
   return room.plan?.outcome?.trim() || room.goal;
@@ -13,6 +14,15 @@ export function missionGoal(room: Room, group?: Branch["group"]) {
 
 // Keep assignments separate from connection status. A finished turn isn't a completed task.
 export function responsibility({ room, group }: Branch, row: Row) {
+  const mission = room.mission;
+  if (mission?.state === "active") {
+    if (row.id === mission.manager) return "Coordinate and review";
+    const task = mission.tasks.find(
+      (t) => t.owner === row.id && (!group || group.id === t.group) && t.state !== "accepted",
+    );
+    if (task) return task.goal;
+    if (!group && row.id in mission.people) return "Waiting for assignment";
+  }
   if (group) return group.parts.find((part) => part.name === row.id)?.task || "";
   const run = room.pipeline;
   const member = room.members.find((m) => seat(m) === row.id);

@@ -10,7 +10,7 @@ import { model } from "./model.mjs";
 
 const app = resolve(process.env.CARGO_TARGET_DIR ?? "src-tauri/target", "debug/agent-crew");
 
-async function fixture(t) {
+async function fixture(t, separate = false) {
   const home = realpathSync(mkdtempSync("/tmp/act-"));
   const env = {
     HOME: home, TMPDIR: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"),
@@ -19,16 +19,33 @@ async function fixture(t) {
     DISABLE_TELEMETRY: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   };
   mkdirSync(env.CODEX_HOME);
+  if (separate) mkdirSync(join(home, "worker"));
   mkdirSync(join(home, ".local/bin"), { recursive: true });
   const cli = name => execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim();
   for (const name of ["claude", "codex"]) symlinkSync(cli(name), join(home, ".local/bin", name));
   const children = [];
-  t.after(() => {
-    for (const child of children) if (child.exitCode == null) child.kill("SIGKILL");
-    rmSync(home, { recursive: true, force: true });
+  t.after(async () => {
+    await Promise.all(
+      children.map(async (child) => {
+        if (child.exitCode != null || child.signalCode != null) return;
+        const exit = once(child, "exit");
+        child.kill("SIGKILL");
+        await exit;
+      }),
+    );
+    for (let i = 0; ; i++) {
+      try {
+        rmSync(home, { recursive: true, force: true });
+        break;
+      } catch (e) {
+        if (e.code !== "ENOTEMPTY" || i === 20) throw e;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
   });
   const host = spawn(app, ["--mission-test-host"], {
-    cwd: home, env: { ...env, AGENT_CREW_TEST_CREATE_ROOM: "codex", AGENT_CREW_TEST_START: "1" },
+    cwd: home,
+    env: { ...env, AGENT_CREW_TEST_CREATE_ROOM: separate ? "claude" : "codex", AGENT_CREW_TEST_START: "1" },
   });
   children.push(host);
   const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
@@ -37,6 +54,7 @@ async function fixture(t) {
   const { setup, room } = await read();
   const saved = () => readFileSync(join(home, "Library/Application Support/com.sizo.agentcrew/rooms/rooms.json"), "utf8");
 
+  const thread = Promise.withResolvers();
   const failure = Promise.withResolvers();
   async function client(name, scripts) {
     const claude = name !== "codex";
@@ -77,17 +95,34 @@ required = true
 [mcp_servers.agent_crew.tools.mission]
 approval_mode = "approve"
 `);
-    const args = claude ? ["-p", "Test the team", "--strict-mcp-config", "--tools", "",
-      "--mcp-config", JSON.stringify({ mcpServers: { agent_crew: config } }),
-      "--allowedTools", "mcp__agent_crew__mission", "--model", "claude-sonnet-4-6"]
-      : ["exec", "--skip-git-repo-check", "Test the team"];
+    const args = claude
+      ? [
+          "-p",
+          "Test the team",
+          "--strict-mcp-config",
+          "--tools",
+          "",
+          "--mcp-config",
+          JSON.stringify({ mcpServers: { agent_crew: config } }),
+          "--allowedTools",
+          "mcp__agent_crew__mission",
+          "--model",
+          "claude-sonnet-4-6",
+        ]
+      : ["exec", ...(separate ? ["--json"] : []), "--skip-git-repo-check", "Test the team"];
     const child = spawn(cli(claude ? "claude" : "codex"), args, {
-      cwd: home, timeout: 50000,
+      cwd: separate && !claude ? join(home, "worker") : home,
+      timeout: 50000,
       env: claude ? { ...env, ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "local-test-only" } : env,
     });
     children.push(child);
     child.stdin.end();
-    child.stdout.resume();
+    if (!claude && separate)
+      createInterface({ input: child.stdout }).on("line", (line) => {
+        const row = JSON.parse(line);
+        if (row.type === "thread.started") thread.resolve(row.thread_id);
+      });
+    else child.stdout.resume();
     child.stderr.resume();
     assert.deepEqual(await once(child, "close"), [0, null]);
     assert.ok(finished, name + " exited before its last check");
@@ -109,7 +144,7 @@ approval_mode = "approve"
   const run = scripts => Promise.race([
     failure.promise, Promise.all(Object.keys(scripts).map(name=>client(name, scripts))),
   ]);
-  return {home, setup, room, tell, saved, run, companion};
+  return { home, setup, room, tell, saved, run, companion, thread };
 }
 
 test("one Everyone message gets four replies through separate processes without a task", { timeout: 60000 }, async t => {
@@ -351,3 +386,139 @@ test("Settings tests work before joining, return no room data and require the ma
   // The disposable host saves rooms only after two chats join.
   assert.throws(saved,{code:"ENOENT"});
 });
+
+test(
+  "Claude coordinates Codex in its own folder through receipt, evidence and review",
+  { timeout: 60000 },
+  async (t) => {
+    const { home, setup, run, tell, saved, thread } = await fixture(t, true);
+    const first = Promise.withResolvers(),
+      start = Promise.withResolvers(),
+      ready = Promise.withResolvers();
+    const sent = Promise.withResolvers(),
+      report = Promise.withResolvers(),
+      done = Promise.withResolvers();
+    const check = () => ({ action: "check" });
+    let id;
+    const send = (body) => ({ action: "coordinate", reply_to: id, text: JSON.stringify(body) });
+    const checkpoint = () => send({ op: "checkpoint", summary: "Checking totals", dirty: false });
+    const task = (s) => s.mission.record.tasks[0];
+    const disk = () => JSON.parse(saved()).rooms[0];
+    await run({
+      claude: [
+        () => ({ action: "join", code: setup.claude }),
+        async () => {
+          first.resolve();
+          return (await start.promise).claude;
+        },
+        (s) => {
+          assert.equal(s.userTask.for, "claude");
+          assert.match(s.guidance, /Only coordinate/);
+          return checkpoint();
+        },
+        async () => {
+          await ready.promise;
+          return check();
+        },
+        (s) => {
+          const m = s.mission.record;
+          assert.equal(m.manager, "claude");
+          assert.notEqual(m.people.codex.workspace, m.people.claude.workspace);
+          assert.ok(!JSON.stringify(m).includes(home));
+          return send({
+            op: "assign",
+            revision: m.revision,
+            owner: "codex",
+            goal: "Read the total",
+            acceptance: "42",
+          });
+        },
+        async (s) => {
+          assert.equal(task(s).state, "pending");
+          assert.equal(disk().mission.tasks[0].state, "pending");
+          sent.resolve();
+          await report.promise;
+          return check();
+        },
+        (s) => {
+          assert.equal(task(s).evidence, "6 x 7 = 42");
+          return send({ op: "accept", task: task(s).id, revision: task(s).revision, summary: "Matches 42" });
+        },
+        (s) =>
+          send({
+            op: "complete",
+            revision: s.mission.record.revision,
+            summary: "Checked",
+            evidence: "42 matches",
+          }),
+        (s) => {
+          assert.equal(s.mission.record.state, "done");
+          done.resolve();
+        },
+      ],
+      codex: [
+        async () => {
+          await first.promise;
+
+          await tell(
+            "bind-fixture " +
+              JSON.stringify({
+                action: "bind_session",
+                code: setup.codex,
+                target: "codex",
+                file: await thread.promise,
+                text: join(home, "worker"),
+              }),
+          );
+          return { action: "join", code: setup.codex };
+        },
+        async (s) => {
+          assert.equal(s.yourName, "codex");
+          const alerts = Object.entries(await tell("coordinate-fixture"));
+          for (let i = 0; !["claude · inbox", "codex · queued"].every((msg) => saved().includes(msg)); i++) {
+            assert.ok(i < 150, "Delivery failed");
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          id = disk().mission.id;
+          start.resolve(
+            Object.fromEntries(alerts.map(([name, text]) => [name, JSON.parse(text.match(/\{.*\}/)[0])])),
+          );
+          return (await start.promise).codex;
+        },
+        (s) => {
+          assert.equal(s.userTask.for, "codex");
+          assert.match(s.guidance, /Wait for a task/);
+          return checkpoint();
+        },
+        async () => {
+          ready.resolve();
+          await sent.promise;
+          return check();
+        },
+        (s) => send({ op: "ack", task: task(s).id, revision: task(s).revision }),
+        (s) => {
+          assert.equal(disk().mission.tasks[0].state, "received");
+          return send({
+            op: "report",
+            task: task(s).id,
+            revision: task(s).revision,
+            summary: "42",
+            evidence: "6 x 7 = 42",
+            next: "Review",
+          });
+        },
+        async (s) => {
+          assert.equal(task(s).state, "review");
+          report.resolve();
+          await done.promise;
+          return check();
+        },
+        (s) => {
+          assert.equal(s.team.state, "finished");
+          assert.equal(task(s).state, "accepted");
+        },
+      ],
+    });
+    assert.equal(disk().mission.state, "done");
+  },
+);

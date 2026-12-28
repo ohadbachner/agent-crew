@@ -176,11 +176,14 @@ export function WorkspaceDock({
     side === "Chat" && focus && to
       ? panelThread(focus.room, to).map((entry) => ({ branch: focus, entry }))
       : sharedFeed(nodes);
-  const files = list.flatMap((b) =>
-    b.room.members.flatMap((m) =>
+  const files = list.flatMap((b) => [
+    ...(b.room.mission?.tasks ?? [])
+      .filter((t) => t.artifact && nodes.some((n) => n.room === b.room && (!n.group || n.group.id === t.group)))
+      .map((t) => ({ b, path: t.artifact + " @ " + t.version, id: t.owner })),
+    ...b.room.members.flatMap((m) =>
       b.people.some((p) => p.id === seat(m)) ? m.files.map((path) => ({ b, path, id: seat(m) })) : [],
     ),
-  );
+  ]);
   useEffect(() => {
     if (side === "Chat" && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [side, scope, to, feed.at(-1)?.entry.id, feed.length]);
@@ -244,7 +247,11 @@ export function WorkspaceDock({
                   {b.name}
                 </button>
                 {b.people.map((p) => (
-                  <button className="md-row" key={p.id} onClick={() => manage ? manage(b,p.id) : inspect(b.room)}>
+                  <button
+                    className="md-row"
+                    key={p.id}
+                    onClick={() => (manage ? manage(b, p.id) : inspect(b.room))}
+                  >
                     <Face id={p.id} size={22} />
                     <span className="md-grow">
                       <strong className="cut">{p.name}</strong>
@@ -264,7 +271,7 @@ export function WorkspaceDock({
                       <Icon name="plus" size={13} /> Add agent
                     </button>
                   )}
-                  <button className="md-link quiet" onClick={() => manage ? manage(b) : inspect(b.room)}>
+                  <button className="md-link quiet" onClick={() => (manage ? manage(b) : inspect(b.room))}>
                     Manage crew <Icon name="next" size={12} />
                   </button>
                 </div>
@@ -275,7 +282,17 @@ export function WorkspaceDock({
               <small>You’re all caught up.</small>
             ) : (
               decisions.map(({ branch, type, title }, i) => (
-                <button className="md-decision" key={i} onClick={() => inspect(branch.room)}>
+                <button
+                  className="md-decision"
+                  key={i}
+                  onClick={() =>
+                    type === "Mission question" && manage
+                      ? manage(
+                          nodes.find((n) => n.room === branch.room && !n.group) ?? { ...branch, group: undefined },
+                        )
+                      : inspect(branch.room)
+                  }
+                >
                   <Icon name="Decisions" size={16} />
                   <span className="md-grow">
                     <strong>{title}</strong>

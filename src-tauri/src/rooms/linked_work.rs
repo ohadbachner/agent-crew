@@ -206,6 +206,9 @@ impl Room {
                     && e.text == task.text
             })
             .ok_or(GONE)?;
+        if let Some(m) = &mut self.mission {
+            m.linked_state(id, "picked", None);
+        }
         task.picked = true;
         entry.delivery = "picked".into();
         link.last_update = None;
@@ -261,6 +264,14 @@ impl Room {
     pub(super) fn end_link_work(&mut self, i: usize, status: &str) {
         let work = &mut self.links[i].work;
         if let Some(task) = work.task.take() {
+            if let Some(m) = &mut self.mission {
+                let report = self
+                    .entries
+                    .last()
+                    .filter(|e| e.reply_to == Some(task.id) && e.kind == "linked_update")
+                    .map(|e| e.text.as_str());
+                m.linked_state(task.id, status, report);
+            }
             if let Some(entry) = self.entries.iter_mut().find(|e| e.id == task.id) {
                 entry.delivery = status.into();
             }

@@ -1,0 +1,669 @@
+import { useState } from "react";
+import { call } from "./api";
+import { SessionFinder, type Recipient } from "./Messages";
+import {
+  agentName,
+  coordinator,
+  seat,
+  type Seat,
+  type AgentId,
+  type Provider,
+} from "./roomTeam";
+import type { Room } from "./Rooms";
+import type { Post } from "./WorkspaceDock";
+import { linkedTargets, type LinkedTarget } from "./linkedWork";
+
+import { BotPrompt, botCheck } from "./BotPrompt";
+import { type Branch } from "./crewWorkspaceModel";
+import "./coordination.css";
+
+type Session = { provider: Provider; id: string; cwd: string };
+type Task = {
+  id: number;
+  owner: AgentId;
+  revision: number;
+  stage?: string;
+  interface?: string;
+  write: boolean;
+  goal: string;
+  state: "pending" | "received" | "blocked" | "owner" | "review" | "accepted";
+  dependencies: number[];
+  acceptance: string;
+  report: string;
+  next: string;
+  evidence: string;
+  review: string;
+  version: string;
+  artifact: string;
+  group?: number;
+  linked: boolean;
+};
+export type Mission = {
+  schema: 1;
+  allow_writes: boolean;
+  id: number;
+  manager: Seat;
+  revision: number;
+  state: "active" | "cancelled" | "done";
+  goal: string;
+  constraints: string;
+  acceptance: string;
+  result: string;
+  tasks: Task[];
+  people: Partial<
+    Record<
+      Seat,
+      {
+        start: number;
+        received: boolean;
+        checkpoint: string;
+        workspace: number;
+        repo: string;
+        branch: string;
+        base: string;
+        dirty: boolean;
+      }
+    >
+  >;
+};
+export type CoordinationAction =
+  | {
+      action: "bind_session";
+      target: Provider;
+      file: string;
+      text: string;
+      code: string;
+    }
+  | {
+      action: "begin_mission";
+      target: Seat;
+      chat_targets: Seat[];
+      linked_targets: LinkedTarget[];
+      allow_writes: boolean;
+      text: string;
+      tests: string;
+      next: string;
+    }
+  | { action: "mission_note"; reply_to: number; text: string }
+  | {
+      action: "extend_mission" | "retry_mission";
+      target: Seat;
+      reply_to: number;
+    }
+  | { action: "end_mission"; reply_to: number };
+
+type Props = { room: Room; post: Post; disabled: boolean };
+export function MapSession({ room, post, disabled }: Props) {
+  const [search, setSearch] = useState(false);
+  const [chosen, choose] = useState<{
+    session: Session;
+    code: string;
+    route: string;
+  }>();
+  const [problem, warn] = useState("");
+  const [checking, check] = useState(false);
+  const invite = (provider: Provider) =>
+    room.helperInvite?.provider === provider
+      ? room.helperInvite.code
+      : (room.setup?.[provider] ??
+        (room.members[0]?.provider !== provider
+          ? room.invitation?.code
+          : undefined));
+  async function pick(row: Recipient) {
+    if (!row.cwd || (row.source !== "codex" && row.source !== "claude")) return;
+    const code = invite(row.source);
+    if (!code) {
+      warn("Choose a session for the open invitation.");
+      return;
+    }
+    const session = { id: row.id, provider: row.source, cwd: row.cwd };
+    check(true);
+    warn("");
+    setSearch(false);
+    const route = await call<string>("message_target", { session }).catch(
+      () => "unknown",
+    );
+    choose({ session, code, route });
+    check(false);
+  }
+  return (
+    <div className="co-map native">
+      {room.mappedSessions?.map((s) => (
+        <small key={s.id}>
+          {agentName(room, s.provider)} · …{s.id.slice(-8)} · {s.cwd} · Awaiting
+          join
+        </small>
+      ))}
+      {!search && !chosen && (
+        <button
+          className="act"
+          disabled={disabled || checking}
+          onClick={() => setSearch(true)}
+        >
+          {checking ? "Checking…" : "Use an existing chat"}
+        </button>
+      )}
+      {search && (
+        <SessionFinder onClose={() => setSearch(false)} onSelect={pick} />
+      )}
+      {chosen && (
+        <>
+          <strong>
+            {agentName(room, chosen.session.provider)} · …
+            {chosen.session.id.slice(-8)}
+          </strong>
+          <code>{chosen.session.cwd}</code>
+          <small>
+            {["inbox", "queue"].includes(chosen.route)
+              ? "Local delivery route found."
+              : "Live attachment unavailable. Reopen this chat in its app."}{" "}
+            At a safe checkpoint, paste the invitation in this chat. Its folder
+            won’t change.
+          </small>
+          <div className="orbrow">
+            <button className="act" onClick={() => choose(undefined)}>
+              Back
+            </button>
+            <button
+              className="act"
+              disabled={
+                disabled || chosen.code !== invite(chosen.session.provider)
+              }
+              onClick={async () => {
+                if (
+                  await post(room, {
+                    action: "bind_session",
+                    target: chosen.session.provider,
+                    file: chosen.session.id,
+                    text: chosen.session.cwd,
+                    code: chosen.code,
+                  })
+                )
+                  choose(undefined);
+              }}
+            >
+              Bind invitation
+            </button>
+          </div>
+        </>
+      )}
+      {problem && <small role="alert">{problem}</small>}
+    </div>
+  );
+}
+export function WorkspaceChat({ member }: { member: Room["members"][number] }) {
+  const [turns, show] = useState<[string, string][]>();
+  const [problem, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const { provider, id, cwd } = member;
+  return (
+    <div className="co-map">
+      <code>
+        {cwd} · …{id.slice(-8)}
+      </code>
+      <div className="orbrow">
+        <button
+          className="act"
+          onClick={async () => {
+            warn("");
+            try {
+              await call("mission_open_agent", { target: provider, draft: "" });
+            } catch {
+              warn("Open the original app and choose this chat.");
+            }
+          }}
+        >
+          Open {agentName(undefined, provider)}
+        </button>
+        <button
+          className="act"
+          disabled={busy}
+          onClick={async () => {
+            if (turns) {
+              show(undefined);
+              return;
+            }
+            wait(true);
+            warn("");
+            try {
+              show(
+                await call<[string, string][]>("message_conversation", {
+                  session: { provider, id, cwd },
+                }),
+              );
+            } catch {
+              warn("Conversation unavailable here. Open the original chat.");
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          {turns ? "Hide conversation" : "View conversation"}
+        </button>
+      </div>
+      {turns && (
+        <div className="co-turns">
+          <small>
+            Local preview ·{" "}
+            {turns.length ? "Recent messages" : "No recent messages"}
+          </small>
+          {turns.map(([role, text], i) => (
+            <p key={i}>
+              <strong>
+                {role === "user" ? "You" : agentName(undefined, provider)}
+              </strong>{" "}
+              {text}
+            </p>
+          ))}
+        </div>
+      )}
+      {problem && <small role="alert">{problem}</small>}
+    </div>
+  );
+}
+const states = {
+  pending: "Awaiting receipt",
+  received: "Received",
+  blocked: "Blocked",
+  owner: "Needs you",
+  review: "Needs review",
+  accepted: "Accepted",
+};
+export function MissionRecord({ branch }: { branch: Branch }) {
+  const { room, group } = branch,
+    m = room.mission;
+  if (!m) return null;
+  const rows = m.tasks.filter((t) => !group || group.id === t.group);
+  if (group && !rows.length) return null;
+  return (
+    <section className="co-record" aria-label="Mission handoff">
+      <div className="spread">
+        <strong>{m.goal}</strong>
+        <small>
+          {m.state === "active" &&
+          (room.paused ||
+            room.team?.state === "stopped" ||
+            room.team?.state === "limit")
+            ? "Paused"
+            : m.state}
+        </small>
+      </div>
+      <small>
+        {agentName(room, m.manager)} coordinates ·{" "}
+        {rows.filter((t) => t.state === "accepted").length}/{rows.length}{" "}
+        accepted
+      </small>
+      <details>
+        <summary>Acceptance and workspaces</summary>
+        <p>{m.acceptance}</p>
+        <p>{m.constraints}</p>
+        <small>{m.allow_writes ? "Scoped edits" : "Read only"}</small>
+        {Object.entries(m.people).map(
+          ([name, p]) =>
+            p &&
+            (!group || rows.some((t) => t.owner === name)) && (
+              <p key={name}>
+                <strong>{agentName(room, name as Seat)}</strong> · Workspace{" "}
+                {p.workspace} ·{" "}
+                {p.checkpoint ||
+                  (p.received ? "Reconciling" : "Awaiting start")}
+                {p.repo && (
+                  <small>
+                    {p.repo} / {p.branch} · {p.base}
+                  </small>
+                )}
+                {p.dirty && p.checkpoint && <small>Local changes</small>}
+              </p>
+            ),
+        )}
+      </details>
+      {rows.map((t) => (
+        <details key={t.id}>
+          <summary>
+            <span>
+              {agentName(room, t.owner)} · {t.goal}
+            </span>
+            <small>{states[t.state]}</small>
+          </summary>
+          <small>
+            #{t.id} · {t.stage || (t.write ? "Edit" : "Read only")} · Revision{" "}
+            {t.revision}
+            {t.group
+              ? " · " +
+                (room.subcrews?.find((g) => g.id === t.group)?.name ??
+                  "Sub-crew #" + t.group)
+              : ""}
+          </small>
+          {!!t.dependencies.length && (
+            <p>After {t.dependencies.map((x) => "#" + x).join(", ")}</p>
+          )}
+          <p>{t.acceptance}</p>
+          {t.interface && <p>Interface · {t.interface}</p>}
+          {[
+            ["Report", t.report],
+            ["Evidence", t.evidence],
+            ["Review", t.review],
+            ["Next", t.next],
+          ].map(
+            ([key, value]) =>
+              value && (
+                <p key={key}>
+                  <strong>{key}</strong> {value}
+                </p>
+              ),
+          )}
+          {t.artifact && (
+            <code>
+              {t.artifact} @ {t.version}
+            </code>
+          )}
+        </details>
+      ))}
+      {!group && m.result && <strong>{m.result}</strong>}
+    </section>
+  );
+}
+export function Coordination({
+  branch,
+  post,
+  disabled,
+}: Omit<Props, "room"> & { branch: Branch }) {
+  const { room } = branch,
+    m = room.mission;
+  const [goal, setGoal] = useState(""),
+    [criteria, setCriteria] = useState(""),
+    [limits, setLimits] = useState("");
+  const [workers, select] = useState<Seat[]>([]),
+    [helpers, allow] = useState<LinkedTarget[]>([]);
+  const [writes, enableWrites] = useState(false);
+  const lead = room.members.find((p) => seat(p) === coordinator(room));
+  const manager = lead && seat(lead);
+  const remaining = room.members.filter((p) => seat(p) !== manager);
+  const linked = linkedTargets(room).filter(
+    ([id]) => !room.links?.find((l) => l.app === id)?.work?.current,
+  );
+  if (m?.state === "active")
+    return (
+      <div className="co-map">
+        <MissionRecord branch={branch} />
+        {(room.team?.state === "limit" || room.team?.state === "stopped") && (
+          <button
+            disabled={disabled}
+            className="act"
+            onClick={() => post(room, { action: "continue_work" })}
+          >
+            Continue mission
+          </button>
+        )}
+        {room.team?.state === "active" && (
+          <button
+            className="act"
+            disabled={disabled}
+            onClick={() => post(room, { action: "stop_work" })}
+          >
+            Stop work
+          </button>
+        )}
+        {m.tasks
+          .filter((t) => t.state === "owner")
+          .map((t) => (
+            <form
+              className="co-form"
+              key={t.revision}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const text = String(
+                  new FormData(e.currentTarget).get("note") || "",
+                ).trim();
+                if (text && !disabled)
+                  await post(room, {
+                    action: "mission_note",
+                    reply_to: t.revision,
+                    text,
+                  });
+              }}
+            >
+              <label>
+                {t.review}
+                <input
+                  required
+                  maxLength={240}
+                  placeholder="Reply to the manager"
+                  name="note"
+                />
+              </label>
+              <small>Tool approvals stay in the original app.</small>
+              <button className="act" disabled={disabled}>
+                Send clarification
+              </button>
+            </form>
+          ))}
+        {remaining
+          .filter((p) => !m.people[seat(p)])
+          .map((p) => (
+            <button
+              className="act"
+              key={seat(p)}
+              disabled={disabled || !p.connected || p.outdated}
+              onClick={() =>
+                post(room, {
+                  action: "extend_mission",
+                  target: seat(p),
+                  reply_to: m.id,
+                })
+              }
+            >
+              Start {agentName(room, seat(p))} on this mission
+            </button>
+          ))}
+        {Object.entries(m.people).map(
+          ([name, p]) =>
+            p &&
+            !p.received &&
+            !room.pendingStarts?.some((s) => seat(s) === name) && (
+              <button
+                key={name}
+                disabled={disabled}
+                className="act"
+                onClick={() =>
+                  post(room, {
+                    action: "retry_mission",
+                    reply_to: m.id,
+                    target: name as Seat,
+                  })
+                }
+              >
+                Retry start · {agentName(room, name as Seat)}
+              </button>
+            ),
+        )}
+        {room.links?.map(
+          (l) =>
+            l.botHandle &&
+            l.work?.current &&
+            m.tasks.some((t) => t.linked && t.id === l.work?.current?.id) && (
+              <BotPrompt
+                key={l.app}
+                disabled={disabled}
+                prompt={botCheck(l.botHandle)}
+              />
+            ),
+        )}
+        <details>
+          <summary>End mission</summary>
+          <button
+            className="act"
+            disabled={disabled}
+            onClick={() =>
+              post(room, { action: "end_mission", reply_to: m.id })
+            }
+          >
+            Cancel remaining work
+          </button>
+        </details>
+      </div>
+    );
+  const problem = !manager
+    ? "Choose a paired chat as manager."
+    : room.team && room.team.state !== "finished"
+      ? "Finish the current task first."
+      : room.delegate || room.agent_starts != null
+        ? "Turn off separate agent starts and delegation first."
+        : "";
+  const ready =
+    !!lead?.connected &&
+    !lead.outdated &&
+    workers.length > 0 &&
+    workers.every((k) =>
+      remaining.some((p) => seat(p) === k && p.connected && !p.outdated),
+    ) &&
+    helpers.every(([key, rev]) =>
+      linked.some(([k, r]) => key === k && rev === r),
+    );
+  return (
+    <details className="co-record">
+      <summary>Coordinated mission</summary>
+      {problem ? (
+        <p>{problem}</p>
+      ) : (
+        manager && (
+          <form
+            className="co-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!ready || disabled) return;
+              await post(room, {
+                action: "begin_mission",
+                target: manager,
+                chat_targets: [manager, ...workers],
+                linked_targets: helpers,
+                allow_writes: writes,
+                text: goal.trim(),
+                tests: criteria.trim(),
+                next: limits.trim(),
+              });
+            }}
+          >
+            <small>
+              {agentName(room, manager)} coordinates only. You keep approvals.
+            </small>
+            <label>
+              Goal
+              <input
+                required
+                maxLength={480}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+              />
+            </label>
+            <label>
+              Done when
+              <input
+                required
+                maxLength={240}
+                value={criteria}
+                onChange={(e) => setCriteria(e.target.value)}
+              />
+            </label>
+            <label>
+              Constraints
+              <input
+                required
+                maxLength={160}
+                placeholder="Read only, no deployment…"
+                value={limits}
+                onChange={(e) => setLimits(e.target.value)}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={writes}
+                onChange={(e) => enableWrites(e.target.checked)}
+              />
+              Allow edit assignments
+            </label>
+            <fieldset>
+              <legend>Workers</legend>
+              {remaining.map((p) => {
+                const k = seat(p);
+                return (
+                  <label key={k}>
+                    <input
+                      type="checkbox"
+                      checked={workers.includes(k)}
+                      disabled={!p.connected || p.outdated}
+                      onChange={(e) =>
+                        select(
+                          e.target.checked
+                            ? [...workers, k]
+                            : workers.filter((w) => w !== k),
+                        )
+                      }
+                    />
+                    {agentName(room, k)} · {p.outdated ? "Reload MCP" : p.cwd}
+                  </label>
+                );
+              })}
+            </fieldset>
+            {!!linked.length && (
+              <fieldset>
+                <legend>Optional reviews · one per app</legend>
+                {linked.map(([key, rev]) => {
+                  const l = room.links!.find((l) => l.app === key)!;
+                  return (
+                    <label key={key}>
+                      <input
+                        type="checkbox"
+                        checked={helpers.some(
+                          ([k, r]) => k === key && r === rev,
+                        )}
+                        onChange={(e) =>
+                          allow([
+                            ...helpers.filter(([k]) => k !== key),
+                            ...(e.target.checked
+                              ? [[key, rev] as LinkedTarget]
+                              : []),
+                          ])
+                        }
+                      />
+                      {agentName(room, key)} ·{" "}
+                      {l.automatic
+                        ? "New local session"
+                        : l.botHandle
+                          ? "You send the draft"
+                          : "Manual pickup"}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+            {helpers.some(
+              ([key, rev]) => !linked.some(([k, r]) => key === k && rev === r),
+            ) && (
+              <button type="button" className="act" onClick={() => allow([])}>
+                Connection changed · clear reviews
+              </button>
+            )}
+            {lead?.outdated && (
+              <small>Reload the manager’s MCP connection first.</small>
+            )}
+            <button
+              className="act"
+              type="submit"
+              disabled={
+                disabled ||
+                !ready ||
+                !goal.trim() ||
+                !criteria.trim() ||
+                !limits.trim()
+              }
+            >
+              Start with {1 + workers.length} chats
+            </button>
+          </form>
+        )
+      )}
+    </details>
+  );
+}

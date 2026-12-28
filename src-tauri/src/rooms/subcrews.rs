@@ -20,7 +20,7 @@ pub(super) struct Part {
 #[serde(deny_unknown_fields)]
 pub(super) struct Group {
     #[serde(default)]
-    id: u64,
+    pub(super) id: u64,
     #[serde(default)]
     revision: u64,
     pub name: String,

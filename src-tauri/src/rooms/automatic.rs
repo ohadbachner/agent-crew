@@ -343,11 +343,16 @@ impl Job {
     }
     fn claim(&self, hub: &Hub) -> ResultOf<String> {
         let mut rooms = hub.0.lock().map_err(|_| STALE)?;
+        let before = rooms
+            .0
+            .iter()
+            .any(Room::coordinating)
+            .then(|| rooms.0.clone());
         let (r, i) = self.find(&mut rooms)?;
         let claim = r.pickup_link_work(i, self.id)?;
         r.links[i].mark_seen();
         self.report(r, "Picked up automatically. Starting a local session.");
-        rooms.save();
+        rooms.commit_mission(before)?;
         Ok(claim["userTask"]["text"].as_str().ok_or(STALE)?.to_owned())
     }
     /// True when the user already allowed every action in this task.
@@ -407,6 +412,9 @@ impl Job {
         let notices = r.tell_starter(i);
         r.end_link_work(i, status);
         rooms.save();
+        if rooms.storage_warning().is_some() {
+            return;
+        }
         drop(rooms);
         hub.dispatch(notices);
     }

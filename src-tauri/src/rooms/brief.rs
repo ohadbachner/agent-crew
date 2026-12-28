@@ -211,6 +211,13 @@ impl Room {
             roadmap.add("First goal", &self.goal);
         }
         let mut sections = vec![intro, roadmap];
+        if let Some(mission) = &self.mission {
+            let mut section = Section::new("Mission handoff");
+            for (name, value) in mission.handoff() {
+                section.add(&name, &value);
+            }
+            sections.push(section);
+        }
         for group in &self.subcrews {
             let mut section = Section::new("Subcrew");
             section.add(

@@ -1,3 +1,4 @@
+import {Coordination,MapSession,WorkspaceChat} from "./Coordination";
 import {LinkedApps, Copy} from "./LinkedApps";
 import {appProvider} from "./appNames";
 import {useState} from "react";
@@ -37,6 +38,7 @@ export function Manage({branch,back,add,edit,groups,select,childrenOfCrew,inbox,
       {!waiting && !missing && parentOnly && <button className="act" disabled={busy} onClick={()=>void post(room,{action:paused?"resume":"pause"})}><Icon name={paused?"play":"pause"} size={14}/>{paused?"Resume":"Pause"}</button>}
     </div>
     {waiting && <div className="native"><Invitations room={room}/></div>}
+    {(waiting||room.helperInvite)&&<MapSession key={room.helperInvite?.code??room.invitation?.code??room.id} room={room} post={post} disabled={busy||paused}/>}
     {missing && <div className="spread" role="status">
       <small>{requested?"Waiting for chats to check in.":"Open the original chats to reconnect."}</small>
       <button className="act" disabled={busy} onClick={async()=>{if(await post(room,{action:"reconnect"}))mark(true)}}>Reconnect</button>
@@ -45,10 +47,11 @@ export function Manage({branch,back,add,edit,groups,select,childrenOfCrew,inbox,
       {group && <button className="act" disabled={busy} onClick={()=>void post(room,{action:"resume"})}>Resume crew</button>}</div>}
     <div className="cm-list">
       <button className="cm-item" disabled={disabled} onClick={edit}><Icon name="Missions" size={17}/><span className="grow"><small>Goal</small><strong>{missionGoal(room,group)}</strong></span><Icon name="edit" size={15}/></button>
-      {parentOnly && <div className="cm-manager"><Icon name="user" size={17}/><Leadership compact ids={members.map(m=>m.name)} aliases={room.aliases} selected={managerChoice(room)} disabled={disabled || pending}
+      {parentOnly && <div className="cm-manager"><Icon name="user" size={17}/><Leadership compact ids={members.map(m=>m.name)} aliases={room.aliases} selected={managerChoice(room)} disabled={disabled || pending || room.mission?.state==="active"}
         choose={target=>void post(room,{action:"set_lead",target,reply_to:members.find(m=>m.name===target)?.since})}/></div>}
       {parentOnly && (pending||room.delegate) && <div className="cm-inside"><small>{pending?"Close open requests before changing managers.":"Changing managers turns off delegated assignments."}</small></div>}
     </div>
+    {parentOnly&&!room.chat_only&&!waiting&&<Coordination key={JSON.stringify([room.id,room.coordinator,room.members.map(m=>m.id),room.mission?.id])} branch={branch} post={post} disabled={disabled}/>}
     <div className="spread"><h2>Agents <small>{people.length}</small></h2>
       <button className="act" onClick={add} disabled={disabled}><Icon name="plus" size={14}/>Add agent</button></div>
     <div className="cm-list">
@@ -69,6 +72,7 @@ export function Manage({branch,back,add,edit,groups,select,childrenOfCrew,inbox,
             <span className="cm-state" style={{color:"var(--"+color+")"}}><i/>{status}</span><Icon name={expanded===id?"down":"next"} size={14}/>
           </button>
           {expanded===id && <div key={part?.since} className="cm-inside native">
+            {member && <WorkspaceChat key={member.id} member={member}/>}
             {member && <small>{room.chat_only?"Chat only":"Paired chat"} · {member.connected?"Connected":"Waiting for check-in"}</small>}
             {part && <Rename room={room} id={id} since={part.since} disabled={disabled} ready={[]} post={a=>post(room,a)}/>}
             {client && client!=="custom" && client!=="grokbot" && <LinkedApps only={client}/> }

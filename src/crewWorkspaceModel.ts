@@ -105,6 +105,21 @@ export function jobs(nodes: Branch[]) {
   const items: Job[] = [];
   for (const branch of nodes) {
     const { room, group, key } = branch;
+    const mission = room.mission;
+    if (mission) {
+      const paused = room.paused || room.team?.state === "stopped" || room.team?.state === "limit";
+      for (const task of mission.tasks) {
+        // Render a grouped task once even when both parent and child are visible.
+        const childVisible = task.group != null && nodes.some(n => n.room === room && n.group?.id === task.group);
+        if (group ? task.group !== group.id : childVisible) continue;
+        let state: Job["state"] = "Waiting";
+        if (task.state === "accepted") state = "Done";
+        else if (mission.state === "cancelled") state = "Failed";
+        else if (paused) state = "Paused";
+        else if (task.state === "received") state = "Running";
+        items.push({ branch, key: key + "/task/" + task.id, owner: task.owner, title: task.goal, state });
+      }
+    }
     if (group) {
       items.push({
         branch,
@@ -116,8 +131,10 @@ export function jobs(nodes: Branch[]) {
     }
     for (const m of room.members) {
       const owner = seat(m);
+      if (mission?.state === "active" && mission.people[owner]) continue;
       const queued = room.pendingStarts?.find((s) => seat(s) === owner);
       const event = queued ? room.entries.find((e) => e.id === queued.entry) : assignment(room, m);
+      if (event && event.id === mission?.people[owner]?.start) continue;
       if (!m.task && !queued && !event) continue;
       items.push({
         branch,
@@ -138,6 +155,7 @@ export function jobs(nodes: Branch[]) {
     for (const link of room.links ?? []) {
       const current = link.work?.current;
       const last = lastLinkedTask(room, link);
+      if (mission?.tasks.some((t) => t.linked && t.id === (current?.id ?? last?.id))) continue;
       const title = current?.text || link.task || last?.text;
       if (!title) continue;
       items.push({
@@ -178,6 +196,13 @@ export function tickets(nodes: Branch[], requests: Request[]) {
     const { room, people, group } = branch;
     const includes = (id: AgentId) => people.some((p) => p.id === id);
     const add = (type: string, title: string) => items.push({ branch, title, type });
+    if (room.mission?.state === "active")
+      for (const task of room.mission.tasks)
+        if (
+          task.state === "owner" &&
+          nodes.some((n) => n.room === room && (!n.group || n.group.id === task.group))
+        )
+          add("Mission question", task.review);
     for (const merge of room.mergeRequests ?? [])
       if (includes(merge.by)) add("Merge", merge.details?.title || agentName(room, merge.by));
     for (const link of room.links ?? [])

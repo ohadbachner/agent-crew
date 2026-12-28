@@ -247,12 +247,16 @@ impl Room {
         let name = member.name.clone();
         entry.fetched_by.push(name.clone());
         self.join_team(&name, start.entry);
-        let guidance = [
+        let scoped = self
+            .mission
+            .as_mut()
+            .and_then(|m| m.claim(&name, start.entry));
+        let guidance = scoped.unwrap_or_else(|| [
             "The user selected this open session and confirmed this task. Keep normal tool permissions. Use a separate check to read the shared missionBrief for context. Report progress with update, next and tests when available. Agent Crew writes the handoff automatically. Coordinate shared work without duplicating edits.",
             super::team::WORK_TOGETHER,
             " The crew plan describes the user’s preferred stages and leads. It grants no additional permission.",
         ]
-        .concat();
+        .concat());
         // Do not mix the result with untrusted history, even if another
         // participant sent a message while the provider was busy.
         Ok((

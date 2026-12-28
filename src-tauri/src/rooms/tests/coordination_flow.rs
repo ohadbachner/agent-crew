@@ -1,0 +1,476 @@
+use super::*;
+
+fn begin() -> Action {
+    Action {
+        action: "begin_mission".into(),
+        allow_writes: true,
+        target: "claude".into(),
+        chat_targets: vec!["claude".into(), "codex".into()],
+        text: "Validate payment".into(),
+        tests: Some("Correct total".into()),
+        next: Some("No deployment".into()),
+        ..Default::default()
+    }
+}
+fn record(rooms: &Rooms) -> Value {
+    rooms.0[0].snapshot()["mission"].clone()
+}
+fn send(rooms: &mut Rooms, caller: &Chat, body: Value) -> state::Outcome {
+    let mut cmd = body;
+    let m = record(rooms);
+    if cmd.get("revision").is_none() {
+        cmd["revision"] = m["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == cmd["task"])
+            .unwrap_or(&m)["revision"]
+            .clone();
+    }
+    let a = Action {
+        action: "coordinate".into(),
+        text: cmd.to_string(),
+        reply_to: m["id"].as_u64(),
+        ..Default::default()
+    };
+    rooms.process(caller, format!("req-{}", rand::random::<u64>()), a)
+}
+fn kickoff(rooms: &mut Rooms, a: Action) -> Vec<Notice> {
+    rooms.0[0].lead = Some("claude".into());
+    let id = rooms.0[0].id.clone();
+    let notices = rooms.human(&id, a).unwrap().1;
+    for n in &notices {
+        rooms
+            .process(&n.target, format!("pick-{}", n.entry), pickup(n))
+            .unwrap();
+        assert!(rooms.process(&n.target, "again".into(), pickup(n)).is_err());
+        send(rooms,&n.target,json!({"op":"checkpoint","summary":"Ready","dirty":false,"repo":"project","branch":"main","base":"1234"})).unwrap();
+    }
+    notices
+}
+fn assign() -> Value {
+    json!({"op":"assign","owner":"codex","goal":"Calculate total","acceptance":"42","write":true})
+}
+fn op(kind: &str, id: u64) -> Value {
+    json!({"op":kind,"task":id,"summary":"OK"})
+}
+
+#[test]
+fn durable_review_requires_current_evidence_and_scope() {
+    let dir = Folder::new();
+    let (mut rooms, codex, claude) = paired();
+    let (observer, _) = helper(&mut rooms, "other");
+    kickoff(&mut rooms, begin());
+    assert!(rooms
+        .process(&observer, "check".into(), action("check"))
+        .unwrap()
+        .0["mission"]
+        .is_null());
+    assert!(send(&mut rooms, &observer, assign()).is_err());
+    assert!(send(&mut rooms, &codex, assign()).is_err());
+    assert!(rooms
+        .process(&claude, "finish".into(), action("finish"))
+        .is_err());
+    let mut own = assign();
+    own["owner"] = json!("claude");
+    assert!(send(&mut rooms, &claude, own).is_err());
+    send(&mut rooms, &claude, assign()).unwrap();
+    let t = record(&rooms)["tasks"][0].clone();
+    let id = t["id"].as_u64().unwrap();
+    let old = json!({"op":"retry","task":id,"revision":t["revision"]});
+    send(&mut rooms, &claude, old.clone()).unwrap();
+    assert!(send(&mut rooms, &claude, old).is_err());
+    send(&mut rooms, &claude, op("retry", id)).unwrap();
+    assert!(send(&mut rooms, &claude, op("retry", id)).is_err());
+    assert!(send(&mut rooms, &claude, op("ack", id)).is_err());
+    send(&mut rooms, &codex, op("ack", id)).unwrap();
+    assert!(send(&mut rooms, &claude, op("accept", id)).is_err());
+    send(
+        &mut rooms,
+        &codex,
+        json!({"op":"ask","task":id,"summary":"Include tax?","next":"Clarify"}),
+    )
+    .unwrap();
+    send(&mut rooms, &claude, op("answer", id)).unwrap();
+    let mut store = Rooms::open(dir.file());
+    store.0 = rooms.0;
+    store.save();
+    let mut rooms = Rooms::open(dir.file());
+    assert!(rooms.storage_warning().is_none());
+    let (codex, claude) = (restarted(&codex), restarted(&claude));
+    for c in [&codex, &claude, &restarted(&observer)] {
+        rooms.process(c, "check".into(), action("check")).unwrap();
+        if c == &codex {
+            assert!(send(&mut rooms, c, op("ack", id)).is_err());
+        }
+    }
+    let late = json!({"op":"ack","task":id,"revision":t["revision"]});
+    assert!(send(&mut rooms, &codex, late).is_err());
+    send(&mut rooms, &codex, op("ack", id)).unwrap();
+    assert_eq!(record(&rooms)["tasks"][0]["state"], "received");
+    assert!(send(&mut rooms, &codex, op("ack", id)).is_err());
+    let mut report = json!({"op":"report","task":id,"summary":"42","next":"Review","evidence":"3 tests passed","artifact":"../out","version":"rev1"});
+    assert!(send(&mut rooms, &codex, report.clone()).is_err());
+    report["artifact"] = json!("reports/total");
+    send(&mut rooms, &codex, report.clone()).unwrap();
+    let completion = json!({"op":"complete","summary":"Total verified","evidence":"3 tests"});
+    assert!(send(&mut rooms, &claude, completion.clone()).is_err());
+    send(&mut rooms, &claude, op("accept", id)).unwrap();
+    send(&mut rooms, &claude, completion).unwrap();
+    assert_eq!(record(&rooms)["state"], "done");
+    assert!(send(&mut rooms, &codex, report).is_err());
+    rooms.save();
+    assert_eq!(record(&Rooms::open(dir.file())), record(&rooms));
+}
+
+#[test]
+fn owner_can_reissue_only_unclaimed_starts_after_restart() {
+    let dir = Folder::new();
+    let (mut rooms, codex, claude) = paired();
+    rooms.0[0].lead = Some("claude".into());
+    let id = rooms.0[0].id.clone();
+    let notices = rooms.human(&id, begin()).unwrap().1;
+    rooms
+        .process(&claude, "one".into(), pickup(&notices[0]))
+        .unwrap();
+    let mut store = Rooms::open(dir.file());
+    store.0 = rooms.0;
+    store.save();
+    let mut rooms = Rooms::open(dir.file());
+    let (codex, claude) = (restarted(&codex), restarted(&claude));
+    for c in [&codex, &claude] {
+        rooms.process(c, "c".into(), action("check")).unwrap();
+    }
+    let mut retry = Action {
+        target: "claude".into(),
+        reply_to: record(&rooms)["id"].as_u64(),
+        ..window("retry_mission")
+    };
+    assert!(rooms.human(&id, retry.clone()).is_err());
+    retry.target = "codex".into();
+    assert!(rooms
+        .process(&claude, "spoof".into(), retry.clone())
+        .is_err());
+    let new = rooms.human(&id, retry.clone()).unwrap().1;
+    assert!(rooms.human(&id, retry).is_err());
+    assert_ne!(new[0].entry, notices[1].entry);
+    assert!(rooms
+        .process(&codex, "old".into(), pickup(&notices[1]))
+        .is_err());
+    rooms
+        .process(&codex, "new".into(), pickup(&new[0]))
+        .unwrap();
+    assert_eq!(record(&rooms)["people"]["codex"]["received"], true);
+}
+
+#[test]
+fn parallel_write_requires_isolation_or_dependency() {
+    let (mut rooms, worker, manager) = paired();
+    let (other, name) = helper(&mut rooms, "writer");
+    let mut start = begin();
+    start.chat_targets.push(name.clone());
+    kickoff(&mut rooms, start);
+    send(&mut rooms, &manager, assign()).unwrap();
+    let mut second = assign();
+    second["owner"] = json!(name);
+    assert!(send(&mut rooms, &manager, second.clone()).is_err());
+    let id = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+    second["dependencies"] = json!([id]);
+    send(&mut rooms, &manager, second).unwrap();
+    let next = record(&rooms)["tasks"][1]["id"].as_u64().unwrap();
+    assert!(send(&mut rooms, &other, op("ack", next)).is_err());
+    send(&mut rooms, &worker, op("ack", id)).unwrap();
+    send(&mut rooms,&worker,json!({"op":"report","task":id,"summary":"42","next":"review","evidence":"tests","artifact":"out","version":"v1"})).unwrap();
+    let batch = send(&mut rooms, &manager, op("accept", id)).unwrap().1;
+    assert!(batch.iter().any(|n| n.target == other));
+    send(&mut rooms, &other, op("ack", next)).unwrap();
+}
+
+#[test]
+fn linked_review_is_single_use_and_interruption_never_relaunches() {
+    for finish in [false, true] {
+        let (mut rooms, _, manager) = paired();
+        rooms.0[0].edit_link("devin", true).unwrap();
+        let link = &mut rooms.0[0].links[0];
+        link.switch_runner(Some("/tmp".into()));
+        let mut start = begin();
+        start
+            .linked_targets
+            .push(("devin".into(), link.work.revision.clone().unwrap()));
+        kickoff(&mut rooms, start);
+        let review = json!({"op":"assist","owner":"devin","goal":"Check total","acceptance":"42"});
+        send(&mut rooms, &manager, review.clone()).unwrap();
+        assert!(send(&mut rooms, &manager, review.clone()).is_err());
+        let id = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+        rooms.0[0].pickup_link_work(0, id).unwrap();
+        assert_eq!(record(&rooms)["tasks"][0]["state"], "received");
+        if finish {
+            rooms.0[0].finish_link_work(0, id, "42 observed").unwrap();
+            assert_eq!(record(&rooms)["tasks"][0]["state"], "review");
+            send(&mut rooms, &manager, op("accept", id)).unwrap();
+            assert!(send(&mut rooms, &manager, review).is_err());
+        } else {
+            let dir = Folder::new();
+            let mut store = Rooms::open(dir.file());
+            store.0 = rooms.0;
+            store.save();
+            let rooms = Rooms::open(dir.file());
+            assert_eq!(record(&rooms)["tasks"][0]["state"], "blocked");
+            assert!(rooms.0[0].links[0].work.entry().is_none());
+        }
+    }
+}
+
+#[test]
+fn owner_authority_stays_separate_from_clarifications_and_chat() {
+    let (mut rooms, worker, manager) = paired();
+    let id = rooms.0[0].id.clone();
+    let mut a = begin();
+    a.allow_writes = false;
+    kickoff(&mut rooms, a);
+    assert!(send(&mut rooms, &manager, assign()).is_err());
+    let mut read = assign();
+    read["write"] = json!(false);
+    send(&mut rooms, &manager, read).unwrap();
+    let tid = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+    send(
+        &mut rooms,
+        &worker,
+        json!({"op":"block","task":tid,"summary":"Tax?","next":"Clarify"}),
+    )
+    .unwrap();
+    send(&mut rooms, &manager, op("escalate", tid)).unwrap();
+    assert!(send(&mut rooms, &manager, op("answer", tid)).is_err());
+    let note = Action {
+        reply_to: record(&rooms)["tasks"][0]["revision"].as_u64(),
+        text: "Gross".into(),
+        ..window("mission_note")
+    };
+    assert!(rooms
+        .process(&manager, "note".into(), note.clone())
+        .is_err());
+    let notice = rooms.human(&id, note.clone()).unwrap().1;
+    assert_eq!(notice[0].target, manager);
+    assert!(rooms.human(&id, note).is_err());
+    assert_eq!(record(&rooms)["tasks"][0]["state"], "blocked");
+    assert!(send(&mut rooms, &worker, op("ack", tid)).is_err());
+    send(&mut rooms, &manager, op("answer", tid)).unwrap();
+    let mission = record(&rooms)["id"].as_u64();
+    rooms
+        .human(
+            &id,
+            Action {
+                reply_to: mission,
+                ..window("end_mission")
+            },
+        )
+        .unwrap();
+    assert!(send(&mut rooms, &worker, op("ack", tid)).is_err());
+    assert_eq!(record(&rooms)["state"], "cancelled");
+    assert!(rooms.0[0].starts.is_empty());
+}
+
+#[test]
+fn adding_a_named_chat_does_not_start_it_and_dirty_work_is_protected() {
+    let (mut rooms, _, manager) = paired();
+    kickoff(&mut rooms, begin());
+    let (other, name) = helper(&mut rooms, "second");
+    let id = rooms.0[0].id.clone();
+    let more = Action {
+        target: name.clone(),
+        reply_to: record(&rooms)["id"].as_u64(),
+        ..window("extend_mission")
+    };
+    assert!(rooms
+        .process(&manager, "self-authorize".into(), more.clone())
+        .is_err());
+    let mut job = assign();
+    job["owner"] = json!(name);
+    assert!(send(&mut rooms, &manager, job.clone()).is_err());
+    let notices = rooms.human(&id, more.clone()).unwrap().1;
+    assert_eq!(notices.len(), 1);
+    assert!(rooms.human(&id, more).is_err());
+    rooms
+        .process(&other, "claim".into(), pickup(&notices[0]))
+        .unwrap();
+    assert!(send(&mut rooms, &manager, job.clone()).is_err());
+    send(
+        &mut rooms,
+        &other,
+        json!({"op":"checkpoint","dirty":true,"summary":"Ongoing edits"}),
+    )
+    .unwrap();
+    assert!(send(&mut rooms, &manager, job.clone()).is_err());
+    job["write"] = json!(false);
+    send(&mut rooms, &manager, job).unwrap();
+}
+
+#[test]
+fn cross_repository_work_requires_a_contract_and_joint_test_result() {
+    let (mut rooms, worker, manager) = paired();
+    let (other, name) = helper(&mut rooms, "api");
+    let id = rooms.0[0].id.clone();
+    let mut a = begin();
+    a.chat_targets.push(name.clone());
+    rooms.0[0].lead = Some("claude".into());
+    for n in rooms.human(&id, a).unwrap().1 {
+        rooms
+            .process(&n.target, format!("pick-{}", n.entry), pickup(&n))
+            .unwrap();
+        let repo = if n.target == other { "api" } else { "ui" };
+        send(&mut rooms,&n.target,json!({"op":"checkpoint","summary":"Ready","dirty":false,"repo":repo,"branch":"main","base":"123"})).unwrap();
+    }
+    for (owner, c) in [("codex", &worker), (name.as_str(), &other)] {
+        let mut a = assign();
+        a["owner"] = json!(owner);
+        a["write"] = json!(false);
+        if c == &other {
+            assert!(send(&mut rooms, &manager, a.clone()).is_err());
+            a["interface"] = json!("total in cents");
+        }
+        send(&mut rooms, &manager, a).unwrap();
+        let id = record(&rooms)["tasks"].as_array().unwrap().last().unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        send(&mut rooms, c, op("ack", id)).unwrap();
+        send(
+            &mut rooms,
+            c,
+            json!({"op":"report","task":id,"summary":"OK","evidence":"42 cents","next":"Review"}),
+        )
+        .unwrap();
+        send(&mut rooms, &manager, op("accept", id)).unwrap();
+    }
+    let mut done = json!({"op":"complete","summary":"checked","evidence":"matches"});
+    assert!(send(&mut rooms, &manager, done.clone()).is_err());
+    done["integration"] = json!("UI and API returned 42 cents in the combined test");
+    send(&mut rooms, &manager, done).unwrap();
+}
+
+#[test]
+fn save_failure_rolls_back_start_and_keeps_previous_file() {
+    let dir = Folder::new();
+    let mut rooms = Rooms::open(dir.file());
+    let id = pair_in(&mut rooms, &chat("claude"), &chat("codex"), "stable");
+    rooms.0[0].lead = Some("claude".into());
+    rooms.save();
+    let original = dir.text();
+    std::fs::write(dir.file(), format!("{} ", original)).unwrap();
+    let before = rooms.guard_mission(&begin());
+    let staged = rooms.human(&id, begin()).unwrap();
+    assert_eq!(staged.1.len(), 2);
+    assert!(rooms.commit_mission(before).is_err());
+    assert!(rooms.0[0].mission.is_none());
+    assert!(rooms.0[0].starts.is_empty());
+    assert_eq!(dir.text(), format!("{} ", original));
+}
+
+#[test]
+fn only_the_bound_chat_can_cross_folders_and_neither_session_moves() {
+    let dir = Folder::new();
+    let mut rooms = Rooms::open(dir.file());
+    let (one, mut two) = (chat("claude"), chat("codex"));
+    two.session.cwd = dir.0.to_string_lossy().into_owned();
+    let invite = rooms.process(&one, "i".into(), action("invite")).unwrap().0;
+    let code = invite["code"].as_str().unwrap();
+    let id = rooms.0[0].id.clone();
+    let bind = Action {
+        target: "codex".into(),
+        file: Some(two.session.id.clone()),
+        text: two.session.cwd.clone(),
+        ..use_code("bind_session", code)
+    };
+    assert!(rooms.process(&one, "map".into(), bind.clone()).is_err());
+    rooms.human(&id, bind).unwrap();
+    let mut wrong = two.clone();
+    wrong.session.id.push_str("-wrong");
+    assert!(rooms
+        .process(&wrong, "bad".into(), use_code("join", code))
+        .is_err());
+    assert!(rooms
+        .process(&chat("codex"), "move".into(), use_code("join", code))
+        .is_err());
+    rooms
+        .process(&two, "good".into(), use_code("join", code))
+        .unwrap();
+    kickoff(&mut rooms, begin());
+    rooms.save();
+    assert!(!dir.text().contains(code));
+    let restored = Rooms::open(dir.file());
+    for c in [one, two] {
+        assert!(restored.0[0]
+            .members
+            .iter()
+            .any(|m| m.chat.session == c.session));
+    }
+}
+
+#[test]
+fn group_scope_uses_the_original_roster_and_reports_to_the_parent() {
+    let (mut rooms, worker, lead) = paired();
+    let (other, name) = helper(&mut rooms, "other");
+    let id = rooms.0[0].id.clone();
+    let group: subcrews::Group =
+        serde_json::from_value(json!({"name":"Quality","goal":"Test totals","done":false,
+        "parts":[{"name":"codex","since":0,"task":"Test totals"}]}))
+        .unwrap();
+    rooms
+        .human(
+            &id,
+            Action {
+                subcrew: Some(group),
+                ..window("save_subcrew")
+            },
+        )
+        .unwrap();
+    let group = rooms.0[0].subcrews[0].id;
+    let mut a = begin();
+    a.chat_targets.push(name.clone());
+    kickoff(&mut rooms, a);
+    let mut task = assign();
+    task["group"] = json!(group);
+    task["owner"] = json!(name);
+    assert!(send(&mut rooms, &lead, task.clone()).is_err());
+    task["owner"] = json!("codex");
+    send(&mut rooms, &lead, task).unwrap();
+    let entry = record(&rooms)["tasks"][0].clone();
+    let task = entry["id"].as_u64().unwrap();
+    assert_eq!(entry["parent"], record(&rooms)["id"]);
+    assert_eq!(entry["group"], group);
+    assert!(send(&mut rooms, &other, op("ack", task)).is_err());
+    rooms.human(&id, window("stop_work")).unwrap();
+    assert!(send(&mut rooms, &worker, op("ack", task)).is_err());
+    assert_eq!(rooms.0[0].mission_view("codex")["nextActions"], json!([]));
+    rooms.human(&id, window("continue_work")).unwrap();
+    assert_eq!(
+        rooms.0[0].mission_view("codex")["nextActions"][0]["op"],
+        "ack"
+    );
+    send(&mut rooms, &worker, op("ack", task)).unwrap();
+    let report = json!({"op":"report","task":task,"summary":"OK","evidence":"42","next":"Review","artifact":"test.txt","version":"r2"});
+    let batch = send(&mut rooms, &worker, report).unwrap().1;
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].target, lead);
+    assert_eq!(
+        rooms.0[0].mission_view("claude")["nextActions"][0]["op"],
+        "review evidence"
+    );
+}
+
+#[test]
+fn malformed_or_unknown_mission_version_prevents_overwrite() {
+    let dir = Folder::new();
+    let (mut rooms, _, _) = paired();
+    kickoff(&mut rooms, begin());
+    let mut store = Rooms::open(dir.file());
+    store.0 = rooms.0;
+    store.save();
+    let mut data: Value = serde_json::from_str(&dir.text()).unwrap();
+    data["rooms"][0]["mission"]["schema"] = json!(2);
+    let bad = data.to_string();
+    std::fs::write(dir.file(), &bad).unwrap();
+    let mut loaded = Rooms::open(dir.file());
+    assert!(loaded.storage_warning().is_some());
+    loaded.save();
+    assert_eq!(dir.text(), bad);
+}

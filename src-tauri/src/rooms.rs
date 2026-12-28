@@ -4,6 +4,7 @@ mod agent_starts;
 mod automatic;
 mod brief;
 mod codex_call;
+mod coordination;
 pub mod connections;
 mod images;
 pub mod launch;
@@ -254,9 +255,10 @@ impl Hub {
                 monitor.observe(chat.name(), chat.helper);
             }
             // A reconnected chat is saved even when its action is refused.
+            let guard = rooms.guard_mission(&action);
             let outcome = rooms.process(chat, request.call, action);
             rooms.mark_tool(chat, current);
-            rooms.save();
+            rooms.commit_mission(guard)?;
             let (result, notices) = outcome?;
             jobs = automatic::agent_jobs(&mut rooms, chat);
             let tidy = rooms
@@ -580,7 +582,15 @@ pub fn fixture_host() -> io::Result<()> {
                     let _ = writeln!(pipe, "{count}");
                     continue;
                 }
+                if let Some(binding) = line.strip_prefix("bind-fixture ") {
+                    let action: Action = serde_json::from_str(binding).unwrap();
+                    assert_eq!(action.action, "bind_session");
+                    host.0.lock().unwrap().human(&id, action).unwrap();
+                    let _ = writeln!(pipe, "true");
+                    continue;
+                }
                 let (action, target, text) = match line.trim() {
+                    "coordinate-fixture" => ("begin_mission", "claude", "Test the discount total"),
                     "start-fixture" => ("start_work", "both", "Test the discount total"),
                     "helper-fixture" => ("invite_helper", "", ""),
                     "grok" => ("link_app", "grok", ""),
@@ -617,6 +627,13 @@ pub fn fixture_host() -> io::Result<()> {
                         &id,
                         Action {
                             action: action.into(),
+                            chat_targets: if action == "begin_mission" {
+                                vec!["claude".into(), "codex".into()]
+                            } else {
+                                vec![]
+                            },
+                            tests: (action == "begin_mission").then(|| "Total equals 42".into()),
+                            next: (action == "begin_mission").then(|| "Read only".into()),
                             linked_targets,
                             target: target.into(),
                             text: text.into(),
@@ -887,8 +904,9 @@ pub async fn mission_action(
         verify_link(&rooms, &id, &action, link_revision)?;
         let starts = matches!(action.action.as_str(), "start_link_work" | "start_panel_mission")
             .then(|| action.linked_targets.clone());
+        let guard = rooms.guard_mission(&action);
         let outcome = rooms.human(&id, action);
-        rooms.save();
+        rooms.commit_mission(guard)?;
         let notices = outcome?.1;
         let wake = starts.as_ref().and_then(|targets| links::wake::selected(&rooms, &id, targets));
         let jobs = starts

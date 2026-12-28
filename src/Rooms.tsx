@@ -44,6 +44,8 @@ type Chat = { provider: Provider; id: string; cwd: string };
 type Member = Chat & { name?: Seat; since?: number; next?: string; tests?: string; done?: boolean; connected?: boolean; outdated?: boolean; progress: string; task: string; files: string[]; excluded: string[] };
 type Entry = { id: number; from: Seat | "you" | "crew"; to: Target | "you"; text: string; at: number; kind: string; delivery: string; reply_to?: number | null; fetched_by?: (Seat | App)[]; app?: App; image?: RoomImage };
 export type Room = {
+  mission?:import("./Coordination").Mission;
+  mappedSessions?:Chat[];
   project?:string|null;
   id: string; goal: string; manager: Seat | "you"; lead?: Lead|null; coordinator?:AgentId|null; aliases?:Aliases; queuedSeats?:Seat[]; chat_only?: boolean; pending_apps?: App[]; members: Member[]; entries: Entry[];
   architect: Chat | null; architect_code: string | null; delegate: boolean; agent_starts?: number|null; conflicts: string[];
@@ -65,7 +67,7 @@ export type Room = {
   invitation?: { code: string; expiresInSeconds: number };
 };
 type Snapshot = { command: string; rooms: Room[]; storageWarning?: string | null };
-type Action = import("./panelMission").PanelMission | AgentStartEdit | RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "reconnect" } |
+type Action = import("./Coordination").CoordinationAction | import("./panelMission").PanelMission | AgentStartEdit | RosterEdit | GroupEdit | LinkEdit | MergeDecision | PlanEdit | { action: "pause" | "resume" | "reconnect" } |
   { action: "stop_work" | "continue_work" | "invite_helper" | "revoke_helper" } |
   { action: "remove_helper"; target: Seat } |
   { action: "invite_architect" | "remove_architect" | "delegate" | "revoke" } |
@@ -80,7 +82,7 @@ type Action = import("./panelMission").PanelMission | AgentStartEdit | RosterEdi
   { action: "handoff"; file: string; target: Seat };
 export type Send = (action: Action) => Promise<void>;
 type Post = (action: Action) => Promise<boolean>;
-const kinds: Record<string, string> = { linked_work:"New task", subcrew:"Subcrew plan", linked_update:"Report", linked_reply:"Reply", link_chat:"Linked app chat", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
+const kinds: Record<string, string> = { coordination:"Handoff", linked_work:"New task", subcrew:"Subcrew plan", linked_update:"Report", linked_reply:"Reply", link_chat:"Linked app chat", roadmap: "Roadmap", merge: "Merge decision", assign: "Assignment", review: "Review requested", ask: "Question", reply: "Reply", update: "Progress", handoff: "File handoff", task: "Task", work: "Start work", cancel: "Closed", overlap: "File conflict", roles: "Roles", observer: "Architect" };
 const receipts: Record<string, string> = {
   sending: "Sending notice…", room: "Only in this crew", inbox: "Claude inbox", queued: "Queued in Codex",
   unconfirmed: "Notice unconfirmed",
@@ -108,7 +110,7 @@ export function Invitations({ room }: {room: Room}) {
     </div>
     {(room.project||first?.cwd)&&<code className="co-path">{room.project||first?.cwd}</code>}
     <div><h3>{room.chat_only ? "Connect your chat" : first ? "Waiting for " + agentName(room,other) : "Connect your two chats"}</h3>
-      <p>{room.chat_only ? "Paste the invitation into a fresh chat in this project." : first ? "Paste the remaining invitation into a fresh chat in the folder above." :
+      <p>{room.mappedSessions?.length ? "Use each mapped invitation in its selected chat." : room.chat_only ? "Paste the invitation into a fresh chat in this project." : first ? "Paste the remaining invitation into a fresh chat in the folder above." :
         "Paste each invitation into a fresh chat in the same project folder."}</p>
     </div>
     {!!room.queuedSeats?.length && <p>Extra chat invitations follow one at a time after setup.</p>}
