@@ -6,7 +6,7 @@
   <title>Agent Crew — Your coding agents, working together</title>
   <link rel="canonical" href="https://agentcrew.space/">
   <meta property="og:url" content="https://agentcrew.space/">
-  <meta name="description" content="Give your coding agents one task on your Mac. They split the work and check each other, and you see what each one is doing. Free and open source.">
+  <meta name="description" content="Coordinate coding agents on your Mac. Choose a manager, track pickup and work times, and review results before you merge. Free and open source.">
   <meta name="theme-color" content="#030610">
   <link rel="icon" href="./assets/mark.svg">
   <link rel="preload" href="./assets/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -44,11 +44,11 @@
     <section class="hero" aria-labelledby="title">
       <img class="art" src="./assets/orbit.webp" alt="" width="1859" height="846" fetchpriority="high">
       <div class="wrap intro">
-        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.0"><span>v0.4.0</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
+        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1"><span>v0.4.1</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
         <h1 id="title">Your coding agents,<br>working together<span>.</span></h1>
-        <p>Put your agents in one crew and give them a task. They split the work and check each other. You see what each one is doing and step in when they need you.</p>
+        <p>Pick a manager. Give your crew one goal. Follow each assignment, review and correction on your Mac. You decide what gets merged.</p>
         <div class="actions">
-          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
         </div>
         <div class="compatibility">Built with Rust <span>·</span> Free and open source <span>·</span> Apple silicon &amp; Intel</div>
@@ -77,31 +77,39 @@
     <section id="together" class="wrap story" aria-labelledby="story-title">
       <div class="story-intro">
         <h2 id="story-title">One task.<br>The whole crew<span>.</span></h2>
-        <p>Tell the crew what you want. Your agents split the work, talk to each other and check each other’s changes. You watch it happen in one place.</p>
+        <p>Choose who can work, who can review and when the manager can ask for another pass. Your tools keep their usual approval settings.</p>
       </div>
       <ol>
         <li>
-          <h3>You give the task</h3>
-          <p>Write it once. Every agent you choose picks it up.</p>
-          <blockquote><b>You</b> Start work on expired discount codes at checkout.</blockquote>
+          <h3>Set the goal</h3>
+          <p>Choose a manager and define what counts as done.</p>
+          <blockquote><b>You</b> Expire discount codes at midnight in the store’s time zone.</blockquote>
         </li>
         <li>
-          <h3>They split it</h3>
-          <p>Each agent says what it’s doing and which files it plans to edit.</p>
-          <blockquote><b>Codex</b> I’ll fix the expiry check. Can you write the tests?</blockquote>
+          <h3>Split the work</h3>
+          <p>The manager assigns a specific job to each agent.</p>
+          <blockquote><b>Claude Code · Manager</b> Codex, fix the expiry check. Devin, test midnight in two time zones.</blockquote>
         </li>
         <li>
-          <h3>They check each other</h3>
-          <p>A different agent reviews every new version. If the code changes, old results are marked out of date.</p>
-          <blockquote><b>Claude Code</b> Codes still work on the day after they expire. Please use the store’s time zone.</blockquote>
+          <h3>Review and retry</h3>
+          <p>Check the evidence and send back anything that falls short.</p>
+          <blockquote><b>Devin · Reviewer</b> New York passed. In Tokyo the code still works at 12:01 am.</blockquote>
         </li>
         <li>
-          <h3>You decide</h3>
-          <p>See the tests, the review and a picture of the result. Then choose what gets merged.</p>
-          <blockquote><b>Codex</b> Fixed. 48 tests pass and the review is done. Ready for you.</blockquote>
+          <h3>Decide what ships</h3>
+          <p>Review the revised code and test results before merging.</p>
+          <blockquote><b>Claude Code · Manager</b> I checked the new change and reran both tests. They pass.</blockquote>
         </li>
       </ol>
-      <p class="story-note">Example conversation. This crew pairs Codex and Claude Code. You can also give tasks directly to Devin and Antigravity in their own crew.</p>
+      <div class="timing-example">
+        <div><strong>Devin · Correction 1</strong><span>Example mission</span></div>
+        <div class="timing-sample">
+          <div class="timing-track" aria-hidden="true"><i></i><i></i></div>
+          <span>Pickup <b>8s</b></span><span>Work <b>32s</b></span>
+        </div>
+        <a class="more" href="https://github.com/ohadbachner/agent-crew/blob/main/docs/coordinated-missions.md">Mission guide <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+      </div>
+      <p class="story-note">In Missions, expand a linked task to see how long it waited for pickup and how long the reply took. Each correction has its own times.</p>
     </section>
 
     <section class="wrap panel-section" aria-labelledby="panel-title">
@@ -123,8 +131,8 @@
     <section id="install" class="wrap install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title">Get Agent Crew<span>.</span></h2>
-        <p>Download the Mac app or install it in Terminal. Both include crews, mission assignments and the side panel in v0.4.0.</p>
-        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.0"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+        <p>Version 0.4.1 for Apple silicon and Intel. Already installed? Open Settings → Updates.</p>
+        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
       </div>
       <div class="cli">
         <div class="methods" role="group" aria-label="Choose a package manager">
@@ -137,10 +145,10 @@
         <div class="shell">
           <pre><code>brew tap ohadbachner/agent-crew https://github.com/ohadbachner/agent-crew
 brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
-          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.0/agent-crew-mac-0.4.0.tgz</code></pre>
-          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.0/agent-crew-mac-0.4.0.tgz</code></pre>
-          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.0/agent-crew-mac-0.4.0.tgz agent-crew-install</code></pre>
-          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.0/agent-crew-mac-0.4.0.tgz</code></pre>
+          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz</code></pre>
+          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz</code></pre>
+          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz agent-crew-install</code></pre>
+          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz</code></pre>
           <button id="copy" aria-label="Copy install command"><svg aria-hidden="true" class="icon copy"><use href="#i-copy"/></svg><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg></button>
         </div>
         <p class="hint" aria-live="polite">Run both lines in Terminal with Homebrew installed.</p>
@@ -161,7 +169,11 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
         </details>
         <details>
           <summary>Can Devin, Antigravity or Grok join?</summary>
-          <p>Set up Devin Local, Antigravity or Grok Build in Settings. Select them in New crew or add them later. Use the divider inside the crew to adjust the space for work and chat. Give linked apps a task together or individually. With their local CLIs signed in, Devin and Antigravity can start tasks automatically and ask for permission inside the crew. Choose Allow once or Deny for each request. Manually linked apps pick up work at check-in. Turn on chat for an app to let it read and answer new messages to everyone and see the replies. It answers when it next checks the crew, so ask it to check in its own app. Private messages and screenshots stay hidden. Grok Bot runs in the cloud and cannot use the local connection.</p>
+          <p>Set up Devin Local, Antigravity or Grok Build in Settings, then add them to your crew. Devin and Antigravity can start local tasks automatically and ask you to approve individual commands.</p>
+        </details>
+        <details>
+          <summary>How does Grok Bot pick up work?</summary>
+          <p>Pair Grok Bot with your crew and choose Set up automatic pickup. Its webhook receives only a task ID. The bot claims the task on your Mac with your usual permissions. Short multiline reports arrive as one message. Chat is separate.</p>
         </details>
         <details>
           <summary>Which agents can I see?</summary>
@@ -212,8 +224,8 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
     <h2 id="download-title">Download for Mac</h2>
     <p class="launch-warning"><strong>First launch</strong> — Apple hasn’t notarized this release. macOS may block it. <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener noreferrer">Apple’s guidance</a></p>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
-    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.0/Agent.Crew_0.4.0_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
-    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.0/Agent.Crew_0.4.0_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/Agent.Crew_0.4.1_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/Agent.Crew_0.4.1_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
     <div class="drag-guide">
       <strong>Open the .dmg and drag the app</strong>
       <div class="drag-icons" aria-label="Drag Agent Crew to Applications">
@@ -224,7 +236,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
       <p>Wait for the copy to finish. Eject the disk image, then open Agent Crew from Applications.</p>
     </div>
     <p>If Apple can’t verify the app, choose <strong>Done</strong>. Only if you trust and have verified your copy, use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
-    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.0">v0.4.0 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1">v0.4.1 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
   </dialog>
   <dialog id="viewer" aria-label="Dashboard screenshot">
     <button class="dismiss" aria-label="Close screenshot"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>

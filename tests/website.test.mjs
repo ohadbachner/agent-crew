@@ -91,6 +91,14 @@ test("the site leads with rooms and says which agents can join one", () => {
   }
 });
 
+test("the example separates pickup and work, and explains the Grok Bot boundary", () => {
+  assert.match(html, /Example mission/);
+  assert.match(html, /Pickup <b>.*Work <b>/s);
+  assert.match(html, /webhook receives only a task ID/);
+  assert.match(html, /usual permissions/);
+  assert.doesNotMatch(html, /Grok Bot runs in the cloud and cannot use the local connection/i);
+});
+
 test("website analytics accepts every view in the tour", () => {
   const { before_send } = webOptions("https://eu.i.posthog.com", "");
   for (const view of matches(html, /data-view="([^"]+)"/g)) {
