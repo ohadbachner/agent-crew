@@ -79,10 +79,13 @@ test("first launch warning precedes Mac downloads and includes Apple’s instruc
   }
 });
 
-test("the site leads with rooms and says which agents can join one", () => {
+test("the tour opens on Home and shows how to switch crews", () => {
   const views = matches(html, /data-view="([^"]+)"/g);
-  assert.equal(views[0], "rooms");
-  assert.ok(html.includes('src="./assets/rooms.webp"'));
+  assert.deepEqual(views.slice(0, 2), ["home", "rooms"]);
+  assert.deepEqual(matches(html, /aria-pressed="true" data-view="([^"]+)"/g), ["home"]);
+  assert.ok(html.includes('src="./assets/home.webp"'));
+  assert.match(html, /Both sidebars follow/);
+  assert.ok(html.includes("Install " + version));
   for (const page of [html, readme]) {
     assert.match(page, /working together/);
     assert.match(page, /up to four agents each from Codex, Claude Code and Devin/);
