@@ -98,6 +98,12 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
+      <article><strong>Organize a crew</strong><p>Choose a manager, add named agents and assign work across crews and sub-crews.</p></article>
+      <article><strong>See who owns each task</strong><p>Open Missions to see assignments, linked reviews, corrections and the evidence behind each decision.</p></article>
+      <article><strong>Keep a mission beside your chat</strong><p>Follow Codex or Claude from the side panel, or pin a crew. You keep control of permissions.</p></article>
+    </div>
+    <h3>Also in 0.3</h3>
+    <div className="pref-group release-list">
       <article><strong>Move the green tab</strong><p>Drag it up or down the right edge. Agent Crew remembers its position when you close the panel or restart the app. Click the tab to open the panel.</p></article>
       <article><strong>Choose what you share</strong><p>Anonymous usage sharing is off by default. Settings → Privacy lets you share app launches and view choices. Your messages, code and session names stay private.</p></article>
       <article><strong>Find the install guide</strong><p>Open agentcrew.space from Settings. The new disk image shows where to drag Agent Crew into Applications.</p></article>

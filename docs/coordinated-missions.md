@@ -16,6 +16,12 @@ After an update, a chat can reconnect while its client still lists the earlier M
 
 Open **Missions** to review the latest result. Expand a worker to see evidence and the manager’s review. Corrections keep the original task ID and a history of feedback and evidence. The manager checks the results against the goal and decides when to accept. If progress stalls, the manager can ask the owner for input. The normal team limit of 60 exchanges still pauses the mission until the owner chooses **Continue mission**. The same reviewer gets a fresh delivery ID with the original goal, acceptance criteria, constraints and feedback. A new delivery inherits no tool approvals. Use revise with the current task revision and summary only when the linked task ID appears in correctableTasks. A changed connection or restart invalidates unused correction grants.
 
+## Mission assignments
+
+Open **Missions** and select a crew. Its mission lists the manager, paired workers and linked reviewers with assignments. Select a worker to inspect their tasks, evidence, corrections and reviews. Choose **Show all tasks** to return. Sub-crews show their own assignments and the manager. Only the current mission is retained in this view.
+
+The fraction is assigned tasks divided by all tasks in that scope. Each task is counted once, including after revisions. It measures neither hours nor code authorship. Edit labels describe authorized assignments. Unused standby seats and outside consultations are excluded. The orchestration skill allocates independent work by capability, permissions and workspace and delegates integration to a worker.
+
 ## Sessions and access
 
 - Use **Use an existing chat** on an open invitation to choose its original Codex or Claude Code session. Confirm the folder and bind the invitation before pasting it in that same chat at a safe checkpoint. A session bound to another crew stays there.

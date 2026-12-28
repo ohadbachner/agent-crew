@@ -16,6 +16,7 @@ import { linkedTargets, type LinkedTarget } from "./linkedWork";
 
 import { BotPrompt, botCheck } from "./BotPrompt";
 import { type Branch } from "./crewWorkspaceModel";
+import { missionWork } from "./missionSummary";
 import "./coordination.css";
 
 type Session = { provider: Provider; id: string; cwd: string };
@@ -301,10 +302,17 @@ function taskStatus(t: Task): string {
 }
 
 export function MissionRecord({ branch }: { branch: Branch }) {
-  const { room, group } = branch,
-    m = room.mission;
+  const m = branch.room.mission;
   if (!m) return null;
-  const rows = m.tasks.filter((t) => !group || group.id === t.group);
+  return <MissionBreakdown key={branch.key + "/" + m.id} branch={branch} m={m} />;
+}
+
+function MissionBreakdown({ branch: { room, group }, m }: { branch: Branch; m: Mission }) {
+  const [selected, select] = useState<AgentId>();
+  const { tasks: rows, agents } = missionWork(m, group);
+  const focus = agents.find(a => a.id === selected && a.owned.length);
+  const linked = agents.filter(a => a.linked).length;
+  const writers = agents.filter(a => a.edits).length;
   if (group && !rows.length) return null;
   const corrections = rows.reduce((total, t) => total + correctionCount(t), 0);
   return (
@@ -325,6 +333,36 @@ export function MissionRecord({ branch }: { branch: Branch }) {
         {rows.filter((t) => t.state === "accepted").length}/{rows.length}{" "}
         accepted{corrections > 0 && ` · ${correctionLabel(corrections)}`}
       </small>
+      <div className="co-split" aria-label="Mission assignments">
+        <div className="spread">
+          <strong>Mission #{m.id} · {agents.length} agents</strong>
+          <small>{linked} linked · {rows.length} tasks</small>
+        </div>
+        {agents.map(({ id, role, active, owned }) => {
+          const task = active[0] ?? owned[0];
+          const status = m.state === "active" && (room.paused || room.team?.state === "limit" || room.team?.state === "stopped") && (id === m.manager || active.length)
+            ? "Paused" : id === m.manager
+            ? m.state === "done" ? "Review complete" : m.state === "cancelled" ? "Cancelled" : "Coordinate and review"
+            : !task ? (m.state === "active" ? "Awaiting assignment" : "No assignment")
+            : active.length ? (m.state === "cancelled" ? "Cancelled" : states[task.state])
+            : "Accepted";
+          return (
+            <button key={id} type="button" className="co-owner" aria-pressed={focus?.id === id}
+              disabled={!owned.length} onClick={() => select(focus?.id === id ? undefined : id)}>
+              <span><strong>{agentName(room, id)}</strong><small>{role} · {status}{active.length > 1 ? " · " + active.length + " open" : ""}</small></span>
+              <span className="co-goal" title={owned.map(t => t.goal).join(" · ")}>
+                {task ? task.goal : id === m.manager ? "Plan and verify" : "—"}
+              </span>
+              {owned.length > 0 && <span className="co-share">
+                <span>{owned.length}/{rows.length} tasks</span>
+                <meter min={0} max={rows.length} value={owned.length} aria-label="Assigned tasks" />
+              </span>}
+            </button>
+          );
+        })}
+        <small>{!writers ? "No edit assignments" : writers === 1 ? "One assigned editor" : writers + " assigned editors"} · Each task counts once. Effort isn’t tracked.</small>
+        {focus && <button className="link" onClick={() => select(undefined)}>Show all tasks</button>}
+      </div>
       <details>
         <summary>Acceptance and workspaces</summary>
         <p>{m.acceptance}</p>
@@ -356,13 +394,13 @@ export function MissionRecord({ branch }: { branch: Branch }) {
             ),
         )}
       </details>
-      {rows.map((t) => (
+      {(focus?.owned ?? rows).map((t) => (
         <details key={t.id}>
           <summary>
             <span>
               {agentName(room, t.owner)} · {t.goal}
             </span>
-            <small>{taskStatus(t)}</small>
+            <small>{m.state === "cancelled" && t.state !== "accepted" ? "Cancelled" : taskStatus(t)}</small>
           </summary>
           <small>
             #{t.id} · {t.stage || (t.write ? "Edit" : "Read only")} · Revision{" "}

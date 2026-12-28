@@ -46,7 +46,7 @@ async function list(threadId) {
   let bytes = 0;
   try {
     send({id: 1, method: "initialize", params: {
-      clientInfo: {name: "agent_crew", version: "0.3.0"},
+      clientInfo: {name: "agent_crew", version: "0.4.0"},
       capabilities: {experimentalApi: true},
     }});
     for await (const line of createInterface({input: child.stdout})) {

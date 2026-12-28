@@ -392,3 +392,39 @@ test("Manage offers standby only for paired chats and fresh reviews only for loc
   delete room.mission.onDemand;
   assert.doesNotMatch(view(), /On standby|Fresh reviews/);
 });
+
+test("mission work counts each assigned seat and linked reviewer once, not corrections or unused grants", async () => {
+  const { missionWork, responsibility } = await server.ssrLoadModule("/src/missionSummary.ts");
+  const { MissionRecord } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("allocation");
+  room.aliases = { grokbot: "Developer" };
+  const tasks = ["codex", "devin", "grokbot", "antigravity", "codex"].map((owner, i) => ({
+    owner, id: i+1, linked: owner !== "codex", write: i === 0, state: i ? "accepted" : "received",
+    group: i < 2 ? 1 : 2, goal: "Assignment " + i, dependencies: [], revision: 8,
+  }));
+  tasks[1].correction = { delivery: 4, feedback: "Fix units", previous: "First report" };
+  const m = room.mission = { id: 31, state: "active", manager: "claude", goal: "Build",
+    people: { claude: {received:true}, codex:{received:true} }, tasks,
+    helpers:{devin:3, antigravity:4, grokbot:5, cursor:6}, onDemand:{chats:["codex-2"],reviews:[]} };
+  const [parent,first,second] = tree([room]);
+  const view = b => renderToStaticMarkup(createElement(MissionRecord,{branch:b}));
+  assert.deepEqual(missionWork(m).agents.map(a => [a.id,a.owned.length,a.edits]), [
+    ["claude",0,0], ["codex",2,1], ["devin",1,0], ["grokbot",1,0], ["antigravity",1,0]
+  ]);
+  assert.match(view(parent),/5 agents/);
+  assert.match(view(parent),/3 linked · 5 tasks/);
+  assert.match(view(parent),/Developer · Grok Bot/);
+  assert.match(view(parent),/One assigned editor/);
+  assert.match(view(parent),/2\/5 tasks/);
+  assert.doesNotMatch(view(first),/Assignment 2|Developer|Antigravity|Cursor/);
+  assert.match(view(second),/No edit assignments/);
+  assert.equal(responsibility(first,{id:"devin"}),"Accepted · Assignment 1");
+  tasks[4].state = "received";
+  assert.equal(responsibility(parent,{id:"codex"}),"Assignment 0 · Assignment 4");
+  tasks[4].state = tasks[0].state = "accepted";
+  m.state="done";
+  assert.match(view(parent),/Review complete/);
+  assert.match(view(parent),/5\/5 accepted/);
+  m.tasks=[];
+  assert.doesNotMatch(view(parent),/NaN|Infinity|\/0 tasks|Developer/);
+});

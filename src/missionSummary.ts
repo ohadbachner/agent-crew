@@ -1,7 +1,8 @@
 import type { Branch } from "./crewWorkspaceModel";
 import type { Row } from "./activityModel";
 import type { Room } from "./Rooms";
-import { seat } from "./roomTeam";
+import type { Mission } from "./Coordination";
+import { type AgentId, type Seat, seat } from "./roomTeam";
 import { stageName } from "./pipelineView";
 
 export function missionGoal(room: Room, group?: Branch["group"]) {
@@ -12,15 +13,37 @@ export function missionGoal(room: Room, group?: Branch["group"]) {
   return room.plan?.outcome?.trim() || room.goal;
 }
 
+// The team lists native chats only. Linked helpers appear on their actual
+// assignments. An unused helper grant or standby seat is not participation.
+export function missionWork(m: Mission, group?: Branch["group"]) {
+  const tasks = m.tasks.filter(t => !group || t.group === group.id);
+  const owners = new Set<AgentId>([m.manager]);
+  for (const task of tasks) owners.add(task.owner);
+  if (!group) for (const id of Object.keys(m.people) as Seat[]) {
+    if (m.people[id]) owners.add(id);
+  }
+  const agents = [...owners].map(id => {
+    const owned = tasks.filter(t => t.owner === id);
+    const edits = owned.filter(t => t.write).length;
+    const linked = owned.some(t => t.linked);
+    const active = owned.filter(t => t.state !== "accepted");
+    const role = id === m.manager ? "Manager" : linked ? "Linked review"
+      : !owned.length ? "Paired chat" : !edits ? "Read only"
+      : edits === owned.length ? "Edit" : "Edit + read";
+    return { id, owned, edits, linked, active, role };
+  });
+  return { tasks, agents };
+}
+
 // Keep assignments separate from connection status. A finished turn isn't a completed task.
 export function responsibility({ room, group }: Branch, row: Row) {
   const mission = room.mission;
   if (mission?.state === "active") {
     if (row.id === mission.manager) return "Coordinate and review";
-    const task = mission.tasks.find(
-      (t) => t.owner === row.id && (!group || group.id === t.group) && t.state !== "accepted",
-    );
-    if (task) return task.goal;
+    const owned = mission.tasks.filter(t => t.owner === row.id && (!group || group.id === t.group));
+    const open = owned.filter(t => t.state !== "accepted");
+    if (open.length) return open.map(t => t.goal).join(" · ");
+    if (owned.length) return "Accepted · " + owned.map(t => t.goal).join(" · ");
     if (!group && row.id in mission.people) return "Waiting for assignment";
   }
   if (group) return group.parts.find((part) => part.name === row.id)?.task || "";
