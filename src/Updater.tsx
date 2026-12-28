@@ -98,6 +98,11 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
+      <article><strong>One Home for all crews</strong><p>See which goals are moving, who’s working and what needs you. Choose a crew or sub-crew to open its tabs.</p></article>
+      <article><strong>Keep your place</strong><p>Switch crews while reviewing missions or runs. Both sidebars follow your selection.</p></article>
+    </div>
+    <h3>Also in 0.4</h3>
+    <div className="pref-group release-list">
       <article><strong>Separate pickup from work</strong><p>Open a linked task in Missions to see how long it took to start and how long the agent worked. Each correction has its own times.</p></article>
       <article><strong>Fewer Grok Bot retries</strong><p>Short multiline results arrive as one message. Automatic pickup keeps your existing approval settings.</p></article>
       <article><strong>Organize a crew</strong><p>Choose a manager, add named agents and assign work across crews and sub-crews.</p></article>
