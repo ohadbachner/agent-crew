@@ -81,3 +81,15 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+#ac-orbit .co-form .co-policy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 4px;
+}
+#ac-orbit .co-policy label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}

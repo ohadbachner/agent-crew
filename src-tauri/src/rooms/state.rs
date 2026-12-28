@@ -80,6 +80,8 @@ pub struct Action {
     pub(super) allow_writes: bool,
     #[serde(default)]
     pub(super) allow_corrections: bool,
+    #[serde(default)]
+    pub(super) repeat_corrections: bool,
     pub target: String,
     pub next: Option<String>,
     pub tests: Option<String>,

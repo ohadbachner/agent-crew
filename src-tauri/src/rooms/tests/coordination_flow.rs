@@ -540,6 +540,10 @@ fn cached_transport_only_for_owner_started_read_only_tasks() {
 }
 
 fn linked_return_fixture(enabled: bool, app: &str) -> (Rooms, Chat, Chat, u64) {
+    return_fixture(enabled, false, app)
+}
+
+fn return_fixture(enabled: bool, repeat: bool, app: &str) -> (Rooms, Chat, Chat, u64) {
     let (mut rooms, worker, manager) = paired();
     rooms.0[0].edit_link(app, true).unwrap();
     let link = &mut rooms.0[0].links[0];
@@ -547,6 +551,7 @@ fn linked_return_fixture(enabled: bool, app: &str) -> (Rooms, Chat, Chat, u64) {
     link.switch_runner(Some("/tmp".into()));
     let mut start = begin();
     start.allow_corrections = enabled;
+    start.repeat_corrections = repeat;
     start
         .linked_targets
         .push((app.into(), link.work.revision.clone().unwrap()));
@@ -653,4 +658,109 @@ fn bot_review_wake_only_for_unclaimed_manager_delivery() {
     }
     assert!(rooms.0[0].links[0].work.entry().is_none());
     assert!(links::wake::pending(&rooms.0[0]).is_none());
+}
+
+#[test]
+fn repeat_requires_new_evidence_each_time_and_preserves_all_rounds() {
+    let (mut rooms, worker, manager, id) = return_fixture(true, true, "devin");
+    let mut delivery = id;
+    for n in 1..=5 {
+        assert_eq!(automatic::agent_jobs(&mut rooms, &manager).len(), 1);
+        assert!(automatic::agent_jobs(&mut rooms, &manager).is_empty());
+        rooms.0[0].pickup_link_work(0, delivery).unwrap();
+        assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+        rooms.0[0]
+            .finish_link_work(0, delivery, &format!("draft {n}"))
+            .unwrap();
+        assert_eq!(
+            rooms.0[0].mission_view("claude")["correctableTasks"],
+            json!([id])
+        );
+        let fix = json!({"op":"revise","task":id,"revision":delivery,"summary":format!("Fix {n}")});
+        assert!(send(&mut rooms, &worker, fix.clone()).is_err());
+        send(&mut rooms, &manager, fix.clone()).unwrap();
+        assert!(send(&mut rooms, &manager, fix).is_err());
+        assert!(send(&mut rooms, &manager, op("accept", id)).is_err());
+        assert!(rooms.0[0].finish_link_work(0, delivery, "late").is_err());
+        let row = record(&rooms)["tasks"][0].clone();
+        assert_eq!(row["id"], id);
+        assert_eq!(row["evidence"], "");
+        let newer = row["correction"]["delivery"].as_u64().unwrap();
+        assert!(newer > delivery);
+        delivery = newer;
+    }
+    rooms.0[0].pickup_link_work(0, delivery).unwrap();
+    rooms.0[0]
+        .finish_link_work(0, delivery, "verified final")
+        .unwrap();
+    send(&mut rooms, &manager, op("accept", id)).unwrap();
+    assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+    let dir = Folder::new();
+    let mut store = Rooms::open(dir.file());
+    store.0 = rooms.0;
+    store.save();
+    let restored = Rooms::open(dir.file());
+    let row = record(&restored)["tasks"][0].clone();
+    assert_eq!(row["earlier_corrections"].as_array().unwrap().len(), 4);
+    assert_eq!(row["earlier_corrections"][0]["previous"], "Devin · draft 1");
+    assert_eq!(row["correction"]["feedback"], "Fix 5");
+    assert_eq!(row["evidence"], "Devin · verified final");
+    assert_eq!(row["state"], "accepted");
+}
+
+#[test]
+fn repeated_return_never_crosses_a_pause_or_replacement() {
+    for mode in ["stop", "replace", "restart", "limit"] {
+        let (mut rooms, _, manager, id) = return_fixture(true, true, "grokbot");
+        rooms.0[0].pickup_link_work(0, id).unwrap();
+        rooms.0[0].finish_link_work(0, id, "draft").unwrap();
+        send(&mut rooms, &manager, op("revise", id)).unwrap();
+        let next = rooms.0[0].links[0].work.entry().unwrap();
+        rooms.0[0].pickup_link_work(0, next).unwrap();
+        rooms.0[0].finish_link_work(0, next, "second").unwrap();
+        assert_eq!(
+            rooms.0[0].mission_view("claude")["correctableTasks"],
+            json!([id])
+        );
+        let dir = Folder::new();
+        match mode {
+            "stop" => {
+                rooms.0[0].stop_work().unwrap();
+            }
+            "limit" => rooms.0[0].team.as_mut().unwrap().used = team::MAX_EXCHANGES,
+            "replace" => rooms.0[0].links[0].switch_runner(Some("/tmp".into())),
+            _ => {
+                let mut store = Rooms::open(dir.file());
+                store.0 = rooms.0;
+                store.save();
+                rooms = Rooms::open(dir.file());
+            }
+        }
+        assert!(send(&mut rooms, &manager, op("revise", id)).is_err());
+        assert!(links::wake::pending(&rooms.0[0]).is_none());
+    }
+}
+
+#[test]
+fn native_worker_can_correct_twice_without_losing_prior_evidence() {
+    let (mut rooms, worker, manager) = paired();
+    kickoff(&mut rooms, begin());
+    let mut task = assign();
+    task["write"] = json!(false);
+    send(&mut rooms, &manager, task).unwrap();
+    let id = record(&rooms)["tasks"][0]["id"].as_u64().unwrap();
+    for n in 1..=3 {
+        send(&mut rooms, &worker, op("ack", id)).unwrap();
+        send(&mut rooms,&worker,json!({"op":"report","task":id,"summary":"result","evidence":format!("v{n}"),"next":"review"})).unwrap();
+        send(
+            &mut rooms,
+            &manager,
+            op(if n == 3 { "accept" } else { "revise" }, id),
+        )
+        .unwrap();
+    }
+    let row = record(&rooms)["tasks"][0].clone();
+    assert_eq!(row["earlier_corrections"][0]["previous"], "v1");
+    assert_eq!(row["correction"]["previous"], "v2");
+    assert_eq!(row["evidence"], "v3");
 }

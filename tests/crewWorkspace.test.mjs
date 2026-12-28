@@ -284,3 +284,20 @@ test("a linked correction keeps one row and shows notification separately from p
   link.work.current.picked = true;
   assert.doesNotMatch(view(), /Manual fallback|delivery unconfirmed/);
 });
+
+test("successive corrections keep the original and revised evidence under one task", async () => {
+  const { MissionRecord } = await server.ssrLoadModule("/src/Coordination.tsx");
+  const room = fixture("rounds");
+  room.mission = {
+    id: 1, state: "active", manager: "claude", people: {}, goal: "Check totals",
+    allow_corrections: true, repeat_corrections: true,
+    tasks: [{ id: 4, revision: 12, owner: "devin", linked: true, dependencies: [], state: "review",
+      goal: "Compute", earlier_corrections: [{ delivery: 8, previous: "Draft A", feedback: "Show calculation" }],
+      correction: { delivery: 12, previous: "Draft B", feedback: "Add verification" }, evidence: "Verified C" }],
+  };
+  const nodes = tree([room]);
+  const html = renderToStaticMarkup(createElement(MissionRecord, { branch: nodes[0] }));
+  assert.match(html, /Corrections until goal met/);
+  assert.match(html, /Draft A.*Correction 1.*Show calculation.*Draft B.*Correction 2.*Add verification.*Verified C/);
+  assert.equal(model.jobs(nodes).filter(row => row.owner === "devin").length, 1);
+});

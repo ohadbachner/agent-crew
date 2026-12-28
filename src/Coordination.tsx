@@ -18,6 +18,7 @@ import { type Branch } from "./crewWorkspaceModel";
 import "./coordination.css";
 
 type Session = { provider: Provider; id: string; cwd: string };
+type Correction = { delivery: number; feedback: string; previous: string };
 type Task = {
   id: number;
   owner: AgentId;
@@ -37,11 +38,13 @@ type Task = {
   artifact: string;
   group?: number;
   linked: boolean;
-  correction?: { delivery: number; feedback: string; previous: string };
+  correction?: Correction;
+  earlier_corrections?: Correction[];
 };
 export type Mission = {
   schema: 1;
   allow_corrections?: boolean;
+  repeat_corrections?: boolean;
   allow_writes: boolean;
   id: number;
   manager: Seat;
@@ -83,6 +86,7 @@ export type CoordinationAction =
       linked_targets: LinkedTarget[];
       allow_writes: boolean;
       allow_corrections: boolean;
+      repeat_corrections: boolean;
       text: string;
       tests: string;
       next: string;
@@ -300,7 +304,13 @@ export function MissionRecord({ branch }: { branch: Branch }) {
         <summary>Acceptance and workspaces</summary>
         <p>{m.acceptance}</p>
         <p>{m.constraints}</p>
-        <small>{m.allow_writes ? "Scoped edits" : "Read only"}</small>
+        <small>
+          {m.allow_writes ? "Scoped edits" : "Read only"}
+          {m.allow_corrections &&
+            (m.repeat_corrections
+              ? " · Corrections until goal met"
+              : " · One correction per reviewer")}
+        </small>
         {Object.entries(m.people).map(
           ([name, p]) =>
             p &&
@@ -328,7 +338,9 @@ export function MissionRecord({ branch }: { branch: Branch }) {
             </span>
             <small>
               {t.correction && ["pending", "received"].includes(t.state)
-                ? "Correction requested"
+                ? "Correction " +
+                  ((t.earlier_corrections?.length ?? 0) + 1) +
+                  " requested"
                 : states[t.state]}
             </small>
           </summary>
@@ -345,16 +357,20 @@ export function MissionRecord({ branch }: { branch: Branch }) {
             <p>After {t.dependencies.map((x) => "#" + x).join(", ")}</p>
           )}
           <p>{t.acceptance}</p>
-          {t.correction && (
-            <>
-              <p>
-                <strong>Original evidence</strong> {t.correction.previous}
-              </p>
-              <p>
-                <strong>Correction requested</strong> {t.correction.feedback}
-              </p>
-            </>
-          )}
+          {t.correction &&
+            [...(t.earlier_corrections ?? []), t.correction].map((round, i) => (
+              <div key={round.delivery}>
+                <p>
+                  <strong>
+                    {i ? "Evidence after correction " + i : "Original evidence"}
+                  </strong>{" "}
+                  {round.previous}
+                </p>
+                <p>
+                  <strong>Correction {i + 1}</strong> {round.feedback}
+                </p>
+              </div>
+            ))}
           {t.interface && <p>Interface · {t.interface}</p>}
           {[
             ["Report", t.report],
@@ -392,7 +408,9 @@ export function Coordination({
     [limits, setLimits] = useState("");
   const [workers, select] = useState<Seat[]>([]),
     [helpers, allow] = useState<LinkedTarget[]>([]);
-  const [corrections, enableCorrections] = useState(false);
+  const [corrections, setCorrections] = useState<
+    "Off" | "Once" | "Until goal met"
+  >("Off");
   const [writes, enableWrites] = useState(false);
   const lead = room.members.find((p) => seat(p) === coordinator(room));
   const manager = lead && seat(lead);
@@ -585,7 +603,9 @@ export function Coordination({
                 chat_targets: [manager, ...workers],
                 linked_targets: helpers,
                 allow_writes: writes,
-                allow_corrections: corrections && helpers.length > 0,
+                allow_corrections: corrections !== "Off" && helpers.length > 0,
+                repeat_corrections:
+                  corrections === "Until goal met" && helpers.length > 0,
                 text: goal.trim(),
                 tests: criteria.trim(),
                 next: limits.trim(),
@@ -666,14 +686,15 @@ export function Coordination({
                         checked={helpers.some(
                           ([k, r]) => k === key && r === rev,
                         )}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setCorrections("Off");
                           allow([
                             ...helpers.filter(([k]) => k !== key),
                             ...(e.target.checked
                               ? [[key, rev] as LinkedTarget]
                               : []),
-                          ])
-                        }
+                          ]);
+                        }}
                       />
                       {agentName(room, key)} ·{" "}
                       {l.automatic
@@ -687,14 +708,22 @@ export function Coordination({
                   );
                 })}
                 {helpers.length > 0 && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={corrections}
-                      onChange={(e) => enableCorrections(e.target.checked)}
-                    />
-                    Allow one read-only correction per selected reviewer
-                  </label>
+                  <fieldset className="co-policy">
+                    <legend>Read-only corrections</legend>
+                    {(["Off", "Once", "Until goal met"] as const).map(
+                      (mode) => (
+                        <label key={mode}>
+                          <input
+                            type="radio"
+                            name="corrections"
+                            checked={corrections === mode}
+                            onChange={() => setCorrections(mode)}
+                          />
+                          {mode}
+                        </label>
+                      ),
+                    )}
+                  </fieldset>
                 )}
               </fieldset>
             )}
