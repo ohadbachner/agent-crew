@@ -22,7 +22,7 @@ impl Store {
 const VERSION: u32 = 1;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 const TEMP_MARK: &str = "user.com.sizo.agentcrew.room-save-v1";
-const LOAD_FAILED: &str = "Agent Crew couldn’t read saved crews. New crews are temporary. The original file won’t expire while unreadable. To start fresh, quit Agent Crew and move rooms.json out of ~/Library/Application Support/com.sizo.agentcrew/rooms/ in Finder.";
+const LOAD_FAILED: &str = "Agent Crew couldn’t read saved crews. New crews are temporary. The original file is unchanged. To start fresh, quit Agent Crew and move rooms.json out of ~/Library/Application Support/com.sizo.agentcrew/rooms/ in Finder.";
 const SAVE_FAILED: &str = "Agent Crew couldn’t save crew changes. Keep the app open and check rooms.json and available disk space. Agent Crew will retry.";
 
 #[derive(Serialize, Deserialize)]
@@ -319,16 +319,11 @@ impl Rooms {
         }
         rooms.1.path = Some(path);
         rooms.1.written = original;
-        let before = rooms.0.len();
         rooms.expire();
-        if rooms.0.len() < before {
-            rooms.save();
-        } else {
-            // Finish a removal that was interrupted by a crash.
-            let dir = rooms.1.path.as_deref().map(images_dir).unwrap();
-            let _ = images::discard_unused(&dir, &rooms.0);
-            rooms.1.briefs.sync(dir.parent().unwrap(), &rooms.0);
-        }
+        // Finish a removal that was interrupted by a crash.
+        let dir = rooms.1.path.as_deref().map(images_dir).unwrap();
+        let _ = images::discard_unused(&dir, &rooms.0);
+        rooms.1.briefs.sync(dir.parent().unwrap(), &rooms.0);
         Ok(rooms)
     }
 

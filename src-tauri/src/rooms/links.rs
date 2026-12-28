@@ -704,8 +704,7 @@ fn process_with_notices(
             return Ok(json!({"left":true}));
         }
         Call::Pulse {} => {
-            // Liveness is volatile. No document, storage writes or extension
-            // of the retention period, including while sharing is paused.
+            // Liveness stays in memory, including while sharing is paused.
             link.pulse = Some((Instant::now(), chrono::Utc::now().timestamp_millis()));
             return Ok(json!({"alive":true}));
         }

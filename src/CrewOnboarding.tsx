@@ -225,7 +225,7 @@ export function CrewOnboarding({create,cancel,storageWarning,panel,following,roo
           <p className="co-note">{work?"You approve merges.":linked.length?"Linked apps can take tasks. Paired approvals are off.":"Chat only. Add both Codex and Claude Code for paired tasks."} No tasks start until you assign them.</p>
           {!missionReady&&<p role="alert">Check the mission before creating your crew.</p>}
           {!teamReady&&<p role="alert">Check your agent selection.</p>}
-          <small>{!storageWarning&&"Saved on this Mac for 7 days after last use. "}Providers may process shared content and use quota.</small>
+          <small>{!storageWarning&&"Saved on this Mac until you delete the crew. "}Providers may process shared content and use quota.</small>
         </section>
         {error&&<p role="alert">{error}</p>}
         <div className="ui-onb-foot">
