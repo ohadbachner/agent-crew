@@ -44,11 +44,11 @@
     <section class="hero" aria-labelledby="title">
       <img class="art" src="./assets/orbit.webp" alt="" width="1859" height="846" fetchpriority="high">
       <div class="wrap intro">
-        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1"><span>v0.4.1</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
+        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.2"><span>v0.4.2</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
         <h1 id="title">Your coding agents,<br>working together<span>.</span></h1>
-        <p>Pick a manager. Give your crew one goal. Follow each assignment, review and correction on your Mac. You decide what gets merged.</p>
+        <p>See every crew’s progress on Home. Open a crew to see who’s working, review changes and decide what gets merged.</p>
         <div class="actions">
-          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.2"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
         </div>
         <div class="compatibility">Built with Rust <span>·</span> Free and open source <span>·</span> Apple silicon &amp; Intel</div>
@@ -57,21 +57,22 @@
 
     <section id="tour" class="wrap tour" aria-label="Product tour">
       <div class="window">
-        <button class="screen" aria-label="Enlarge the Crews screenshot" aria-haspopup="dialog">
-          <img src="./assets/rooms.webp" width="2240" height="1160" alt="A sample crew with a Linear issue, pipeline progress, linked contributors and chat">
+        <button class="screen" aria-label="Enlarge the Home screenshot" aria-haspopup="dialog">
+          <img src="./assets/home.webp" width="2240" height="1160" alt="Home showing goals, task progress and shared updates for two example crews">
           <span class="lights" aria-hidden="true"></span>
           <span class="expand-control"><svg aria-hidden="true" class="icon expand"><use href="#i-expand"/></svg></span>
         </button>
       </div>
       <div class="chooser" role="group" aria-label="Preview an app view">
-        <button aria-pressed="true" data-view="rooms" data-caption="Set a goal, split it into subcrews and see who owns each part. Follow progress from the first plan to merge approval.">Crews</button>
+        <button aria-pressed="true" data-view="home" data-caption="See what’s running, what’s done and who needs you across all crews.">Home</button>
+        <button aria-pressed="false" data-view="rooms" data-caption="Choose a crew or sub-crew. Both sidebars follow you, and your current tab stays open.">Crews</button>
         <button aria-pressed="false" data-view="board" data-caption="See what stage each task is at, and what’s blocked.">Tasks</button>
         <button aria-pressed="false" data-view="crew" data-caption="See each agent’s task, latest action and next step.">Agents</button>
         <button aria-pressed="false" data-view="fleet" data-caption="See which projects have agents working, and which need you.">Projects</button>
         <button aria-pressed="false" data-view="lanes" data-caption="Look back at who did what over the last two hours.">Timeline</button>
         <button aria-pressed="false" data-view="overlaps" data-caption="Catch two agents editing the same file or branch, even across Git worktrees.">Conflicts</button>
       </div>
-      <p id="caption" aria-live="polite">Set a goal, split it into subcrews and see who owns each part. Follow progress from the first plan to merge approval.</p>
+      <p id="caption" aria-live="polite">See what’s running, what’s done and who needs you across all crews.</p>
     </section>
 
     <section id="together" class="wrap story" aria-labelledby="story-title">
@@ -131,8 +132,8 @@
     <section id="install" class="wrap install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title">Get Agent Crew<span>.</span></h2>
-        <p>Version 0.4.1 for Apple silicon and Intel. Already installed? Open Settings → Updates.</p>
-        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+        <p>Version 0.4.2 for Apple silicon and Intel. Already installed? Open Settings → Updates.</p>
+        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.2"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
       </div>
       <div class="cli">
         <div class="methods" role="group" aria-label="Choose a package manager">
@@ -145,10 +146,10 @@
         <div class="shell">
           <pre><code>brew tap ohadbachner/agent-crew https://github.com/ohadbachner/agent-crew
 brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
-          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz</code></pre>
-          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz</code></pre>
-          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz agent-crew-install</code></pre>
-          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/agent-crew-mac-0.4.1.tgz</code></pre>
+          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.2/agent-crew-mac-0.4.2.tgz</code></pre>
+          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.2/agent-crew-mac-0.4.2.tgz</code></pre>
+          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.2/agent-crew-mac-0.4.2.tgz agent-crew-install</code></pre>
+          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.2/agent-crew-mac-0.4.2.tgz</code></pre>
           <button id="copy" aria-label="Copy install command"><svg aria-hidden="true" class="icon copy"><use href="#i-copy"/></svg><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg></button>
         </div>
         <p class="hint" aria-live="polite">Run both lines in Terminal with Homebrew installed.</p>
@@ -206,7 +207,8 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
         </details>
         <details>
           <summary>How do I get updates?</summary>
-          <p>Agent Crew checks GitHub Releases at launch and every six hours. Open Settings → Updates to check manually or turn on automatic installation. A blue dot on the edge tab signals a new version.</p>
+          <p>Open <strong>Settings → Updates → Check for updates</strong> and choose <strong>Install 0.4.2</strong>. Finish reviews and save private messages and drafts before restarting. Reconnect the original chats to continue sharing.</p>
+          <p>Saved crews, sub-crews and shared history stay on this Mac. The usual seven-day limit after last use still applies. Agent Crew checks for updates at launch and every six hours.</p>
         </details>
       </div>
     </section>
@@ -224,8 +226,8 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
     <h2 id="download-title">Download for Mac</h2>
     <p class="launch-warning"><strong>First launch</strong> — Apple hasn’t notarized this release. macOS may block it. <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener noreferrer">Apple’s guidance</a></p>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
-    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/Agent.Crew_0.4.1_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
-    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.1/Agent.Crew_0.4.1_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.2/Agent.Crew_0.4.2_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.2/Agent.Crew_0.4.2_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
     <div class="drag-guide">
       <strong>Open the .dmg and drag the app</strong>
       <div class="drag-icons" aria-label="Drag Agent Crew to Applications">
@@ -236,7 +238,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
       <p>Wait for the copy to finish. Eject the disk image, then open Agent Crew from Applications.</p>
     </div>
     <p>If Apple can’t verify the app, choose <strong>Done</strong>. Only if you trust and have verified your copy, use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
-    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.1">v0.4.1 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.2">v0.4.2 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
   </dialog>
   <dialog id="viewer" aria-label="Dashboard screenshot">
     <button class="dismiss" aria-label="Close screenshot"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
