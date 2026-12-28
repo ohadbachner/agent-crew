@@ -5,7 +5,10 @@ import type { Room, Send } from "./Rooms";
 import { harnessLogo } from "./logos";
 import { AppName } from "./LinkedApps";
 import { recipients, sharedFeed, scopes, type Branch, type tickets } from "./crewWorkspaceModel";
+import { invalidTask } from "./roomChatWork";
+import { responsibility } from "./missionSummary";
 import { CrewIcon as Icon } from "./CrewIcon";
+import "./missionDock.css";
 
 export const shelf = ["Crew", "Activity", "Chat", "Decisions", "Files"] as const;
 export type Side = (typeof shelf)[number];
@@ -16,6 +19,7 @@ export function Face({ id, size = 22 }: { id: AgentId; size?: number }) {
 export function color(row: Row) {
   return { working: "blue", review: "amber", quiet: "sub", warn: "amber", done: "green" }[row.tone];
 }
+// Shared with the Runs page. The dock renders its own compact variant below.
 export function Feed({ events, visit }: { events: ReturnType<typeof sharedFeed>; visit: (b: Branch) => void }) {
   return (
     <div className="messages">
@@ -45,6 +49,63 @@ export function Feed({ events, visit }: { events: ReturnType<typeof sharedFeed>;
   );
 }
 
+function Lines({
+  events,
+  visit,
+  crews,
+}: {
+  events: ReturnType<typeof sharedFeed>;
+  visit: (b: Branch) => void;
+  crews: boolean;
+}) {
+  return (
+    <div className="md-feed">
+      {!events.length && <small>No messages in this view yet.</small>}
+      {events.map(({ entry: e, branch: b }) => {
+        const id = e.app ?? e.from;
+        return (
+          <div className={"md-msg" + (id === "you" ? " mine" : "")} key={b.room.id + ":" + e.id}>
+            {id !== "crew" && id !== "you" && <Face id={id} size={20} />}
+            <div className="md-msgbody">
+              <div className="md-msghead">
+                <strong className="cut">{entryName(b.room, id, e.id)}</strong>
+                {e.to !== "both" && e.to !== "you" && e.from !== "you" && (
+                  <small className="cut">→ {entryName(b.room, e.to, e.id)}</small>
+                )}
+                <time dateTime={new Date(e.at).toISOString()}>
+                  {new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </time>
+              </div>
+              {crews && (
+                <button className="md-crewlink" onClick={() => visit(b)}>
+                  {b.name}
+                </button>
+              )}
+              <p dir="auto">
+                {e.text}
+                {e.image && " · Image in crew"}
+              </p>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Unsent drafts and the audience chosen for each crew live for the app
+// session, so they survive crew switches, tab switches and dock remounts.
+// A draft is keyed by crew scope plus the exact audience/session it was
+// written for; it is never shown for a different audience unless the user
+// explicitly re-chooses one after a recipient change.
+type Target = { id?: Recipient; session?: string };
+const memory: { targets: Record<string, Target>; drafts: Record<string, string> } = { targets: {}, drafts: {} };
+export function resetDockMemory() {
+  memory.targets = {};
+  memory.drafts = {};
+}
+const slot = (scope: string, session: string) => JSON.stringify([scope, session]);
+
 type Props = {
   nodes: Branch[];
   focus?: Branch;
@@ -56,6 +117,7 @@ type Props = {
   brief: (b: Branch) => void;
   post: Post;
   busy: boolean;
+  addAgent?: (b: Branch) => void;
 };
 export function WorkspaceDock({
   nodes,
@@ -68,9 +130,18 @@ export function WorkspaceDock({
   brief,
   post,
   busy,
+  addAgent,
 }: Props) {
-  const [targets, choose] = useState<Record<string, { id?: Recipient; session?: string }>>({});
-  const [drafts, edit] = useState<Record<string, string>>({});
+  const [targets, setTargets] = useState(memory.targets);
+  const [drafts, setDrafts] = useState(memory.drafts);
+  const choose = (next: Record<string, Target>) => {
+    memory.targets = next;
+    setTargets(next);
+  };
+  const edit = (next: Record<string, string>) => {
+    memory.drafts = next;
+    setDrafts(next);
+  };
   const scroll = useRef<HTMLDivElement>(null);
   const list = scopes(nodes);
   const options = focus ? recipients(focus) : [];
@@ -84,9 +155,21 @@ export function WorkspaceDock({
       : !focus?.group
         ? "both"
         : undefined;
-  const draftKey = focus && to ? JSON.stringify([scope, chatKey(focus.room, to)]) : "";
+  const draftKey = focus && to ? slot(scope, chatKey(focus.room, to)) : "";
   const changed = !!target?.id && !to;
+  // Never transfer text into a different audience when a session changes.
+  const heldKey = changed && target?.session ? slot(scope, target.session) : "";
+  const held = heldKey ? (drafts[heldKey] ?? "") : "";
   const text = drafts[draftKey] ?? "";
+  const bytes = new TextEncoder().encode(text.trim()).length;
+  const issue =
+    bytes > 1000
+      ? (bytes - 1000).toLocaleString() + " bytes over the 1,000-byte limit"
+      : /[\r\n]/.test(text.trim())
+        ? "Use one line."
+        : invalidTask(text.trim())
+          ? "Check for credentials or hidden characters."
+          : "";
   const feed =
     side === "Chat" && focus && to
       ? panelThread(focus.room, to).map((entry) => ({ branch: focus, entry }))
@@ -100,93 +183,105 @@ export function WorkspaceDock({
     if (side === "Chat" && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [side, scope, to, feed.at(-1)?.entry.id, feed.length]);
   const enabled = focus && !focus.room.paused && options.length > 0 && (focus.group || options.length > 1);
+  const writing = !!(focus && enabled && to);
+  const faces = (focus ? focus.people : list.flatMap((b) => b.people)).slice(0, 5);
+  const extra = (focus ? focus.people.length : list.reduce((n, b) => n + b.people.length, 0)) - faces.length;
+  const note = !focus
+    ? ""
+    : !enabled
+      ? focus.room.paused
+        ? "Sharing paused"
+        : "No connected chat recipients"
+      : changed
+        ? "Recipients changed. Choose who should receive your message." +
+          (held.trim() ? " Draft kept with its original recipients." : "")
+        : "Sub-crews share the parent’s chat. Choose a member to write privately.";
   return (
     <aside id="orb-dock" aria-label="Crew sidebar">
-      <div className="shelf">
+      <div className="md-tabs">
         {shelf.map((s) => (
-          <button key={s} aria-pressed={s === side} onClick={() => change(s)}>
-            <Icon name={s} />
+          <button
+            key={s}
+            aria-pressed={s === side}
+            title={s === "Decisions" && decisions.length ? decisions.length + " waiting" : undefined}
+            onClick={() => change(s)}
+          >
+            <span className="md-tabicon">
+              <Icon name={s} size={16} />
+              {s === "Decisions" && decisions.length > 0 && <i className="md-dot" aria-hidden="true" />}
+            </span>
             {s}
           </button>
         ))}
       </div>
-      <div className="panelbody">
-        <div className="spread">
-          <h2>{side}</h2>
-          <small className="cut">{focus?.name ?? "All crews"}</small>
+      <div className="md-body">
+        <div className="md-head">
+          <div className="md-title">
+            <h2>{side === "Chat" ? "Crew chat" : side}</h2>
+            {(side !== "Chat" || !focus || focus.group) && (
+              <small className="cut">{focus?.name ?? "All crews"}</small>
+            )}
+          </div>
+          {faces.length > 0 && (
+            <span className="md-faces" title={focus?.name ?? "All crews"}>
+              {faces.map((p, i) => (
+                <Face id={p.id} size={16} key={p.id + i} />
+              ))}
+              {extra > 0 && <small>+{extra}</small>}
+            </span>
+          )}
         </div>
-        {side === "Chat" && focus && (
-          <select
-            aria-label="Chat audience"
-            value={to ?? ""}
-            onChange={(e) => {
-              const id = e.target.value as Recipient;
-              choose({ ...targets, [scope]: id ? { id, session: chatKey(focus.room, id) } : {} });
-            }}
-          >
-            {(focus.group || !to) && <option value="">Shared activity · read only</option>}
-            {options.map((t) => (
-              <option key={t} value={t}>
-                {chatLabel(focus.room, t)}
-              </option>
-            ))}
-          </select>
-        )}
-        {side === "Chat" && !focus && (
-          <select
-            aria-label="Choose chat"
-            value=""
-            onChange={(e) => select(nodes.find((n) => n.key === e.target.value)!)}
-          >
-            <option value="" disabled>
-              Choose a crew to write…
-            </option>
-            {list.map((b) => (
-              <option key={b.key} value={b.key}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="dockscroll stack" ref={scroll}>
+        <div className="md-scroll" ref={scroll}>
+          {!list.length && (side === "Crew" || side === "Activity") && (
+            <small>Choose a crew to see its agents.</small>
+          )}
           {side === "Crew" &&
             list.map((b) => (
-              <div className="stack s" key={b.key}>
-                <button className="textlink" onClick={() => select(b)}>
-                  {b.room.goal}
+              <section className="md-group" key={b.key}>
+                <button className="md-crewlink" onClick={() => select(b)}>
+                  {b.name}
                 </button>
                 {b.people.map((p) => (
-                  <button className="listitem" key={p.id} onClick={() => inspect(b.room)}>
-                    <Face id={p.id} />
-                    <span className="grow">
-                      <strong>{p.name}</strong>
-                      <small>
-                        {p.lead ? "Manager · " : ""}
-                        {p.label}
+                  <button className="md-row" key={p.id} onClick={() => inspect(b.room)}>
+                    <Face id={p.id} size={22} />
+                    <span className="md-grow">
+                      <strong className="cut">{p.name}</strong>
+                      <small className="cut" title={responsibility(b, p)}>
+                        {responsibility(b, p) || (p.lead ? "Manager" : "")}
                       </small>
                     </span>
-                    <span className="signal" style={{ color: "var(--" + color(p) + ")" }} />
+                    <span className="md-state" style={{ color: "var(--" + color(p) + ")" }}>
+                      <i />
+                      {p.label}
+                    </span>
                   </button>
                 ))}
-                <button className="act" onClick={() => inspect(b.room)}>
-                  Manage crew <Icon name="next" size={13} />
-                </button>
-              </div>
+                <div className="md-actions">
+                  {addAgent && (
+                    <button className="md-link" onClick={() => addAgent(b)}>
+                      <Icon name="plus" size={13} /> Add agent
+                    </button>
+                  )}
+                  <button className="md-link quiet" onClick={() => inspect(b.room)}>
+                    Manage crew <Icon name="next" size={12} />
+                  </button>
+                </div>
+              </section>
             ))}
           {side === "Decisions" &&
             (!decisions.length ? (
               <small>You’re all caught up.</small>
             ) : (
               decisions.map(({ branch, type, title }, i) => (
-                <button className="listitem" key={i} onClick={() => inspect(branch.room)}>
-                  <Icon name="lock" />
-                  <span className="grow">
-                    {title}
+                <button className="md-decision" key={i} onClick={() => inspect(branch.room)}>
+                  <Icon name="Decisions" size={16} />
+                  <span className="md-grow">
+                    <strong>{title}</strong>
                     <small>
                       {type} · {branch.room.goal}
                     </small>
                   </span>
-                  <Icon name="next" />
+                  <span className="md-review">Review</span>
                 </button>
               ))
             ))}
@@ -195,20 +290,22 @@ export function WorkspaceDock({
               {list.map(
                 (b) =>
                   b.room.brief && (
-                    <button className="listitem" key={b.key} onClick={() => brief(b)}>
-                      <Icon name="Files" />
-                      <span>
-                        MISSION.md<small>{b.room.goal}</small>
+                    <button className="md-row" key={b.key} onClick={() => brief(b)}>
+                      <Icon name="Files" size={16} />
+                      <span className="md-grow">
+                        <strong>MISSION.md</strong>
+                        <small>{b.room.goal}</small>
                       </span>
                     </button>
                   ),
               )}
-              <small>Paths reported by agents</small>
+              <small className="md-label">Paths reported by agents</small>
               {!files.length && <small>No files reported yet.</small>}
               {files.map(({ b, path, id }, i) => (
-                <button className="listitem" key={i} onClick={() => inspect(b.room)}>
-                  <span>
-                    {path}
+                <button className="md-row" key={i} onClick={() => inspect(b.room)}>
+                  <Face id={id} size={18} />
+                  <span className="md-grow">
+                    <span className="md-path">{path}</span>
                     <small>
                       {b.room.goal} · {agentName(b.room, id)}
                     </small>
@@ -219,21 +316,25 @@ export function WorkspaceDock({
           )}
           {side === "Activity" &&
             list.map((b) => (
-              <div key={b.key} className="stack s">
-                <button className="textlink" onClick={() => select(b)}>
-                  {b.room.goal}
+              <section key={b.key} className="md-group">
+                <button className="md-crewlink" onClick={() => select(b)}>
+                  {b.name}
                 </button>
                 {b.people.map((p) => (
-                  <div className="orbrow" key={p.id}>
-                    <Face id={p.id} size={17} />
-                    {p.name}
-                    <small className="ml">{p.label}</small>
+                  <div className="md-row static" key={p.id}>
+                    <Face id={p.id} size={18} />
+                    <strong className="cut md-grow">{p.name}</strong>
+                    <span className="md-state" style={{ color: "var(--" + color(p) + ")" }}>
+                      <i />
+                      {p.label}
+                    </span>
                   </div>
                 ))}
-              </div>
+              </section>
             ))}
           {(side === "Chat" || side === "Activity") && (
-            <Feed
+            <Lines
+              crews={list.length > 1}
               events={
                 side === "Chat"
                   ? feed
@@ -245,29 +346,25 @@ export function WorkspaceDock({
             />
           )}
         </div>
-        {side === "Chat" &&
-          focus &&
-          (!enabled ? (
-            <small>{focus.room.paused ? "Sharing paused" : "No connected chat recipients"}</small>
-          ) : !to ? (
-            <small>
-              {changed
-                ? "Recipients changed. Choose who should receive your message."
-                : "Sub-crews share the parent’s chat. Choose a member to write privately."}
-            </small>
-          ) : (
-            <form
-              className="compose"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!busy && text.trim() && (await post(focus.room, { action: "message", target: to, text })))
-                  edit((d) => ({ ...d, [draftKey]: "" }));
-              }}
-            >
+        {side === "Chat" && (
+          <form
+            className="md-compose"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!writing || !focus || !to || busy || issue || !text.trim()) return;
+              const sent = text;
+              if (
+                (await post(focus.room, { action: "message", target: to, text: sent })) &&
+                memory.drafts[draftKey] === sent
+              )
+                edit({ ...memory.drafts, [draftKey]: "" });
+            }}
+          >
+            {writing && focus && to ? (
               <textarea
                 key={draftKey}
                 aria-label="Message"
-                placeholder={"Message " + chatLabel(focus.room, to) + "…"}
+                placeholder={to === "both" ? "Message the crew…" : "Message " + agentName(focus.room, to) + "…"}
                 disabled={busy}
                 value={text}
                 onChange={(e) => {
@@ -275,19 +372,70 @@ export function WorkspaceDock({
                   edit({ ...drafts, [draftKey]: e.target.value });
                 }}
               />
-              <div className="spread">
-                <small>{to === "both" || isApp(to) ? "Shared with crew" : "Private message"}</small>
-                <button
-                  type="submit"
-                  aria-label="Send message"
-                  className="act primary"
-                  disabled={busy || !text.trim()}
+            ) : (
+              focus && (
+                <small className="md-note" role="status">
+                  {note}
+                </small>
+              )
+            )}
+            {writing && issue && (
+              <small role="alert" style={{ color: "var(--amber)" }}>
+                {issue}
+              </small>
+            )}
+            <div className="md-composefoot">
+              {focus ? (
+                <select
+                  aria-label="Chat audience"
+                  value={to ?? ""}
+                  onChange={(e) => {
+                    const id = e.target.value as Recipient;
+                    const session = id ? chatKey(focus.room, id) : "";
+                    choose({ ...targets, [scope]: id ? { id, session } : {} });
+                  }}
                 >
-                  <Icon name="up" />
-                </button>
-              </div>
-            </form>
-          ))}
+                  {(focus.group || !to) && <option value="">Shared activity · read only</option>}
+                  {options.map((t) => (
+                    <option key={t} value={t}>
+                      {chatLabel(focus.room, t)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  aria-label="Choose chat"
+                  value=""
+                  onChange={(e) => select(nodes.find((n) => n.key === e.target.value)!)}
+                >
+                  <option value="" disabled>
+                    Choose a crew to write…
+                  </option>
+                  {list.map((b) => (
+                    <option key={b.key} value={b.key}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {writing && to && (
+                <>
+                  <small className="md-privacy">
+                    {to === "both" || isApp(to) ? "Shared with crew" : "Private message"}
+                  </small>
+                  <button
+                    type="submit"
+                    aria-label="Send message"
+                    className="md-send"
+                    disabled={busy || !!issue || !text.trim()}
+                  >
+                    <Icon name="up" size={15} />
+                  </button>
+                </>
+              )}
+            </div>
+          </form>
+        )}
       </div>
     </aside>
   );

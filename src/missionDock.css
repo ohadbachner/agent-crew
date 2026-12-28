@@ -1,0 +1,448 @@
+/* Right dock of the mission-control workspace. Every rule is scoped to
+   #ac-orbit #orb-dock so nothing leaks into the shell or other pages. */
+#ac-orbit #orb-dock {
+  display: flex;
+  flex-direction: column;
+  width: clamp(268px, 100%, 310px);
+  height: 100%;
+  min-height: 0;
+  align-self: stretch;
+  justify-self: end;
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.45;
+  container: rail / inline-size;
+}
+#ac-orbit #orb-dock .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+#ac-orbit #orb-dock small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--sub);
+}
+#ac-orbit #orb-dock .md-grow {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+/* Tabs */
+#ac-orbit #orb-dock .md-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 1fr 1.3fr 1fr;
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--line);
+}
+#ac-orbit #orb-dock .md-tabs button {
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 0 8px;
+  font-size: 11px;
+  font-weight: 480;
+  white-space: nowrap;
+  color: var(--sub);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  border-radius: 6px 6px 0 0;
+}
+#ac-orbit #orb-dock .md-tabs button:hover {
+  color: var(--ink);
+  background: var(--field);
+}
+#ac-orbit #orb-dock .md-tabs button[aria-pressed="true"] {
+  color: var(--blue);
+  border-bottom-color: var(--blue);
+  font-weight: 620;
+}
+#ac-orbit #orb-dock .md-tabicon {
+  position: relative;
+  display: inline-flex;
+}
+#ac-orbit #orb-dock .md-dot {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+/* Body */
+#ac-orbit #orb-dock .md-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 16px 14px 14px 16px;
+  gap: 12px;
+}
+#ac-orbit #orb-dock .md-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 22px;
+}
+#ac-orbit #orb-dock .md-title {
+  flex: 1;
+  min-width: 0;
+}
+#ac-orbit #orb-dock .md-title h2 {
+  font-size: 14.5px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+#ac-orbit #orb-dock .md-faces {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: 4px;
+}
+#ac-orbit #orb-dock .md-faces > * {
+  margin-left: -4px;
+  border-radius: 35%;
+  background: var(--paper);
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+#ac-orbit #orb-dock .md-faces small {
+  margin-left: 4px;
+  box-shadow: none;
+  background: none;
+}
+#ac-orbit #orb-dock .md-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin-right: -8px;
+  padding-right: 8px;
+}
+#ac-orbit #orb-dock .md-scroll > * {
+  flex-shrink: 0;
+}
+
+/* Rows shared by Crew, Activity and Files */
+#ac-orbit #orb-dock .md-group {
+  display: flex;
+  flex-direction: column;
+}
+#ac-orbit #orb-dock .md-crewlink {
+  align-self: flex-start;
+  justify-content: flex-start;
+  max-width: 100%;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--blue);
+  text-align: left;
+}
+#ac-orbit #orb-dock .md-crewlink:hover {
+  background: var(--field);
+}
+#ac-orbit #orb-dock .md-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  text-align: left;
+}
+#ac-orbit #orb-dock .md-row.static {
+  padding: 7px 0;
+}
+#ac-orbit #orb-dock button.md-row:hover {
+  background: var(--rail);
+}
+#ac-orbit #orb-dock .md-row strong {
+  display: block;
+  font-weight: 590;
+}
+#ac-orbit #orb-dock .md-row small {
+  display: block;
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+#ac-orbit #orb-dock .md-row > svg {
+  color: var(--sub);
+}
+#ac-orbit #orb-dock .md-path {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+#ac-orbit #orb-dock .md-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  max-width: 48%;
+  font-size: 11.5px;
+  font-weight: 560;
+  text-align: right;
+}
+#ac-orbit #orb-dock .md-state i {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+#ac-orbit #orb-dock .md-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+}
+#ac-orbit #orb-dock .md-link {
+  gap: 5px;
+  padding: 3px 4px;
+  margin-left: -4px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 590;
+  color: var(--blue);
+}
+#ac-orbit #orb-dock .md-link.quiet {
+  margin: 0 -4px 0 auto;
+  font-weight: 520;
+  color: var(--sub);
+}
+#ac-orbit #orb-dock .md-link:hover {
+  background: var(--field);
+}
+#ac-orbit #orb-dock .md-label {
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Decisions */
+#ac-orbit #orb-dock .md-decision {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--amber) 8%, var(--paper));
+  font-size: 12.5px;
+  text-align: left;
+}
+#ac-orbit #orb-dock .md-decision > svg {
+  color: var(--amber);
+}
+#ac-orbit #orb-dock .md-decision strong {
+  display: block;
+  font-weight: 590;
+  overflow-wrap: anywhere;
+}
+#ac-orbit #orb-dock .md-decision small {
+  display: block;
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+#ac-orbit #orb-dock .md-review {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--tile);
+  font-size: 11.5px;
+  font-weight: 620;
+  color: var(--amber);
+}
+
+/* Chat and activity feed */
+#ac-orbit #orb-dock .md-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#ac-orbit #orb-dock .md-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+#ac-orbit #orb-dock .md-msgbody {
+  flex: 1;
+  min-width: 0;
+}
+#ac-orbit #orb-dock .md-msghead {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+#ac-orbit #orb-dock .md-msghead strong {
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 20px;
+}
+#ac-orbit #orb-dock .md-msghead small {
+  flex: 1;
+}
+#ac-orbit #orb-dock .md-msghead time {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+#ac-orbit #orb-dock .md-msg p {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--ink) 82%, var(--sub));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#ac-orbit #orb-dock .md-msg.mine {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 7px 10px 8px;
+  border-radius: 12px 12px 3px 12px;
+  background: color-mix(in srgb, var(--blue) 11%, var(--tile));
+}
+#ac-orbit #orb-dock .md-msg.mine p {
+  color: var(--ink);
+}
+
+/* Composer */
+#ac-orbit #orb-dock .md-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 10px 10px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--tile);
+  box-shadow: 0 1px 2px #0000000a;
+}
+#ac-orbit #orb-dock .md-compose:focus-within {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+}
+#ac-orbit #orb-dock .md-compose textarea {
+  width: 100%;
+  min-height: 46px;
+  max-height: 140px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  resize: none;
+  font-size: 12.5px;
+  line-height: 1.5;
+  field-sizing: content;
+}
+#ac-orbit #orb-dock .md-note {
+  display: block;
+  padding: 2px 0 4px;
+}
+#ac-orbit #orb-dock .md-composefoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+#ac-orbit #orb-dock .md-composefoot select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 2px;
+  margin-left: -2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 590;
+  text-overflow: ellipsis;
+}
+#ac-orbit #orb-dock .md-composefoot select:hover {
+  background: var(--field);
+}
+#ac-orbit #orb-dock .md-privacy {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+#ac-orbit #orb-dock .md-send {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+}
+#ac-orbit #orb-dock .md-send:disabled {
+  background: var(--sub);
+  opacity: 0.55;
+}
+
+#ac-orbit #orb-dock :is(button, select, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+#ac-orbit #orb-dock .md-compose textarea:focus-visible {
+  outline: 0;
+}
+
+@container rail (max-width: 285px) {
+  #ac-orbit #orb-dock .md-privacy {
+    display: none;
+  }
+}
+/* Stacked shell: the dock sits under the work area and spans it. */
+@container studio (max-width: 625px) {
+  #ac-orbit #orb-dock {
+    width: 100%;
+    height: auto;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (pointer: coarse) {
+  #ac-orbit #orb-dock .md-tabs button,
+  #ac-orbit #orb-dock .md-row,
+  #ac-orbit #orb-dock .md-link {
+    min-height: 44px;
+  }
+  #ac-orbit #orb-dock .md-send {
+    width: 36px;
+    height: 36px;
+  }
+  #ac-orbit #orb-dock .md-compose textarea,
+  #ac-orbit #orb-dock .md-composefoot select {
+    font-size: 16px;
+  }
+}

@@ -19,7 +19,7 @@ export function nextConnection(room:Room,base:Choice):Choice|undefined{
   if(base!=="devin" && base!=="custom") return base;
   return ([base,base+"-2",base+"-3",base+"-4"] as App[]).find(id=>!room.links?.some(l=>l.app===id));
 }
-type Props={overview?:boolean;room:Room;send:Send;disabled:boolean;group?:Subcrew};
+type Props={expanded?:boolean;overview?:boolean;room:Room;send:Send;disabled:boolean;group?:Subcrew};
 
 function AddToGroup({room,group,send,disabled}:Props & {group:Subcrew}){
   const available=participants(room).filter(p=>!group.parts.some(part=>part.name===p.name));
@@ -51,15 +51,15 @@ function AddToGroup({room,group,send,disabled}:Props & {group:Subcrew}){
 }
 export function AddAgent(props:Props){
   const {room,disabled}=props;
-  const [open,toggle]=useState(false);
+  const [open,toggle]=useState(!!props.expanded);
   const [all,more]=useState(false);
   const [selected,select]=useState<Choice>();
   const extras=room.links?.filter(l=>l.app.includes("-")).map(l=>l.app)??[];
   const first:Choice[]=["codex","claude","antigravity","devin","grokbot"];
   const visible=all ? [...catalog,...extras,...(room.links?.some(l=>l.app==="custom")?["custom" as const]:[])] : first;
   return <section className="rm-add">
-    <div className="rm-add-actions"><strong>{props.overview ? [...room.members.map(m=>agentName(room,seat(m))),...(room.links??[]).map(l=>agentName(room,l.app))].join(" · ")||"Agents":"Agents"}</strong><button type="button" className="personal-link" aria-expanded={open} disabled={disabled}
-      onClick={()=>{toggle(!open);select(undefined)}}>{open?"Close":"＋ Add agent"}</button></div>
+    {!props.expanded && <div className="rm-add-actions"><strong>{props.overview ? [...room.members.map(m=>agentName(room,seat(m))),...(room.links??[]).map(l=>agentName(room,l.app))].join(" · ")||"Agents":"Agents"}</strong><button type="button" className="personal-link" aria-expanded={open} disabled={disabled}
+      onClick={()=>{toggle(!open);select(undefined)}}>{open?"Close":"＋ Add agent"}</button></div>}
     {open && <div className="rm-add-panel">
       {props.group && <AddToGroup {...props} group={props.group}/>}
       {selected ? <>

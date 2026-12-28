@@ -135,3 +135,44 @@ test("reviews, active work and linked chats stay bound to the correct room", () 
   assert.equal(model.jobs(nodes).filter((j) => j.owner === "claude").length, 1);
   assert.equal(model.jobs([nodes[1]]).length, 1);
 });
+
+test("focused dashboard binds the headline and roster to the selected room only", async () => {
+  const a = fixture("a"), b = fixture("b");
+  a.goal = "Market";
+  b.goal = "Release";
+  b.plan = {outcome:"Ship after review", roles:{claude:{role:"Review copy"}}};
+  b.pipeline = {state:"active",task:7,title:"Check the sidebar",people:[],steps:[]};
+  const html = renderToStaticMarkup(createElement(Workspace, {rooms:[a,b],selectedId:b.id,agents:[]}));
+  assert.match(html, /<h1>Check the sidebar<\/h1>/);
+  assert.match(html, /Who’s doing what/);
+  assert.match(html, /Review copy/);
+  assert.equal((html.match(/class="mc-person"/g) || []).length,2);
+  assert.match(html,/aria-label="New mission"/);
+  assert.match(html,/aria-label="Toggle crew sidebar"/);
+});
+
+test("sub-crews use their own goal and assignments, and old tasks stay out of the active mission", async () => {
+  const {missionGoal,responsibility} = await server.ssrLoadModule("/src/missionSummary.ts");
+  const room=fixture("a");
+  room.plan={outcome:"Release safely"};
+  room.members[0].task="Previous task";
+  room.team={state:"finished",parts:[{name:"codex",done:true}]};
+  room.pipeline={state:"active",title:"Check crew switching",steps:[{step:"review",state:"active",by:"claude"}],people:[{name:"claude"}]};
+  const [root, group]=tree([room]);
+  assert.equal(missionGoal(room), "Check crew switching");
+  assert.equal(missionGoal(room,group.group),"Check a1");
+  assert.equal(responsibility(group,group.people[0]),"Read");
+  assert.equal(responsibility(root,root.people.find(p=>p.id==="claude")),"Review");
+  assert.doesNotMatch(responsibility(root,root.people.find(p=>p.id==="codex")),/Previous/);
+  room.pipeline.state="finished";
+  assert.equal(missionGoal(room),"Release safely");
+});
+
+test("flow positions give each named seat a separate location", async () => {
+  const {flowPositions}=await server.ssrLoadModule("/src/missionSummary.ts");
+  for (let count=1;count<=5;count++) {
+    const points=flowPositions(count);
+    assert.equal(new Set(points.map(p=>p.join())).size,count);
+    assert(points.flat().every(n=>n>0 && n<100));
+  }
+});

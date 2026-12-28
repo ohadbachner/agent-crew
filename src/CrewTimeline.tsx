@@ -70,7 +70,9 @@ export function CrewTimeline({ room, agents, scope }: { room: Room; agents: Agen
     start = now - span;
   const rows = scope?.people ?? activityRows(room, agents, []);
   const busy = rows.filter((r) => r.tone === "working").length;
-  if (!rows.length || room.paused) return null;
+  if (!rows.length || room.paused) return scope
+    ? <div className="empty">{room.paused ? "Timeline paused" : "No agents in this view"}</div>
+    : null;
   return (
     <section className="crew-time" aria-label="Activity timeline">
       <header>

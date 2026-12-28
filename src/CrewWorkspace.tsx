@@ -1,3 +1,8 @@
+import { MissionHome } from "./MissionHome";
+import { AddAgent } from "./AddAgent";
+import { DailyReport } from "./DailyReport";
+import { PlanEditor } from "./RoomPlan";
+import { participants } from "./Subcrews";
 import { CrewTimeline } from "./CrewTimeline";
 import { CanvasAssignment } from "./CanvasAssignment";
 import { WorkspaceDates } from "./WorkspaceDates";
@@ -34,8 +39,9 @@ import { MissionBrief } from "./MissionBrief";
 import { StartWork } from "./RoomStart";
 import { linkedTargets } from "./linkedWork";
 import { Reviews, usePendingApprovals } from "./Reviews";
-import mark from "../src-tauri/icons/64x64.png";
+import mark from "../website/assets/mark.svg";
 import "./crewWorkspace.css";
+import "./missionControl.css";
 
 const tabs = [
   "Home",
@@ -50,8 +56,11 @@ const tabs = [
   "Panel",
   "Settings",
 ] as const;
-type Page = (typeof tabs)[number];
+const more = ["Agents", "Projects", "Timeline", "Conflicts", "Daily report"] as const;
+type Page = (typeof tabs)[number] | (typeof more)[number];
 type Props = {
+  selectedId?: string;
+  selectRoom?: (id: string) => void;
   suspended?: boolean;
   rooms: Room[];
   agents: Agent[];
@@ -63,7 +72,14 @@ type Props = {
   onLinear?: () => void;
   onUpdates?: () => void;
 };
-type Dialog = { draft?:string; destination?: number; type: "assign" | "start" | "groups" | "brief" | "pick"; key: string; stamp: string; person?: AgentId };
+type Dialog = {
+  draft?: string;
+  destination?: number;
+  type: "add" | "plan" | "assign" | "start" | "groups" | "brief" | "pick";
+  key: string;
+  stamp: string;
+  person?: AgentId;
+};
 function stamp(b: Branch) {
   return JSON.stringify([panelAudience(b.room), b.group?.revision, linkedTargets(b.room)]);
 }
@@ -95,7 +111,9 @@ function Modal({ title, close, children }: { title: string; close: () => void; c
 }
 const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
 const tone = (state: Job["state"]) =>
-  ({ Running: "blue", Done: "green", Planned: "violet", Paused: "amber", Failed: "red", Waiting: "sub" })[state];
+  ({ Running: "blue", Done: "green", Planned: "violet", Paused: "amber", Failed: "red", Waiting: "sub" })[
+    state
+  ];
 function Meter({ items }: { items: Job[] }) {
   const done = items.filter((j) => j.state === "Done").length;
   return (
@@ -109,6 +127,8 @@ function Meter({ items }: { items: Job[] }) {
 }
 
 export function CrewWorkspace({
+  selectedId,
+  selectRoom,
   suspended,
   rooms,
   agents,
@@ -122,10 +142,23 @@ export function CrewWorkspace({
 }: Props) {
   const [page, tab] = useState<Page>("Home");
   const [side, show] = useState<Side>("Chat");
-  const [left, l] = useState(true),
-    [right, r] = useState(true);
+  const [left, l] = useState(() => typeof window === "undefined" || window.innerWidth > 820),
+    [right, r] = useState(() => typeof window === "undefined" || window.innerWidth > 660);
   const [closed, fold] = useState<string[]>([]);
-  const [key, select] = useState("");
+  const [key, select] = useState(() => {
+    const initial = rooms.find((room) => room.id === selectedId);
+    return initial ? branchId(initial) : "";
+  });
+  const previousId = useRef(selectedId);
+  useEffect(() => {
+    if (previousId.current === selectedId) return;
+    previousId.current = selectedId;
+    const next = rooms.find((room) => room.id === selectedId);
+    if (next) {
+      select(branchId(next));
+      search("");
+    }
+  }, [selectedId, rooms]);
   const [board, boardMode] = useState(false);
   const [query, search] = useState("");
   const [dialog, open] = useState<Dialog>();
@@ -145,13 +178,20 @@ export function CrewWorkspace({
   const feed = sharedFeed(nodes);
   const runs = feed
     .filter(({ entry: e }) =>
-      ["work", "linked_work", "task", "assign", "update", "linked_update", "handoff", "review"].includes(e.kind),
+      ["work", "linked_work", "task", "assign", "update", "linked_update", "handoff", "review"].includes(
+        e.kind,
+      ),
     )
     .reverse();
   const active = items.filter((j) => j.state === "Running");
   const people = list.flatMap((b) => b.people.map((person) => ({ b, person })));
   const kids = (id: string) => branches.filter((b) => b.parent === id);
   const pick = (b?: Branch) => {
+    if (b && selectRoom) {
+      previousId.current = b.room.id;
+      selectRoom(b.room.id);
+    }
+    if (window.innerWidth <= 820) l(false);
     select(b?.key ?? "");
     search("");
     fold((c) => c.filter((id) => !lineage(branches, b?.key ?? "").some((n) => n.key === id)));
@@ -165,7 +205,8 @@ export function CrewWorkspace({
     if (!writeLocal(layoutKey, next)) fail("Couldn’t save the layout on this Mac.");
   };
   const post: Post = async (room, action) => {
-    if (suspended || lock.current || room.paused || !rooms.includes(room)) return false;
+    if (suspended || lock.current || (room.paused && action.action !== "resume") || !rooms.includes(room))
+      return false;
     lock.current = true;
     setBusy(true);
     fail("");
@@ -190,7 +231,7 @@ export function CrewWorkspace({
       fail("");
     }
   };
-  const launch = (b?: Branch, person?: AgentId, draft?:string) => {
+  const launch = (b?: Branch, person?: AgentId, draft?: string) => {
     if (!b) {
       if (!rooms.length) newRoom();
       else open({ type: "pick", key: "", stamp: "" });
@@ -213,11 +254,22 @@ export function CrewWorkspace({
     }
     open({ type: "start", key: b.key, stamp: stamp(b), person, draft });
   };
-  function edit(b: Branch, type: "groups" | "brief") {
+  function edit(b: Branch, type: "groups" | "brief" | "add" | "plan") {
     fail("");
     open({ type, key: b.key, stamp: stamp(b) });
   }
-  const feature = decisions[0]?.branch ?? active[0]?.branch ?? focus ?? nodes.find((b) => !b.parent);
+  const addAgent = (b: Branch) => {
+    if (b.room.paused || b.room.setup || b.room.invitation) inspect(b.room);
+    else edit(b, "add");
+  };
+  const assign = (b: Branch, person: AgentId, destination?: number) => {
+    if (b.room.paused || b.group?.done || !participants(b.room).some((p) => p.name === person)) {
+      inspect(b.room);
+      return;
+    }
+    fail("");
+    open({ type: "assign", key: b.key, stamp: stamp(b), person, destination });
+  };
   const subtitle = focus?.group
     ? focus.room.goal + " · " + count(people.length, "agent")
     : count(nodes.filter((b) => !b.group).length, "crew") +
@@ -228,7 +280,14 @@ export function CrewWorkspace({
   const menu = (pages: readonly Page[]) => (
     <div className="menu">
       {pages.map((p) => (
-        <button key={p} onClick={() => tab(p)} aria-pressed={page === p}>
+        <button
+          key={p}
+          onClick={() => {
+            tab(p);
+            if (window.innerWidth <= 820) l(false);
+          }}
+          aria-pressed={page === p}
+        >
           <Icon name={p} />
           {p}
           {p === "Inbox" && !!inboxCount && <span className="counter">{inboxCount}</span>}
@@ -296,6 +355,7 @@ export function CrewWorkspace({
       <button
         key={j.key}
         className="listitem"
+        title={j.title}
         onClick={() => {
           if (j.branch.group) {
             visit(j.branch);
@@ -314,7 +374,8 @@ export function CrewWorkspace({
           <strong>{j.title}</strong>
           <small>
             {j.branch.group && j.branch.room.goal + " › "}
-            {j.branch.name} · {j.owner ? agentName(j.branch.room, j.owner) : "Sub-crew plan"}
+            {!focus && j.branch.name + " · "}
+            {j.owner ? agentName(j.branch.room, j.owner) : "Sub-crew plan"}
             {layout.dates[j.key] && " · " + layout.dates[j.key]}
           </small>
           {layout.prerequisites[j.key] && (
@@ -334,6 +395,30 @@ export function CrewWorkspace({
   function body() {
     switch (page) {
       case "Home":
+        if (focus)
+          return (
+            <>
+              <MissionHome
+                branch={focus}
+                agents={agents}
+                busy={busy}
+                canvas={() => tab("Canvas")}
+                decision={decisions.find((d) => d.branch.room === focus.room)}
+                review={() => tab("Inbox")}
+                add={() => addAgent(focus)}
+                edit={() => edit(focus, focus.group ? "groups" : "plan")}
+                manage={() => inspect(focus.room)}
+                assign={(row) => assign(focus, row.id)}
+                toggle={() => void post(focus.room, { action: focus.room.paused ? "resume" : "pause" })}
+              />
+              {!!kids(key).length && (
+                <section>
+                  <h3>Sub-crews</h3>
+                  {kids(key).map(row)}
+                </section>
+              )}
+            </>
+          );
         return (
           <>
             <div className="stats">
@@ -350,56 +435,6 @@ export function CrewWorkspace({
                 </button>
               ))}
             </div>
-            {feature && (
-              <section className="featured paper">
-                <div className="spread">
-                  <div className="stack grow">
-                    <small>{feature.group ? feature.room.goal : "Crew activity"}</small>
-                    <h2>{feature.name}</h2>
-                  </div>
-                  <button
-                    className="act"
-                    onClick={() => {
-                      if (decisions.length) inspect(feature.room);
-                      else {
-                        pick(feature);
-                        show("Activity");
-                        r(true);
-                      }
-                    }}
-                  >
-                    {decisions.length ? "Review" : "View activity"} <Icon name="arrow" />
-                  </button>
-                </div>
-                <div className="route">
-                  {feature.people.map((p) => (
-                    <button key={p.id} onClick={() => visit(feature)}>
-                      <span className="logo" style={{ borderColor: "var(--" + color(p) + ")" }}>
-                        <Face id={p.id} size={27} />
-                      </span>
-                      <strong>{p.name}</strong>
-                      <small style={{ color: "var(--" + color(p) + ")" }}>{p.label}</small>
-                    </button>
-                  ))}
-                </div>
-                <div className="foot spread">
-                  <span>
-                    {feature.room.paused
-                      ? "Sharing paused"
-                      : (feature.group?.goal ?? count(feature.people.length, "agent"))}
-                  </span>
-                  <button
-                    className="textlink"
-                    onClick={() => {
-                      pick(feature);
-                      tab("Canvas");
-                    }}
-                  >
-                    View canvas <Icon name="arrow" size={13} />
-                  </button>
-                </div>
-              </section>
-            )}
             <section>
               <div className="spread">
                 <h3>{focus ? "Sub-crews" : "Crews"}</h3>
@@ -430,7 +465,7 @@ export function CrewWorkspace({
         return (
           <>
             <div className="spread">
-              <small>Organize on this Mac. Each crew keeps its own members and permissions.</small>
+              <small>Local hierarchy</small>
               <button className="act" onClick={newRoom}>
                 + New crew
               </button>
@@ -475,11 +510,14 @@ export function CrewWorkspace({
         );
       case "Canvas":
         return nodes.length ? (
-          <WorkspaceCanvas nodes={nodes} jobs={items} layout={layout} save={save} visit={visit}
-            assign={(b,person,destination)=>{
-              fail("");
-              open({type:"assign",key:b.key,stamp:stamp(b),person,destination});
-            }} />
+          <WorkspaceCanvas
+            nodes={nodes}
+            jobs={items}
+            layout={layout}
+            save={save}
+            visit={visit}
+            assign={assign}
+          />
         ) : (
           empty("Add a crew to map its work.")
         );
@@ -582,11 +620,21 @@ export function CrewWorkspace({
                 }}
               />
             )}
+            {focus && !focus.group && (
+              <div className="native">
+                <RoomPipeline
+                  room={focus.room}
+                  disabled={busy || focus.room.paused}
+                  openEntry={() => inspect(focus.room)}
+                  post={(action) => post(focus.room, action)}
+                />
+              </div>
+            )}
             <h3>Shared milestones</h3>
             {list.map((b) => (
               <div key={b.key} className="blk">
                 <div className="spread">
-                  <h3>{b.room.goal}</h3>
+                  <h3>{b.name}</h3>
                   {b.room.brief && (
                     <button className="act" onClick={() => edit(b, "brief")}>
                       Shared roadmap
@@ -644,9 +692,11 @@ export function CrewWorkspace({
       case "Runs":
         return (
           <>
-            {list.map(b=><div className="native" key={b.key}>
-              <CrewTimeline room={b.room} agents={agents} scope={b}/>
-            </div>)}
+            {list.map((b) => (
+              <div className="native" key={b.key}>
+                <CrewTimeline room={b.room} agents={agents} scope={b} />
+              </div>
+            ))}
             {active.map(job)}
             {list
               .filter((b) => !b.group && (b.room.pipeline || b.room.plan))
@@ -702,6 +752,71 @@ export function CrewWorkspace({
             ))}
           </>
         );
+      case "Agents":
+        return people.length ? (
+          <div>
+            {people.map(({ b, person: p }) => (
+              <button key={b.key + p.id} className="listitem" onClick={() => assign(b, p.id)}>
+                <Face id={p.id} />
+                <span className="grow">
+                  <strong>{p.name}</strong>
+                  <small>{b.name}</small>
+                </span>
+                <span style={{ color: "var(--" + color(p) + ")" }}>{p.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          empty("No agents in this view.")
+        );
+      case "Projects":
+        return !list.length
+          ? empty("No projects yet.")
+          : list.map((b) => (
+              <button key={b.key} className="listitem" onClick={() => inspect(b.room)}>
+                <Icon name="Files" />
+                <span className="grow">
+                  <strong>{b.name}</strong>
+                  <small>
+                    {b.room.project ||
+                      b.room.members[0]?.cwd ||
+                      b.room.links?.find((l) => l.automatic)?.automatic ||
+                      "No folder selected"}
+                  </small>
+                </span>
+                <Icon name="next" />
+              </button>
+            ));
+      case "Timeline":
+        return !list.length
+          ? empty("No crews yet.")
+          : list.map((b) => (
+              <div className="native" key={b.key}>
+                {!focus && <h3>{b.name}</h3>}
+                <CrewTimeline room={b.room} agents={agents} scope={b} />
+              </div>
+            ));
+      case "Conflicts": {
+        const conflicts = decisions.filter((d) => d.type === "File conflict");
+        return conflicts.length
+          ? conflicts.map((d) => (
+              <button key={d.branch.key + d.title} className="listitem" onClick={() => inspect(d.branch.room)}>
+                <Icon name="warn" />
+                <span className="grow">
+                  <strong>{d.title}</strong>
+                  <small>{d.branch.name}</small>
+                </span>
+                Review
+              </button>
+            ))
+          : empty("No file conflicts in this view.");
+      }
+      case "Daily report":
+        return (
+          <div className="native">
+            <DailyReport onClose={() => tab("Home")} />
+          </div>
+        );
       case "Apps":
         return (
           <div className="native personal settings">
@@ -709,10 +824,18 @@ export function CrewWorkspace({
           </div>
         );
       case "Panel":
-        return <PanelControls />;
+        return <PanelControls branch={focus} />;
       case "Settings":
         return (
           <div className="native">
+            <div className="mc-shortcuts">
+              {more.map((name) => (
+                <button key={name} onClick={() => tab(name)}>
+                  {name}
+                  <Icon name="next" />
+                </button>
+              ))}
+            </div>
             <Settings onClose={() => tab("Home")} onUpdates={onUpdates ?? dashboard} onLinear={onLinear} />
           </div>
         );
@@ -721,38 +844,91 @@ export function CrewWorkspace({
   return (
     <>
       <div id="ac-orbit">
-        <div id="orb-top" data-tauri-drag-region>
-          <div className="brand" data-tauri-drag-region>
-            <img src={mark} width={27} alt="" />
-            Agent Crew
-          </div>
-          <button className="ico" aria-label="Toggle navigation" aria-pressed={left} onClick={() => l(!left)}>
-            <Icon name="left" />
-          </button>
-          <div className="crumb flex">
-            <button onClick={() => pick()}>All crews</button>
-            {lineage(branches, key).map((b) => (
-              <button key={b.key} title={b.name} onClick={() => pick(b)}>
-                <Icon name="next" size={12} />
-                <span className="cut">{b.name}</span>
-              </button>
-            ))}
-          </div>
-          <button className="act primary" onClick={() => launch(focus)}>
-            <Icon name="plus" size={14} />
-            {focus?.group && (focus.group.done || !focus.group.parts.length) ? "Responsibilities" : "Mission"}
-          </button>
-          <button className="ico" aria-label="Toggle crew sidebar" aria-pressed={right} onClick={() => r(!right)}>
-            <Icon name="Panel" />
-          </button>
-        </div>
         {(warning || error) && (
           <div role="alert" className="soft">
             {warning} {error} {error && <button onClick={() => fail("")}>Dismiss</button>}
           </div>
         )}
         <div className={"layout" + (!left ? " lhide" : "") + (!right ? " rhide" : "")}>
+          <div id="orb-top" data-tauri-drag-region>
+            <button
+              className="ico"
+              aria-label="Toggle navigation"
+              aria-pressed={left}
+              onClick={() => {
+                l(!left);
+                if (window.innerWidth <= 660) r(false);
+              }}
+            >
+              <Icon name="left" />
+            </button>
+            <div className="mc-select mc-page">
+              <select
+                style={{ width: page.length + 5 + "ch" }}
+                aria-label="Page"
+                value={page}
+                onChange={(e) => tab(e.target.value as Page)}
+              >
+                {tabs.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+                <optgroup label="More">
+                  {more.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </optgroup>
+              </select>
+              <Icon name="down" size={12} />
+            </div>
+            <span className="muted">/</span>
+            <div className="mc-select mc-crew">
+              <select
+                aria-label="Crew scope"
+                value={key}
+                title={focus?.name ?? "All crews"}
+                onChange={(e) => pick(branches.find((b) => b.key === e.target.value))}
+              >
+                <option value="">All crews</option>
+                {branches.map((b) => (
+                  <option key={b.key} value={b.key}>
+                    {lineage(branches, b.key)
+                      .map((c) => c.name)
+                      .join(" › ")}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" size={13} />
+            </div>
+            <button
+              className="act primary"
+              aria-label={
+                focus?.group && (focus.group.done || !focus.group.parts.length)
+                  ? "View responsibilities"
+                  : "New mission"
+              }
+              onClick={() => launch(focus)}
+            >
+              <Icon name="plus" size={14} />
+              {focus?.group && (focus.group.done || !focus.group.parts.length) ? "Plan" : "Mission"}
+            </button>
+            <button
+              className="ico"
+              aria-label="Toggle crew sidebar"
+              aria-pressed={right}
+              onClick={() => {
+                r(!right);
+                if (window.innerWidth <= 820) l(false);
+              }}
+            >
+              <Icon name="Panel" />
+            </button>
+          </div>
+          {left && <button className="mc-scrim" aria-label="Close navigation" onClick={() => l(false)} />}
           <nav id="orb-nav" aria-label="Workspace">
+            <div className="brand" data-tauri-drag-region>
+              <img src={mark} width={27} alt="" />
+              Agent Crew
+            </div>
             {menu(tabs.slice(0, 8))}
             <div className="hr" />
             <div className="labelrow spread">
@@ -775,37 +951,25 @@ export function CrewWorkspace({
                 Session dashboard ↗
               </button>
             </div>
-            <div className="treepick">
-              <select
-                aria-label="Crew scope"
-                value={key}
-                onChange={(e) => pick(branches.find((b) => b.key === e.target.value))}
-              >
-                <option value="">All crews</option>
-                {branches.map((b) => (
-                  <option value={b.key} key={b.key}>
-                    {lineage(branches, b.key)
-                      .map((c) => c.name)
-                      .join(" › ")}
-                  </option>
-                ))}
-              </select>
-            </div>
           </nav>
           <section id="orb-work" key={page + key}>
-            <div className="pagehead">
-              <div className="spread">
-                <div className="grow">
-                  <h1>{page === "Home" ? (focus?.name ?? "Workspace overview") : page}</h1>
-                  <small>{["Apps", "Settings", "Panel"].includes(page) ? "This Mac" : subtitle}</small>
+            {!(focus && page === "Home") && (
+              <div className="pagehead">
+                <div className="spread">
+                  <div className="grow">
+                    <h1>{page === "Home" ? (focus?.name ?? "Workspace overview") : page}</h1>
+                    <small>
+                      {["Apps", "Settings", "Panel", "Daily report"].includes(page) ? "This Mac" : subtitle}
+                    </small>
+                  </div>
+                  {focus && (
+                    <button className="act" onClick={() => inspect(focus.room)}>
+                      {focus.group ? "Parent crew" : "Open crew"} <Icon name="next" size={14} />
+                    </button>
+                  )}
                 </div>
-                {focus && (
-                  <button className="act" onClick={() => inspect(focus.room)}>
-                    {focus.group ? "Parent crew" : "Open crew"} <Icon name="next" size={14} />
-                  </button>
-                )}
               </div>
-            </div>
+            )}
             <div className="content">
               {key && !focus ? (
                 <div role="alert">
@@ -820,6 +984,7 @@ export function CrewWorkspace({
             </div>
           </section>
           <WorkspaceDock
+            addAgent={addAgent}
             nodes={nodes}
             focus={focus}
             side={side}
@@ -854,34 +1019,61 @@ export function CrewWorkspace({
       {!suspended &&
         dialog &&
         dialog.type !== "pick" &&
-        (!modal || (dialog.type === "assign" && dialog.stamp !== stamp(modal)) ? (
+        (!modal || (["assign", "plan"].includes(dialog.type) && dialog.stamp !== stamp(modal)) ? (
           <Modal title="Crew changed" close={close}>
             Reopen this crew to check members and tasks.
+          </Modal>
+        ) : dialog.type === "add" ? (
+          <Modal title="Add agent" close={close}>
+            <div className="mc-add">
+              <AddAgent
+                expanded
+                room={modal.room}
+                group={modal.group}
+                disabled={busy || modal.room.paused}
+                send={(action) => send(modal.room, action)}
+              />
+            </div>
+          </Modal>
+        ) : dialog.type === "plan" ? (
+          <Modal title="Edit plan" close={close}>
+            {error && <p role="alert">{error}</p>}
+            <PlanEditor
+              ids={participants(modal.room).map((p) => p.name)}
+              aliases={modal.room.aliases}
+              saved={modal.room.plan ?? undefined}
+              disabled={busy || modal.room.paused}
+              close={close}
+              save={(plan) => post(modal.room, { action: "set_plan", plan })}
+            />
           </Modal>
         ) : dialog.type === "assign" && dialog.person ? (
           <Modal title="Assignment" close={close}>
             {error && <p role="alert">{error}</p>}
-            <CanvasAssignment branch={modal} person={dialog.person} destination={dialog.destination}
-              post={post} busy={busy} close={close} launch={(text)=>launch(modal,dialog.person,text)}/>
+            <CanvasAssignment
+              branch={modal}
+              person={dialog.person}
+              destination={dialog.destination}
+              post={post}
+              busy={busy}
+              close={close}
+              launch={(text) => launch(modal, dialog.person, text)}
+            />
           </Modal>
         ) : dialog.type === "start" ? (
           <StartWork
             room={modal.room}
-            send={action=>send(modal.room,action)}
+            send={(action) => send(modal.room, action)}
             busy={busy}
             close={close}
             error={error}
             group={modal.group}
             initial={{
-              target: dialog.person
-                ? isApp(dialog.person)
-                  ? ""
-                  : dialog.person
-                : "",
+              target: dialog.person ? (isApp(dialog.person) ? "" : dialog.person) : "",
               linked: linkedTargets(modal.room).filter(([id]) => id === dialog.person),
               text: dialog.draft ?? modal.group?.parts.find((p) => p.name === dialog.person)?.task ?? "",
             }}
-            start={async action => {
+            start={async (action) => {
               if (await post(modal.room, action)) {
                 pick(modal);
                 tab("Runs");

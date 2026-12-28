@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { missionGoal, responsibility } from "./missionSummary";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { call, openRoomInDashboard } from "./api";
 import { chatKey, chatLabel, panelAudience, panelLayout, panelThread, type Row } from "./activityModel";
@@ -32,16 +33,17 @@ type Draft = { room: string; key: string; text: string };
 const targets = (room: Room): Recipient[] => ["both", ...room.members.map(seat), ...chatLinks(room).map(l=>l.app)];
 const measure = () => panelLayout(window.innerWidth,window.innerHeight);
 
-function Person({ row, click }: {row: Row; click: () => void}) {
+function Person({ row, click, task }: {row: Row; click: () => void; task?: string}) {
   const { name, id, tone, label } = row;
   return <button className="ap-person" data-tone={tone} data-lead={row.lead}
-    title={name + " · " + label} aria-label={name + ", " + label} onClick={click}>
+    title={[name,task,label].filter(Boolean).join(" · ")} aria-label={name + ", " + label} onClick={click}>
     <span className="ap-avatar" aria-hidden="true">
       {isApp(id) ? <AppName target={id} size={40} iconOnly/> : harnessLogo(providerOf(id),40)}
       <i>{tone==="done" ? "✓" : tone==="review" || tone==="warn" ? "!" : ""}</i>
     </span>
     <span className="ap-info">
       <span className="ap-name"><b>{name}</b>{row.lead && <small>Lead</small>}</span>
+      {task && <span className="ap-assignment">{task}</span>}
       {tone==="working" ? <ThinkingLoader key={label} variant="plain" size="sm" phase={0} phases={[label]}/> :
         <span className="ap-status">{label}</span>}
     </span>
@@ -322,9 +324,9 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
     <div className="ap-tree" data-led={rows[0]?.lead}>
       {!folded&&!top&&<div className="ap-summary">
         <small>{group?"Sub-crew":"Crew"} · {rows.length} {rows.length===1?"agent":"agents"}</small>
-        <p>{group?.goal || room?.plan?.outcome || room?.goal}</p>
+        <p title={room && missionGoal(room,group)}>{room && missionGoal(room,group)}</p>
       </div>}
-      {rows.map(row=><Person key={row.id} row={row} click={()=>{
+      {rows.map(row=><Person key={row.id} row={row} task={!top&&!folded&&scope?responsibility(scope,row):undefined} click={()=>{
         if (row.tone==="review") return dashboard();
         if (folded) fold();
         screen("activity"); inspect(row.id);

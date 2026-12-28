@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { missionGoal } from "./missionSummary";
 import { call } from "./api";
 import { useLocal, writeLocal } from "./personal";
 import { validDependency, type Branch, type Job, type Layout } from "./crewWorkspaceModel";
@@ -7,7 +8,7 @@ import { Face } from "./WorkspaceDock";
 import { agentName, isApp, providerOf } from "./roomTeam";
 import { apps } from "./appNames";
 
-export function PanelControls() {
+export function PanelControls({ branch }: { branch?: Branch }) {
   const follow = useLocal("agentCrew.followChat") === "true";
   const [state, set] = useState<[string, boolean]>();
   const [error, fail] = useState("");
@@ -48,10 +49,31 @@ export function PanelControls() {
           {!state ? "Mac panel unavailable" : state[1] ? "Hide panel" : "Show panel"}
         </button>
       </div>
-      <p>Attach Activity and Chat to the active window.</p>
+      {branch && (
+        <div className="mc-panel" data-edge={state?.[0]}>
+          <div>
+            <small>Selected crew</small>
+            <h3>{missionGoal(branch.room, branch.group)}</h3>
+          </div>
+          <div>
+            {branch.people.map((p) => (
+              <span key={p.id} title={p.name + " · " + p.label}>
+                <Face id={p.id} size={20} />
+                <strong className="cut">{p.name}</strong>
+                <small className="cut">{p.label}</small>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="seg">
         {["right", "top"].map((edge) => (
-          <button key={edge} disabled={!state} aria-pressed={state?.[0] === edge} onClick={() => void move(edge)}>
+          <button
+            key={edge}
+            disabled={!state}
+            aria-pressed={state?.[0] === edge}
+            onClick={() => void move(edge)}
+          >
             <Icon name="Panel" />
             {edge === "right" ? "Right side" : "Top"}
           </button>
@@ -68,10 +90,7 @@ export function PanelControls() {
         />
         Follow active chat
       </label>
-      <small>
-        Uses macOS Accessibility to match a Codex or Claude conversation to its crew. An unknown chat has no
-        selected crew.
-      </small>
+      <small>Matches Codex and Claude chats using macOS Accessibility.</small>
       {error && <p role="alert">{error}</p>}
     </div>
   );
@@ -97,7 +116,7 @@ export function WorkspaceCanvas({
   nodes: Branch[];
   jobs: Job[];
   visit: (b: Branch) => void;
-  assign: (b:Branch, person: NonNullable<Node["face"]>, destination?:number)=>void;
+  assign: (b: Branch, person: NonNullable<Node["face"]>, destination?: number) => void;
   layout: Layout;
   save: (next: Layout) => void;
 }) {
@@ -105,13 +124,30 @@ export function WorkspaceCanvas({
   const [before, choose] = useState("");
   const [drag, setDrag] = useState<{ key: string; x: number; y: number; dx: number; dy: number }>();
   const origin = useRef(false);
-  const [over,highlight] = useState("");
-  function dropTarget(n:Node,x:number,y:number) {
-    if (!n.face || mode!=="Organization" || n.branch.room.paused || n.branch.group?.done) return;
-    const element=document.elementsFromPoint(x,y).find(el=>el.hasAttribute("data-plan"));
-    return nodes.find(b=>b.key===element?.getAttribute("data-plan") && b.room.id===n.branch.room.id
-      && b.group && !b.group.done && b.key!==n.branch.key
-      && (!n.branch.group || !b.group.parts.some(p=>p.name===n.face)));
+  const canvas = useRef<HTMLDivElement>(null);
+  const [available, measure] = useState(600);
+  useEffect(() => {
+    const box = canvas.current;
+    if (!box) return;
+    const resize = new ResizeObserver(() => {
+      if (box.clientWidth) measure(box.clientWidth);
+    });
+    resize.observe(box);
+    return () => resize.disconnect();
+  }, []);
+  const [over, highlight] = useState("");
+  function dropTarget(n: Node, x: number, y: number) {
+    if (!n.face || mode !== "Organization" || n.branch.room.paused || n.branch.group?.done) return;
+    const element = document.elementsFromPoint(x, y).find((el) => el.hasAttribute("data-plan"));
+    return nodes.find(
+      (b) =>
+        b.key === element?.getAttribute("data-plan") &&
+        b.room.id === n.branch.room.id &&
+        b.group &&
+        !b.group.done &&
+        b.key !== n.branch.key &&
+        (!n.branch.group || !b.group.parts.some((p) => p.name === n.face)),
+    );
   }
   const graph: Node[] = [];
   for (const b of nodes) {
@@ -136,7 +172,14 @@ export function WorkspaceCanvas({
         });
     if (mode !== "Workflow")
       for (const p of b.people) {
-        if (mode==="Organization" && !b.group && nodes.some(g=>g.room===b.room && g.group && !g.group.done && g.people.some(m=>m.id===p.id))) continue;
+        if (
+          mode === "Organization" &&
+          !b.group &&
+          nodes.some(
+            (g) => g.room === b.room && g.group && !g.group.done && g.people.some((m) => m.id === p.id),
+          )
+        )
+          continue;
         graph.push({
           branch: b,
           id: b.key + "/seat/" + p.id,
@@ -149,30 +192,37 @@ export function WorkspaceCanvas({
                 " · " +
                 (b.room.members.find((m) => (m.name ?? m.provider) === p.id)?.files.length ?? 0) +
                 " files"
-              : mode==="Organization" ? b.group?.parts.find(v=>v.name===p.id)?.task || p.label : p.label,
+              : mode === "Organization"
+                ? b.group?.parts.find((v) => v.name === p.id)?.task || p.label
+                : p.label,
         });
       }
   }
+  // Wrap each level to the width between the two rails. Positions stay in
+  // native pixels so dragging and sub-crew hit testing use the same scale.
+  const columns = Math.max(1, Math.floor((available - 8) / 166));
   const layers: Node[][] = [];
   let rest = graph;
   while (rest.length) {
     const next = rest.filter((n) => !rest.some((r) => r.id === n.parent));
     if (!next.length) break;
-    layers.push(next);
+    for (let start = 0; start < next.length; start += columns) layers.push(next.slice(start, start + columns));
     rest = rest.filter((n) => !next.includes(n));
   }
-  const width = Math.max(420, ...layers.map((l) => l.length * 194 + 20));
-  const height = layers.length * 147 + 40;
+  const width = available;
+  const card = Math.min(182, Math.floor(width / Math.max(1, ...layers.map((layer) => layer.length))) - 16);
+  const pad = card / 2 + 6;
+  const height = layers.length * 126 + 16;
   const points = new Map<string, { x: number; y: number; key: string }>();
   layers.forEach((layer, i) =>
     layer.forEach((n, j) => {
       const key = n.id + "/" + mode;
       const [dx, dy] = layout.positions[key] ?? [0, 0];
       const x = Math.min(
-        width - 102,
-        Math.max(102, ((j + 0.5) * width) / layer.length + dx + (drag?.key === key ? drag.dx : 0)),
+        width - pad,
+        Math.max(pad, ((j + 0.5) * width) / layer.length + dx + (drag?.key === key ? drag.dx : 0)),
       );
-      const y = Math.min(height - 54, Math.max(54, 68 + 147 * i + dy + (drag?.key === key ? drag.dy : 0)));
+      const y = Math.min(height - 54, Math.max(54, 68 + 126 * i + dy + (drag?.key === key ? drag.dy : 0)));
       points.set(n.id, { x, y, key });
     }),
   );
@@ -192,7 +242,9 @@ export function WorkspaceCanvas({
             save({
               ...layout,
               positions: Object.fromEntries(
-                Object.entries(layout.positions).filter(([k]) => ![...points.values()].some((p) => p.key === k)),
+                Object.entries(layout.positions).filter(
+                  ([k]) => ![...points.values()].some((p) => p.key === k),
+                ),
               ),
             })
           }
@@ -241,7 +293,8 @@ export function WorkspaceCanvas({
               <div className="spread" key={j.key}>
                 <small>
                   {j.title} follows{" "}
-                  {jobs.find((t) => t.key === layout.prerequisites[j.key])?.title ?? "a mission outside this view"}
+                  {jobs.find((t) => t.key === layout.prerequisites[j.key])?.title ??
+                    "a mission outside this view"}
                 </small>
                 <button
                   className="textlink"
@@ -257,7 +310,8 @@ export function WorkspaceCanvas({
             ))}
         </div>
       )}
-      <div className="graphscroll paper">
+      <div className="graphscroll paper" ref={canvas}>
+        {!graph.length && <div className="empty">No missions to connect yet.</div>}
         <div style={{ width, height, position: "relative", margin: "auto" }}>
           <svg className="graphwires" width={width} height={height} aria-hidden="true">
             {graph.map((n) => {
@@ -273,20 +327,20 @@ export function WorkspaceCanvas({
             return (
               <button
                 className="node"
-                data-plan={!n.face && n.branch.group && mode==="Organization" ? n.branch.key : undefined}
-                data-over={over===n.id}
-                data-dragging={drag?.key===key}
+                data-plan={!n.face && n.branch.group && mode === "Organization" ? n.branch.key : undefined}
+                data-over={over === n.id}
+                data-dragging={drag?.key === key}
                 key={key}
-                title={n.name+" · "+n.detail}
-                style={{ left: x, top: y }}
+                title={n.name + " · " + n.detail}
+                style={{ left: x, top: y, width: card }}
                 onClick={(e) => {
-                  if (!origin.current || e.detail===0) {
-                    if (mode==="Organization" && n.face) assign(n.branch,n.face);
+                  if (!origin.current || e.detail === 0) {
+                    if (mode === "Organization" && n.face) assign(n.branch, n.face);
                     else visit(n.branch);
                   }
                   origin.current = false;
                 }}
-                onDragStart={e=>e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
                 onPointerDown={(e) => {
                   origin.current = false;
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -297,22 +351,28 @@ export function WorkspaceCanvas({
                     const dx = e.clientX - drag.x,
                       dy = e.clientY - drag.y;
                     if (Math.abs(dx) + Math.abs(dy) > 4) origin.current = true;
-                    highlight(dropTarget(n,e.clientX,e.clientY)?.key ?? "");
+                    highlight(dropTarget(n, e.clientX, e.clientY)?.key ?? "");
                     setDrag({ ...drag, dx, dy });
                   }
                 }}
-                onPointerCancel={() => {setDrag(undefined);highlight("")}}
+                onPointerCancel={() => {
+                  setDrag(undefined);
+                  highlight("");
+                }}
                 onPointerUp={(e) => {
                   highlight("");
                   if (drag?.key === key && origin.current) {
-                    const dest=dropTarget(n,e.clientX,e.clientY);
+                    const dest = dropTarget(n, e.clientX, e.clientY);
                     if (dest?.group && n.face) {
                       setDrag(undefined);
-                      assign(n.branch,n.face,dest.group.id);
+                      assign(n.branch, n.face, dest.group.id);
                       return;
                     }
                     const [dx, dy] = layout.positions[key] ?? [0, 0];
-                    save({ ...layout, positions: { ...layout.positions, [key]: [dx + drag.dx, dy + drag.dy] } });
+                    save({
+                      ...layout,
+                      positions: { ...layout.positions, [key]: [dx + drag.dx, dy + drag.dy] },
+                    });
                   }
                   setDrag(undefined);
                 }}
@@ -331,7 +391,9 @@ export function WorkspaceCanvas({
           })}
         </div>
       </div>
-      {mode==="Organization" && <small>Click an agent or drag them onto a sub-crew.</small>}
+      {mode === "Organization" && nodes.some((b) => b.group && !b.room.paused && !b.group.done) && (
+        <small>Drag an agent to a sub-crew to review the move.</small>
+      )}
     </>
   );
 }

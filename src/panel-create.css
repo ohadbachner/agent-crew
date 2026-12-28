@@ -82,3 +82,5 @@
 .pc-create details[open] .rm-names {margin-top:6px; gap:6px}
 .pc-create details .rm-names legend {display:none}
 .pc-create input {scroll-margin-block:28px 66px}
+.ap-assignment {display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ap-summary p {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;font-weight:550}

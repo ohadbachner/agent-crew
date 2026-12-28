@@ -1086,7 +1086,7 @@ export function Rooms({ agents, scannedAt, close, requestedRoom, onRoomChange, d
   const workspace = dashboard && data;
   return <>
   {workspace && <div hidden={detail||offline} inert={detail||offline} className="workspace-host">
-    <CrewWorkspace suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
+    <CrewWorkspace selectedId={id || selected?.id} selectRoom={open} suspended={detail||offline} rooms={data.rooms} agents={recentAgents} warning={data.storageWarning}
       send={sendTo} newRoom={()=>{setCreating(true); showDetail(true);}}
       inspect={room=>{open(room.id); showDetail(true);}} dashboard={close}
       onUpdates={onUpdates} onLinear={onLinear}/>
