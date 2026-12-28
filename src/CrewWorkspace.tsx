@@ -1,5 +1,6 @@
 import { MissionRecord } from "./Coordination";
 import { Manage } from "./Manage";
+import { missionGoal } from "./missionSummary";
 import { MissionHome } from "./MissionHome";
 import { AddAgent } from "./AddAgent";
 import { DailyReport } from "./DailyReport";
@@ -45,21 +46,13 @@ import mark from "../website/assets/mark.svg";
 import "./crewWorkspace.css";
 import "./missionControl.css";
 
-const tabs = [
-  "Home",
-  "Crews",
-  "Canvas",
-  "Missions",
-  "Roadmap",
-  "Inbox",
-  "Runs",
-  "Insights",
-  "Apps",
-  "Panel",
-  "Settings",
-] as const;
+const globalPages = ["Home", "Crews"] as const;
+const views = ["Canvas", "Missions", "Roadmap", "Inbox", "Runs", "Insights"] as const;
+const crewPages = ["Overview", ...views, "Manage"] as const;
+const utilities = ["Apps", "Panel", "Settings"] as const;
+const tabs = [...globalPages, ...views, ...utilities] as const;
 const more = ["Manage", "Agents", "Projects", "Timeline", "Conflicts", "Daily report"] as const;
-type Page = (typeof tabs)[number] | (typeof more)[number];
+type Page = "Overview" | (typeof tabs)[number] | (typeof more)[number];
 type Props = {
   created?: string;
   selectedId?: string;
@@ -146,7 +139,7 @@ export function CrewWorkspace({
   onLinear,
   onUpdates,
 }: Props) {
-  const [page, tab] = useState<Page>("Home");
+  const [page, setPage] = useState<Page>(selectedId ? "Overview" : "Home");
   const [prior, remember] = useState<Page>("Home");
   const [expanded, expand] = useState<{key:string; id:AgentId}>();
   const [side, show] = useState<Side>("Chat");
@@ -159,20 +152,24 @@ export function CrewWorkspace({
   });
   const previousId = useRef(selectedId);
   useEffect(() => {
-    if (!created) return;
-    remember("Home");
-    tab("Manage");
-    open(undefined);
-  }, [created]);
-  useEffect(() => {
     if (previousId.current === selectedId) return;
     previousId.current = selectedId;
     const next = rooms.find((room) => room.id === selectedId);
     if (next) {
       select(branchId(next));
       search("");
+      setPage("Overview");
+    } else if (!selectedId) {
+      select("");
+      setPage("Home");
     }
   }, [selectedId, rooms]);
+  useEffect(() => {
+    if (!created) return;
+    remember("Overview");
+    setPage("Manage");
+    open(undefined);
+  }, [created]);
   const [board, boardMode] = useState(false);
   const [query, search] = useState("");
   const [dialog, open] = useState<Dialog>();
@@ -201,20 +198,27 @@ export function CrewWorkspace({
   const people = list.flatMap((b) => b.people.map((person) => ({ b, person })));
   const kids = (id: string) => branches.filter((b) => b.parent === id);
   const pick = (b?: Branch) => {
-    if (b && selectRoom) {
-      previousId.current = b.room.id;
-      selectRoom(b.room.id);
-    }
+    previousId.current = b?.room.id ?? "";
+    selectRoom?.(previousId.current);
+    setPage((current) => {
+      if (!b) return current === "Overview" || current === "Manage" ? "Home" : current;
+      return crewPages.some((p) => p === current) ? current : "Overview";
+    });
     if (window.innerWidth <= 820) l(false);
     select(b?.key ?? "");
     search("");
     fold((c) => c.filter((id) => !lineage(branches, b?.key ?? "").some((n) => n.key === id)));
   };
+  function tab(next: Page) {
+    if (next === "Home" || next === "Crews") pick();
+    if (next === "Manage" && focus) return manage(focus);
+    setPage(next);
+  }
   const manage = (b: Branch, id?: AgentId) => {
     if (page !== "Manage") remember(page);
     expand(id ? {key:b.key,id} : undefined);
     pick(b);
-    tab("Manage");
+    setPage("Manage");
   };
   const visit = (b: Branch) => {
     pick(b);
@@ -317,7 +321,7 @@ export function CrewWorkspace({
           }}
           aria-pressed={page === p}
         >
-          <Icon name={p} />
+          <Icon name={p === "Overview" ? "Home" : p === "Manage" ? "Settings" : p} />
           {p}
           {p === "Inbox" && !!inboxCount && <span className="counter">{inboxCount}</span>}
         </button>
@@ -348,12 +352,18 @@ export function CrewWorkspace({
             <span className="cut">{b.name}</span>
           </button>
         </div>
+        {b === focus && (
+          <div className="crew-pages" role="group" aria-label={b.name + " tabs"}>
+            {menu(crewPages)}
+          </div>
+        )}
         {!!children.length && !hidden && <div className="branch">{children.map(leaf)}</div>}
       </div>
     );
   }
   function row(b: Branch) {
     const all = subtree(branches, b.key);
+    const goal = missionGoal(b.room, b.group);
     return (
       <button key={b.key} className="crewrow" onClick={() => visit(b)}>
         <span className="orbrow">
@@ -362,9 +372,11 @@ export function CrewWorkspace({
           </span>
           <span className="grow">
             <strong>{b.name}</strong>
-            <small>
+            <small className="cut">
               {b.room.paused ? "Paused · " : ""}
-              {count(b.people.length, "agent")} · {count(all.length - 1, "sub-crew")}
+              {page === "Home" && goal !== b.name
+                ? <span title={goal}>{goal}</span>
+                : count(b.people.length, "agent") + " · " + count(all.length - 1, "sub-crew")}
             </small>
           </span>
           <span className="avatars">
@@ -386,7 +398,7 @@ export function CrewWorkspace({
         className="listitem"
         title={j.title}
         onClick={() => {
-          if (j.branch.group) {
+          if (page === "Home" || j.branch.group) {
             visit(j.branch);
             tab("Missions");
           } else inspect(j.branch.room);
@@ -434,56 +446,60 @@ export function CrewWorkspace({
           select={b=>manage(b)} inbox={()=>tab("Inbox")}
           remove={deleteCrew ? ()=>deleteCrew(focus.room) : undefined}
           advanced={()=>inspect(focus.room)}/>;
-      case "Home":
-        if (focus)
-          return (
-            <>
-              {focus.room.mission?.state === "active" && <MissionRecord branch={focus} />}
-              <MissionHome
-                branch={focus}
-                agents={agents}
-                busy={busy}
-                canvas={() => tab("Canvas")}
-                decision={decisions.find((d) => d.branch.room === focus.room)}
-                review={() => tab("Inbox")}
-                add={() => addAgent(focus)}
-                edit={() => edit(focus, focus.group ? "groups" : "plan")}
-                manage={() => manage(focus)}
-                assign={(row) => assign(focus, row.id)}
-                toggle={() => void post(focus.room, { action: focus.room.paused ? "resume" : "pause" })}
-              />
-              {!!kids(key).length && (
-                <section>
-                  <h3>Sub-crews</h3>
-                  {kids(key).map(row)}
-                </section>
-              )}
-            </>
-          );
+      case "Overview":
+        if (!focus) return empty("Choose a crew.");
         return (
           <>
-            <div className="stats">
+            {focus.room.mission?.state === "active" && <MissionRecord branch={focus} />}
+            <MissionHome
+              branch={focus}
+              agents={agents}
+              busy={busy}
+              canvas={() => tab("Canvas")}
+              decision={decisions.find((d) => d.branch.room === focus.room)}
+              review={() => tab("Inbox")}
+              add={() => addAgent(focus)}
+              edit={() => edit(focus, focus.group ? "groups" : "plan")}
+              manage={() => manage(focus)}
+              assign={(row) => assign(focus, row.id)}
+              toggle={() => void post(focus.room, { action: focus.room.paused ? "resume" : "pause" })}
+            />
+            {!!kids(key).length && (
+              <section>
+                <h3>Sub-crews</h3>
+                {kids(key).map(row)}
+              </section>
+            )}
+          </>
+        );
+      case "Home":
+        return (
+          <>
+            <div className="stats" role="group" aria-label="All crew statistics">
               {(
                 [
-                  ["Missions", items.length, "Missions"],
-                  ["Running", active.length, "Runs"],
-                  ["Needs you", inboxCount, "Inbox"],
+                  ["Crews", list.length, "Crews", "ink"],
+                  ["Agents", people.length, "Agents", "ink"],
+                  ["Work items", items.length, "Missions", "ink"],
+                  ["Running", active.length, "Runs", "blue"],
+                  ["Done", items.filter((j) => j.state === "Done").length, "Insights", "green"],
+                  ["Needs you", inboxCount, "Inbox", "amber"],
                 ] as const
-              ).map(([label, n, p], i) => (
+              ).map(([label, n, p, tint]) => (
                 <button key={label} onClick={() => tab(p)}>
-                  <b style={{ color: ["var(--ink)", "var(--blue)", "var(--amber)"][i] }}>{n}</b>
+                  <b style={{ color: `var(--${tint})` }}>{n}</b>
                   <small>{label}</small>
                 </button>
               ))}
             </div>
             <section>
               <div className="spread">
-                <h3>{focus ? "Sub-crews" : "Crews"}</h3>
+                <h3>Crews</h3>
                 <button className="textlink" onClick={() => tab("Crews")}>
                   Manage crews <Icon name="Crew" />
                 </button>
               </div>
-              {kids(key).map(row)}
+              {kids("").map(row)}
               {!nodes.length && (
                 <button className="act primary" onClick={newRoom}>
                   Create a crew
@@ -492,12 +508,12 @@ export function CrewWorkspace({
             </section>
             <section>
               <div className="spread">
-                <h3>{focus ? "Assigned here" : "Across crews"}</h3>
+                <h3>Across crews</h3>
                 <button className="textlink" onClick={() => tab("Missions")}>
                   All missions <Icon name="arrow" />
                 </button>
               </div>
-              {items.slice(0, 5).map(job)}
+              {[...items].sort((a, b) => Number(a.state === "Done") - Number(b.state === "Done")).slice(0, 5).map(job)}
               {!items.length && empty("No missions yet.")}
             </section>
           </>
@@ -926,6 +942,7 @@ export function CrewWorkspace({
                 value={page}
                 onChange={(e) => tab(e.target.value as Page)}
               >
+                {focus && <option>Overview</option>}
                 {tabs.map((p) => (
                   <option key={p}>{p}</option>
                 ))}
@@ -969,7 +986,7 @@ export function CrewWorkspace({
               onClick={() => launch(focus)}
             >
               <Icon name="plus" size={14} />
-              {focus?.group && (focus.group.done || !focus.group.parts.length) ? "Plan" : "Mission"}
+              <span>{focus?.group && (focus.group.done || !focus.group.parts.length) ? "Plan" : "Mission"}</span>
             </button>
             <button
               className="ico"
@@ -989,7 +1006,7 @@ export function CrewWorkspace({
               <img src={mark} width={27} alt="" />
               Agent Crew
             </div>
-            {menu(tabs.slice(0, 8))}
+            {menu(globalPages)}
             <div className="hr" />
             <div className="labelrow spread">
               <span className="lbl">My crews</span>
@@ -998,32 +1015,30 @@ export function CrewWorkspace({
               </button>
             </div>
             <div className="branches">
-              <button className="scope" aria-pressed={!key} onClick={() => pick()}>
-                <Icon name="grid" size={14} />
-                All crews
-              </button>
               {kids("").map(leaf)}
             </div>
             <div className="navfoot">
               <div className="hr" />
-              {menu(tabs.slice(8))}
+              {menu(utilities)}
               <button className="textlink" onClick={dashboard}>
                 Session dashboard ↗
               </button>
             </div>
           </nav>
           <section id="orb-work" key={page + key}>
-            {page !== "Manage" && !(focus && page === "Home") && (
+            {page !== "Manage" && page !== "Overview" && (
               <div className="pagehead">
                 <div className="spread">
                   <div className="grow">
-                    <h1>{page === "Home" ? (focus?.name ?? "Workspace overview") : page}</h1>
-                    <small>
-                      {["Apps", "Settings", "Panel", "Daily report"].includes(page) ? "This Mac" : subtitle}
-                    </small>
+                    <h1>{page === "Home" ? "Workspace overview" : page}</h1>
+                    {page !== "Home" && (
+                      <small>
+                        {["Apps", "Settings", "Panel", "Daily report"].includes(page) ? "This Mac" : subtitle}
+                      </small>
+                    )}
                   </div>
                   {focus && (
-                    <button className="act" onClick={() => tab("Home")}>
+                    <button className="act" onClick={() => tab("Overview")}>
                       {"Open crew"} <Icon name="next" size={14} />
                     </button>
                   )}
