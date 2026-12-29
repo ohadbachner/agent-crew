@@ -98,6 +98,11 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
+      <article><strong>Keep your crews</strong><p>Saved crews stay on your Mac until you delete them. If a primary chat leaves a paired crew, sharing pauses and your crew stays saved.</p></article>
+      <article><strong>Choose an existing chat</strong><p>Open Manage crew to pair a saved Codex or Claude Code chat.</p></article>
+    </div>
+    <h3>In 0.4.2</h3>
+    <div className="pref-group release-list">
       <article><strong>One Home for all crews</strong><p>See which goals are moving, who’s working and what needs you. Choose a crew or sub-crew to open its tabs.</p></article>
       <article><strong>Keep your place</strong><p>Switch crews while reviewing missions or runs. Both sidebars follow your selection.</p></article>
     </div>
