@@ -255,7 +255,12 @@ fn only_the_chosen_project_and_other_provider_can_use_a_code_once() {
         "manager"
     );
     rooms.process(&a, "n".into(), action("leave")).unwrap();
-    assert!(rooms.process(&b, "o".into(), action("check")).is_err());
+    assert!(rooms.0[0].user_paused);
+    assert!(rooms.0[0].members.iter().all(|m| !m.connected));
+    assert_eq!(
+        rooms.process(&b, "o".into(), action("check")).unwrap().0,
+        json!({"paused":true})
+    );
 }
 
 #[test]
@@ -501,7 +506,9 @@ fn multiple_chats_in_the_same_folder_cannot_cross_read_or_cross_reply() {
         )
         .is_err());
     rooms.process(&m, "6".into(), action("leave")).unwrap();
-    assert_eq!(rooms.0.len(), 1);
+    assert_eq!(rooms.0.len(), 2);
+    assert!(rooms.0[0].user_paused);
+    assert!(!rooms.0[1].paused);
     assert!(rooms
         .process(&second_manager, "7".into(), action("check"))
         .is_ok());
@@ -1440,26 +1447,77 @@ fn a_crew_the_user_paused_or_an_older_file_waits_for_resume_after_a_restart() {
 }
 
 #[test]
-fn disconnected_and_unused_rooms_are_deleted_from_disk() {
+fn saved_crews_survive_inactivity_until_the_owner_deletes_each_one() {
     let folder = Folder::new();
     let (manager, worker) = (chat("codex"), chat("claude"));
     let mut rooms = Rooms::open(folder.file());
     let id = pair_in(&mut rooms, &manager, &worker, "Goal");
+    say(&mut rooms, &id, "both", "Keep this history");
+    let mut other_manager = chat("codex");
+    let mut other_worker = chat("claude");
+    other_manager.session.id.push_str("-other");
+    other_worker.session.id.push_str("-other");
+    let other = pair_in(&mut rooms, &other_manager, &other_worker, "Other");
+    rooms.human(&other, action("pause")).unwrap();
+    rooms.0[0].touched -= 7 * 24;
+    rooms.0[1].touched -= 365 * 24;
     rooms.save();
-    assert!(folder.file().exists());
+
+    for _ in 0..2 {
+        rooms.expire();
+        assert_eq!(rooms.0.len(), 2);
+        rooms = Rooms::open(folder.file());
+        assert!(rooms.storage_warning().is_none());
+        assert_eq!(rooms.0.len(), 2);
+        assert_eq!(rooms.0[0].id, id);
+        assert_eq!(rooms.0[0].goal, "Goal");
+        assert!(rooms.0[0]
+            .entries
+            .iter()
+            .any(|e| e.text == "Keep this history"));
+        assert_eq!(rooms.0[1].id, other);
+        assert!(rooms.0[1].user_paused);
+        rooms.save();
+    }
+
     rooms.human(&id, action("disconnect")).unwrap();
     rooms.save();
+    let mut remaining = Rooms::open(folder.file());
+    assert_eq!(remaining.0.len(), 1);
+    assert_eq!(remaining.0[0].id, other);
+    remaining.human(&other, action("disconnect")).unwrap();
+    remaining.save();
     assert!(!folder.file().exists());
+}
 
-    pair_in(&mut rooms, &manager, &worker, "Goal");
-    rooms.0[0].touched -= 7 * 24 - 1;
+#[test]
+fn primary_leave_keeps_saved_history_and_requires_owner_resume() {
+    let folder = Folder::new();
+    let (manager, worker) = (chat("codex"), chat("claude"));
+    let mut rooms = Rooms::open(folder.file());
+    let id = pair_in(&mut rooms, &manager, &worker, "Goal");
+    say(&mut rooms, &id, "both", "Saved message");
+    rooms.human(&id, action("agent_starts_on")).unwrap();
+    rooms
+        .process(&manager, "l".into(), action("leave"))
+        .unwrap();
     rooms.save();
-    assert_eq!(Rooms::open(folder.file()).0.len(), 1);
-    rooms.0[0].touched -= 1;
-    rooms.save();
-    assert!(folder.file().exists());
-    assert!(Rooms::open(folder.file()).0.is_empty());
-    assert!(!folder.file().exists());
+
+    let mut rooms = Rooms::open(folder.file());
+    assert_eq!(rooms.0[0].id, id);
+    assert!(rooms.0[0].entries.iter().any(|e| e.text == "Saved message"));
+    for c in [&manager, &worker] {
+        assert_eq!(
+            rooms
+                .process(&restarted(c), "c".into(), action("check"))
+                .unwrap()
+                .0,
+            json!({"paused":true})
+        );
+    }
+    rooms.human(&id, action("resume")).unwrap();
+    assert!(!rooms.0[0].paused);
+    assert!(rooms.0[0].agent_starts.is_none());
 }
 
 #[test]
@@ -1651,6 +1709,7 @@ fn shared_images_survive_a_restart_until_removed_and_private_ones_are_never_writ
     let shared = share(&mut rooms, "both", PNG);
     share(&mut rooms, "claude", b"\xff\xd8\xffprivate");
     let second = share(&mut rooms, "both", PNG);
+    rooms.0[0].touched -= 365 * 24;
     rooms.save();
     let name = |entry| format!("{id}-{entry}.image");
     assert_eq!(image_files(&folder), [name(shared), name(second)]);
@@ -3760,6 +3819,9 @@ fn workspace_keeps_subcrews_separate_across_restart() {
         }
         say(&mut rooms, &id, "both", &format!("What’s next for {name}?"));
         rooms.process(&c, "s".into(), Action {text:goal.to_string(), ..action("say")}).unwrap();
+    }
+    for room in &mut rooms.0 {
+        room.touched -= 365 * 24;
     }
     rooms.save();
     let before = rooms.0.iter().map(|r| (r.id.clone(), r.subcrews.clone())).collect::<Vec<_>>();

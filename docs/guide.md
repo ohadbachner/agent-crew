@@ -102,7 +102,7 @@ A test checks the local MCP route. It does not confirm a vendor account, identif
 ### Open a crew
 
 1. Choose **New crew**. If you have no crews, the form is already open. Enter a goal and select at least one agent. Edit the suggested names, choose who coordinates and open the plan to set goals, roles, skills and stage owners. Click **Create crew**.
-2. For the primary chats you selected, use **Copy for Codex** or **Copy for Claude Code**. Paste each invitation into a fresh, saved chat in this project. If a chat already belongs to a paused crew, keep it there and open another chat. Leaving a paired crew as a primary chat disconnects both. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
+2. For the primary chats you selected, use **Copy for Codex** or **Copy for Claude Code**. Paste each invitation into a fresh, saved chat in this project. If a chat already belongs to a paused crew, keep it there and open another chat. If either primary chat leaves, the crew stays saved and paused. Reconnect the original chats and choose **Resume** to share again. Either chat can join first and sets the project folder. Keep it open. The remaining button changes to **Copy invitation**. Both single-use codes expire ten minutes after creation.
 3. For linked apps, invitations appear as soon as the selected primary chats have joined, or immediately if you selected none. For manual pickup and chat, copy each invitation into its own app. Choose **Turn on chat** on each card you want to include. For tasks alone, you can enable automatic pickup on supported cards instead.
 4. If you paired Codex and Claude Code, check the folder and open **Details** under each chat to verify its ID. **Chats paired** means both chats joined. Look at the activity label beside each name to see who is working.
 
@@ -124,7 +124,7 @@ Choose **Add milestones** to set the roadmap yourself, one milestone per line. B
 
 **Copy Markdown** copies the current summary. **Show in Finder** reveals the local file under `~/Library/Application Support/com.sizo.agentcrew/rooms/missions/<room-id>/MISSION.md`. Each crew has its own file, even in the same project. Your project files stay untouched. The summary excludes private conversations, invitation codes, approval tokens and image data.
 
-Agent Crew rebuilds the document from saved crew state. If you edit the generated file externally, the app preserves your copy and keeps showing the live summary in Crews. Move the edited copy elsewhere to let the app regenerate the file. Disconnecting or expiring a crew removes its unmodified generated document. To keep an archive, save a separate copy first.
+Agent Crew rebuilds the document from saved crew state. If you edit the generated file externally, the app preserves your copy and keeps showing the live summary in Crews. Move the edited copy elsewhere to let the app regenerate the file. Deleting a crew removes its unmodified generated document. To keep an archive, save a separate copy first.
 
 ### Plan a subcrew
 
@@ -310,13 +310,13 @@ Before restarting to update, finish or cancel invitations and open agent request
 
 Connectors launched before this update need a one-time refresh. In Claude Code, use `/mcp` → `agent_crew` → **Reconnect** where available. In Codex desktop or a client without that control, fully quit and reopen the client once and return to the original chat. If the app was moved or its signing identity changed, check the configured install path and reload the connector. A client that caches the tool list may still need to refresh it to see new actions. If a call was already in progress during the update, check the crew history before retrying it.
 
-Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. Images sent to the whole team are kept beside it in an `images` folder until you remove them or the crew closes. It skips private messages and replies, images sent to one chat, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Disconnecting removes the saved crew. Crews expire after 7 days of inactivity.
+Agent Crew saves the goal, roles, tasks, progress, planned paths and recent shared messages in `~/Library/Application Support/com.sizo.agentcrew/rooms/rooms.json` with access restricted to your Mac account. Images sent to the whole team are kept beside it in an `images` folder until you remove them or delete the crew. It skips private messages and replies, images sent to one chat, drafts, invitation codes, unanswered agent requests (including pending delegated assignments), Architect access and permission to delegate. Saved crews stay on this Mac until you choose **Delete crew**. Inactivity, disconnection and restarts preserve them.
 
 If you close an unanswered delegated request, the previous task returns. The same applies if you quit and reopen the crew while the request is still unanswered. Any newer task you assign directly takes priority.
 
 While Agent Crew is running, removing `rooms.json` causes it to recreate the file from paired crews on the next save. Use **Delete crew** to remove a crew permanently. After an interrupted save, Agent Crew cleans up temporary files it can verify it created. It leaves unmarked files alone.
 
-If Agent Crew cannot read the file, it leaves the file untouched, including expired crews. New crews are temporary. To keep the original and start fresh, quit Agent Crew, use **Go → Go to Folder** in Finder to open `~/Library/Application Support/com.sizo.agentcrew/rooms/`, and move `rooms.json` to a private backup location before reopening. If a save fails, keep Agent Crew open and check free space and file access so it can retry.
+If Agent Crew cannot read the file, it leaves the file untouched. New crews are temporary. To keep the original and start fresh, quit Agent Crew, use **Go → Go to Folder** in Finder to open `~/Library/Application Support/com.sizo.agentcrew/rooms/`, and move `rooms.json` to a private backup location before reopening. If a save fails, keep Agent Crew open and check free space and file access so it can retry.
 
 To remove the integration, run `claude mcp remove --scope user agent_crew` and `codex mcp remove agent_crew`.
 
