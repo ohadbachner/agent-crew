@@ -1,5 +1,18 @@
 use super::*;
 
+#[test]
+fn existing_chat_picker_is_shared_but_conversations_stay_in_the_mini_panel() {
+    assert!(window_access("main", true, Access::Picker).is_ok());
+    assert!(window_access("main", true, Access::Conversation).is_err());
+    for access in [Access::Picker, Access::Conversation] {
+        assert!(window_access("mini", true, access).is_ok());
+        assert!(window_access("edge", true, access).is_err());
+        for label in ["main", "mini", "edge"] {
+            assert!(window_access(label, false, access).is_err());
+        }
+    }
+}
+
 const ID: &str = "11223344-1111-4444-abcd-112233445566";
 
 struct Fixture(PathBuf);

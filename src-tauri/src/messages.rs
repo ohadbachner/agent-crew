@@ -130,16 +130,28 @@ fn validate(text: &str) -> Result<()> {
     Ok(())
 }
 
-fn verify(window: &WebviewWindow) -> Result<()> {
-    if window.label() != "mini" || !approvals::trusted_window(window) {
-        return Err(STALE);
+// Manage crew opens the same session picker as the mini panel. Selecting
+// a session never grants the dashboard access to its transcript or composer.
+#[derive(Clone, Copy)]
+enum Access {
+    Picker,
+    Conversation,
+}
+
+fn window_access(label: &str, trusted: bool, access: Access) -> Result<()> {
+    match (trusted, label, access) {
+        (true, "main", Access::Picker) | (true, "mini", _) => Ok(()),
+        _ => Err(STALE),
     }
-    Ok(())
+}
+
+fn verify(window: &WebviewWindow, access: Access) -> Result<()> {
+    window_access(window.label(), approvals::trusted_window(window), access)
 }
 
 #[tauri::command]
 pub(crate) async fn message_history(window: WebviewWindow) -> Result<Vec<history::Candidate>> {
-    verify(&window)?;
+    verify(&window, Access::Picker)?;
     tauri::async_runtime::spawn_blocking(move || {
         Ok(history::scan(&dirs::home_dir().ok_or(UNAVAILABLE)?, None))
     })
@@ -149,7 +161,7 @@ pub(crate) async fn message_history(window: WebviewWindow) -> Result<Vec<history
 
 #[tauri::command]
 pub(crate) async fn message_target(window: WebviewWindow, session: Session) -> Result<Route> {
-    verify(&window)?;
+    verify(&window, Access::Picker)?;
     tauri::async_runtime::spawn_blocking(move || {
         let home = dirs::home_dir().ok_or(UNAVAILABLE)?;
         history::verify(&home, &session)?;
@@ -185,7 +197,7 @@ pub(crate) async fn send_message(
     expected: Route,
     text: String,
 ) -> Result<&'static str> {
-    verify(&window)?;
+    verify(&window, Access::Conversation)?;
     validate(&text)?;
     let guard = Sending::claim(&session)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -253,7 +265,7 @@ pub(crate) async fn message_conversation(
     window: WebviewWindow,
     session: Session,
 ) -> Result<Vec<(String, String)>> {
-    verify(&window)?;
+    verify(&window, Access::Conversation)?;
     tauri::async_runtime::spawn_blocking(move || {
         history::conversation(&dirs::home_dir().ok_or(UNAVAILABLE)?, &session)
     })
