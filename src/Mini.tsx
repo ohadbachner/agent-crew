@@ -2,7 +2,7 @@ import { Rooms } from "./Rooms";
 import { PageButtons, Settings, type Page } from "./Settings";
 import { usage } from "./usage";
 import { DailyReport } from "./DailyReport";
-import { DRAFTS, UpdateButton, WhatsNew } from "./Updater";
+import { DRAFTS, UpdateBanner, UpdateButton, WhatsNew } from "./Updater";
 import { BreakNotice, usePromptActivity } from "./Pace";
 import { projectName, usePreferences, withNames, writeLocal } from "./personal";
 import { emit } from "@tauri-apps/api/event";
@@ -184,6 +184,7 @@ export default function Mini() {
           <IconButton label="Hide" variant="ghost" size="sm" onClick={hide} icon={<CloseGlyph />} />
         </Tooltip>
       </header>
+      <UpdateBanner />
 
       {page !== "rooms" && <Reviews agents={agents} />}
       {!page && <BreakNotice />}
@@ -197,7 +198,7 @@ export default function Mini() {
           <span>{snapshot ? (mode === "board" ? FILTER_NAMES[filter] + " · " : "") + "Last " + snapshot.hours + " hours" : "Agent Crew"}</span>
           <PageButtons page={page} onPage={show} />
         </div>
-        <UpdateButton compact onOpen={() => show("updates")} />
+        <UpdateButton onOpen={() => show("updates")} />
         {setup && <ReviewSetup onClose={() => setSetup(false)} />}
         {snapshot && mode !== "board" && !!(working || waiting || failed) && (
           <div className="mini__window">

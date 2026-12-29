@@ -5,12 +5,12 @@ import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-let server, updateService, ui, settings;
+let server, updateService, pendingVersion, ui, settings;
 before(async () => {
   globalThis.location = { search: "?mock" };
   server = await createServer({ configFile: false, server: { middlewareMode: true },
     esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true } });
-  ({ updateService } = await server.ssrLoadModule("/src/updateService.ts"));
+  ({ updateService, pendingVersion } = await server.ssrLoadModule("/src/updateService.ts"));
   ui = await server.ssrLoadModule("/src/Updater.tsx");
   settings = await server.ssrLoadModule("/src/Settings.tsx");
 });
@@ -143,4 +143,54 @@ test("the package versions and public update feed agree", async () => {
   for (const file of ["src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]) {
     assert.ok((await load(file)).includes('name = "agent-crew"\nversion = "' + v + '"'));
   }
+});
+
+function notice(status) {
+  return renderToStaticMarkup(createElement(ui.UpdateNotice, { status, request() {} }));
+}
+
+test("the banner stays through downloads and blocked restarts, and clears on the new build", async () => {
+  const f = fixture();
+  assert.equal(notice({ phase: "idle" }), "");
+  await f.run("check");
+  assert.match(notice(f.last()), /Update available.*v1\.2\.3.*Install/);
+  await f.run("install");
+  for (const s of f.states.filter(s => s.version)) {
+    assert.match(notice(s), /Agent Crew update/);
+    assert.doesNotMatch(notice(s), /Dismiss|Close/);
+    if (s.percent === 40) assert.match(notice(s), /Downloading 40%/);
+    if (s.phase === "installing") assert.match(notice(s), /Installing update/);
+  }
+  f.deps.restartBlock = async () => "Finish your pending reviews before restarting.";
+  await f.run("restart");
+  assert.equal(f.calls.restart, 0);
+  assert.match(notice(f.last()), /Restart to finish.*pending reviews.*Restart/);
+  assert.equal(pendingVersion(f.last().version, "1.2.3"), undefined);
+  assert.equal(pendingVersion("1.2.3", "1.2.4"), undefined);
+  assert.equal(pendingVersion("1.2.10", "1.2.9"), "1.2.10");
+  for (const bad of [null, 123, "1.2.3junk", "1.2.3.4", "https://example.org"]) {
+    assert.equal(pendingVersion(bad, "1.0.0"), undefined);
+  }
+});
+
+test("offline relaunch keeps the reminder and requires a fresh native check", async () => {
+  const f = fixture();
+  const run = updateService(f.deps, "1.2.3");
+  const check = f.deps.check;
+  f.deps.check = async () => { throw new Error("offline"); };
+  await run("check");
+  assert.match(notice(f.states[0]), /Checking for updates.*v1\.2\.3/);
+  assert.match(notice(f.last()), /v1\.2\.3.*connection.*Retry/);
+  await run("install");
+  await run("restart");
+  assert.equal(f.calls.download + f.calls.install + f.calls.restart, 0);
+  f.deps.check = check;
+  await run("check");
+  assert.match(notice(f.last()), /Install/);
+  f.release.download = async () => { throw new Error("offline"); };
+  await run("install");
+  assert.match(notice(f.last()), /couldn’t be installed.*Retry/);
+  f.deps.check = async () => null;
+  await run("check");
+  assert.equal(notice(f.last()), "");
 });

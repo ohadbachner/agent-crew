@@ -16,7 +16,7 @@ import { CreateCrew, CreatePlan, CrewWelcome } from "./PanelCreate";
 import { jobs, layoutFrom, layoutKey, tree, lineage } from "./crewWorkspaceModel";
 import type { Create, Room, Send } from "./Rooms";
 import type { Agent } from "./types";
-import { ACTIVITY_DRAFTS } from "./Updater";
+import { ACTIVITY_DRAFTS, UpdateBanner } from "./Updater";
 import mark from "../website/assets/mark.svg";
 import "./activity.css";
 import "./panel-create.css";
@@ -275,6 +275,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
         </svg>
       </button>}
     </header>
+    <UpdateBanner expand={folded ? fold : undefined} />
     {sheet ? <>
       {changed && !folded && <section className="pc"><p>Active chat changed. Return to the original chat to continue or close this form.</p><button disabled={busy} onClick={finish}>Close</button></section>}
       <div className="ap-sheet" hidden={!!changed||folded} inert={!!changed||folded}>
