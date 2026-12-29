@@ -132,6 +132,11 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
+      <article><strong>Update when you’re ready</strong><p>When a new version is available, the dashboard and panel show a reminder until you restart on the new version.</p></article>
+      <article><strong>Keep working</strong><p>Follow the download from either window. Finish pending reviews and save drafts before restarting.</p></article>
+    </div>
+    <h3>In 0.4.3</h3>
+    <div className="pref-group release-list">
       <article><strong>Keep your crews</strong><p>Saved crews stay on your Mac until you delete them. If a primary chat leaves a paired crew, sharing pauses and your crew stays saved.</p></article>
       <article><strong>Choose an existing chat</strong><p>Open Manage crew to pair a saved Codex or Claude Code chat.</p></article>
     </div>
