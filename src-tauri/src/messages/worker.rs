@@ -69,6 +69,16 @@ fn trusted_claude_folder(home: &Path, cwd: &Path) -> bool {
 }
 
 pub(super) fn submit(s: Session, home: PathBuf, route: Route, task: Task) -> Result<&'static str> {
+    submit_room(s, home, route, task, None)
+}
+
+pub(super) fn submit_room(
+    s: Session,
+    home: PathBuf,
+    route: Route,
+    task: Task,
+    project: Option<PathBuf>,
+) -> Result<&'static str> {
     let claude = s.provider == "claude";
     if claude && !trusted_claude_folder(&home, Path::new(&s.cwd)) {
         return Err("Open and trust this folder in Claude Code before resuming it here.");
@@ -112,6 +122,7 @@ pub(super) fn submit(s: Session, home: PathBuf, route: Route, task: Task) -> Res
     let mut io = Provider {
         input: Some(input),
         output: BufReader::new(output),
+        binding: project.map(|p| (home, p)),
     };
     thread::spawn(move || {
         let result = if claude {
@@ -142,6 +153,7 @@ pub(super) fn submit(s: Session, home: PathBuf, route: Route, task: Task) -> Res
 struct Provider<R, W> {
     input: Option<W>,
     output: R,
+    binding: Option<(PathBuf, PathBuf)>,
 }
 impl<R: BufRead, W: Write> Provider<R, W> {
     fn write(&mut self, v: Value) -> Result<()> {
@@ -251,8 +263,23 @@ impl<R: BufRead, W: Write> Provider<R, W> {
             "thread/read",
             json!({"threadId":s.id,"includeTurns":false}),
         )?;
-        if info["thread"]["id"] != s.id || info["thread"]["cwd"] != s.cwd {
+        if info["thread"]["id"] != s.id {
             return Err(STALE);
+        }
+        if info["thread"]["cwd"] != s.cwd {
+            let allowed = match task {
+                Task::Notice { mark, .. } => mark == "reconnect" || mark.starts_with("check."),
+                Task::Clear { .. } => true,
+                Task::Send(_) => false,
+            };
+            if route != Route::Queue
+                || !allowed
+                || !self.binding.as_ref().is_some_and(|(home, project)| {
+                    history::verified_move(home, s, project, &info["thread"])
+                })
+            {
+                return Err(STALE);
+            }
         }
         let mut id = 2;
         let text = match task {
@@ -343,6 +370,7 @@ mod tests {
         }
         Provider {
             input: Some(vec![]),
+            binding: None,
             output: std::io::Cursor::new(bytes),
         }
     }
@@ -436,6 +464,50 @@ mod tests {
         Task::Notice {
             text: "Check the room".into(),
             mark: mark.into(),
+        }
+    }
+
+    #[test]
+    fn a_verified_folder_move_only_follows_queued_room_checks() {
+        use crate::messages::tests::Fixture;
+        let f = Fixture::new();
+        let s = f.session("codex");
+        let file = f.log("codex", "");
+        let home = std::path::Path::new(&s.cwd).canonicalize().unwrap();
+        let project = home.join("shared");
+        std::fs::create_dir(&project).unwrap();
+        let header =
+            json!({"type":"session_meta","payload":{"id":s.id,"cwd":s.cwd,"source":"cli"}});
+        let turn = json!({"type":"turn_context","payload":{"cwd":project}});
+        std::fs::write(&file, format!("{header}\n{turn}\n")).unwrap();
+        let thread = json!({"id":s.id,"cwd":project,"path":file.canonicalize().unwrap()});
+        for (task, route, permitted) in [
+            (notice("check.room"), Route::Queue, true),
+            (notice("reconnect"), Route::Queue, true),
+            (notice("work.room.1"), Route::Queue, false),
+            (Task::Send("draft".into()), Route::Queue, false),
+            (notice("check.room"), Route::Resume, false),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            let mut io = fixture(vec![
+                json!({"id":1,"result":{}}),
+                json!({"id":2,"result":{"thread":thread}}),
+                json!({"id":3,"result":{"data":[
+                    {"id":"a","clientUserMessageId":"agent-crew.check.room.0f"},
+                    {"id":"b","clientUserMessageId":"agent-crew.reconnect.0f"}
+                ]}}),
+            ]);
+            io.binding = Some((home.clone(), project.clone()));
+            let result = io.codex(&s, &task, route, &tx);
+            if permitted {
+                assert_eq!(result, Ok(()));
+                assert_eq!(rx.try_recv().unwrap(), Ok("Already waiting in Codex."));
+            } else {
+                assert_eq!(result, Err(STALE));
+                assert!(rx.try_recv().is_err());
+            }
+            let writes = String::from_utf8(io.input.unwrap()).unwrap();
+            assert!(!writes.contains("thread/resume") && !writes.contains("thread/queue/add"));
         }
     }
 

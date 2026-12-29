@@ -224,7 +224,8 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
     });
   }
   async function post(action: Parameters<Send>[0]) {
-    if (lock.current || !available || folded) return;
+    const recovery = room?.paused && !offline && (action.action==="reconnect" || action.action==="resume");
+    if (lock.current || (!available && !recovery) || folded) return;
     lock.current = true;
     pending(true);
     fail("");
@@ -371,7 +372,10 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
             onKeyDown={e=>{if (e.key==="Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); message();}}}/>
           <button disabled={busy || !text.trim()} aria-label="Send message" onClick={message}>↑</button>
         </div>}
-      </> : <button onClick={dashboard}>{offline?"Reconnect":"Sharing paused"} ↗</button>)}
+      </> : offline || room.setup || room.invitation ? <button onClick={dashboard}>Open dashboard ↗</button> :
+        <button disabled={busy} onClick={()=>void post({action:room.members.some(m=>m.connected===false)?"reconnect":"resume"})}>
+          {room.members.some(m=>m.connected===false)?"Reconnect agents":"Resume crew"}
+        </button>)}
     </footer>}
     {room && start && start===taskScope && <StartWork room={room} send={send} group={group} initial={{target:"",text:""}}
       bar={top} expand={folded ? fold : undefined} busy={busy || folded} error={offline?"Connection lost":error} close={()=>review(undefined)}

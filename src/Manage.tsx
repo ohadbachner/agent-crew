@@ -40,7 +40,7 @@ export function Manage({branch,back,add,edit,groups,select,childrenOfCrew,inbox,
     {waiting && <div className="native"><Invitations room={room}/></div>}
     {(waiting||room.helperInvite)&&<MapSession key={room.helperInvite?.code??room.invitation?.code??room.id} room={room} post={post} disabled={busy||paused}/>}
     {missing && <div className="spread" role="status">
-      <small>{requested?"Waiting for chats to check in.":"Open the original chats to reconnect."}</small>
+      <small>{requested?"Waiting for":"Reconnect"} {room.members.filter(m=>m.connected===false).map(m=>m.name==="claude"?"Claude Code":m.name==="codex"?"Codex":m.name).join(", ")}. {room.user_paused?"Resume after both chats return.":"Sharing resumes when all chats return."}</small>
       <button className="act" disabled={busy} onClick={async()=>{if(await post(room,{action:"reconnect"}))mark(true)}}>Reconnect</button>
     </div>}
     {paused && !missing && !waiting && <div className="spread"><small>Resume the crew to add agents.</small>

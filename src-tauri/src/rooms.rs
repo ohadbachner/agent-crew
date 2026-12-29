@@ -106,12 +106,12 @@ fn running(chat: &Chat) -> bool {
             })
 }
 
-// Resolve a new writer only at the user's Start click. A lock file alone
+// Resolve a writer for an explicit Start or Reconnect. A lock file alone
 // cannot identify a session. Require one live, signed Codex process holding
 // this user's exact thread lock. The helper still authenticates over MCP.
 fn replacement_writer(chat: &Chat) -> Option<i32> {
     #[cfg(target_os = "macos")]
-    if chat.name() == "codex" && !running(chat) {
+    if chat.name() == "codex" && (chat.pid == 0 || !running(chat)) {
         let lock = dirs::home_dir()?
             .join(".codex/thread-writer-locks")
             .join(format!("{}.lock", chat.session.id));
@@ -294,6 +294,16 @@ impl Hub {
         Ok(result)
     }
 
+    fn notice_project(&self, room: &str, session: &Session) -> Option<PathBuf> {
+        self.0
+            .lock()
+            .ok()?
+            .0
+            .iter()
+            .find(|r| r.id == room)?
+            .notice_project(session)
+    }
+
     // A window click can request a fresh check from the original open
     // sessions. No user-controlled text, transcript or task goes with it.
     // The normal verified MCP handshake is still required before sharing continues.
@@ -367,7 +377,6 @@ impl Hub {
                     continue;
                 }
             };
-            let mut receipts = vec![];
             for n in notices {
                 let mut writer = n.target.clone();
                 if let Some(pid) = n.replacement_writer {
@@ -386,19 +395,34 @@ impl Hub {
                 let receipt = if known {
                     "room"
                 } else if still_open {
-                    messages::notify_open(&n.target.session, n.text, n.mark)
-                        .unwrap_or("unconfirmed")
+                    messages::notify_open(
+                        &n.target.session,
+                        n.text,
+                        n.mark,
+                        hub.notice_project(&n.room, &n.target.session),
+                    )
+                    .unwrap_or("unconfirmed")
                 } else {
                     "room"
                 };
-                receipts.push(format!("{} · {receipt}", n.name));
                 if let Ok(mut state) = hub.0.lock() {
                     if let Some(room) = state.0.iter_mut().find(|r| r.id == n.room) {
                         if let Some(m) = room.members.iter_mut().find(|m| m.chat == n.target) {
                             m.queued |= receipt != "room";
                         }
                         if let Some(entry) = room.entries.iter_mut().find(|e| e.id == n.entry) {
-                            entry.delivery = receipts.join(", ");
+                            // Recovery can combine different entries. Replace only this
+                            // recipient's receipt, preserving the others on that entry.
+                            let mut parts: Vec<_> = entry
+                                .delivery
+                                .split(", ")
+                                .filter(|part| {
+                                    part.split_once(" · ").is_some_and(|(who, _)| who != n.name)
+                                })
+                                .map(str::to_owned)
+                                .collect();
+                            parts.push(format!("{} · {receipt}", n.name));
+                            entry.delivery = parts.join(", ");
                         }
                         if !still_open {
                             room.starts
@@ -424,7 +448,7 @@ impl Hub {
         let Some(keep) = needed else { return };
         let waiting = !keep.is_empty();
         // The next notice for this chat triggers another look if this fails.
-        let _ = messages::clear_open(&chat.session, keep);
+        let _ = messages::clear_open(&chat.session, keep, self.notice_project(id, &chat.session));
         if !waiting {
             if let Ok(mut state) = self.0.lock() {
                 let members = state.0.iter_mut().filter(|r| r.id == id);
@@ -890,10 +914,33 @@ pub async fn mission_action(
         return Err("Set up this app in Settings before inviting it.");
     }
     if action.action == "reconnect" {
+        if follow_chat == Some(true) {
+            panel_chat::verify(&window, &hub, &id).await?;
+        }
+        {
+            let rooms = hub.0.lock().map_err(|_| OFFLINE)?;
+            verify_audience(&rooms, &id, &audience)?;
+        }
         let hub = hub.inner().clone();
         return tauri::async_runtime::spawn_blocking(move || {
             hub.request_checks(&id, |session, text| {
-                messages::notify_open(session, text, "reconnect".into()).is_ok()
+                if session.provider == "codex"
+                    && replacement_writer(&Chat {
+                        session: session.clone(),
+                        pid: 0,
+                        helper: 0,
+                    })
+                    .is_none()
+                {
+                    return false;
+                }
+                messages::notify_open(
+                    session,
+                    text,
+                    "reconnect".into(),
+                    hub.notice_project(&id, session),
+                )
+                .is_ok()
             })
         })
         .await
