@@ -25,3 +25,24 @@ test("unknown, multiple and conflicting mentions never fall back to Everyone",()
   assert.deepEqual(route("test@example.com"),{to:"both"});
   assert.deepEqual(route("Normal message","claude"),{to:"claude"});
 });
+
+test("review notices distinguish queue, pickup, answer and cancellation",async()=>{
+  const {reviewStatus}=await server.ssrLoadModule("/src/roomTeam.ts");
+  const e={kind:"review",id:9,from:"claude",to:"codex",delivery:"sending",fetched_by:[]};
+  const state={requests:[9],entries:[e]};
+  const label=()=>reviewStatus(state,e);
+  assert.equal(label(),"Sending…");
+  e.delivery="codex · unconfirmed";
+  assert.equal(label(),"Delivery unconfirmed");
+  e.delivery="codex · queued";
+  assert.equal(label(),"Queued");
+  e.fetched_by.push("claude");
+  assert.equal(label(),"Queued");
+  e.fetched_by.push("codex");
+  assert.equal(label(),"Picked up");
+  state.requests=[];
+  assert.equal(label(),"Closed");
+  state.entries.push({kind:"reply",from:"codex",reply_to:9});
+  assert.equal(label(),"Answered");
+  assert.equal(reviewStatus(state,{kind:"update"}),null);
+});

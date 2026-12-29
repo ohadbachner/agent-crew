@@ -294,6 +294,10 @@ impl Room {
                 .any(|m| m.connected && m.chat == n.target)
             && self.entries.iter().any(|e| {
                 e.id == n.entry
+                    && (e.kind != "review"
+                        || (e.to == n.name
+                            && self.requests.contains(&e.id)
+                            && !e.fetched_by.contains(&n.name)))
                     && (e.kind != "work"
                         || self.starts.iter().any(|s| {
                             s.entry == n.entry
