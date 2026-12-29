@@ -1,3 +1,4 @@
+import { mention } from "./mention";
 import { useEffect, useRef, useState } from "react";
 import { chatKey, chatLabel, panelThread, type Row } from "./activityModel";
 import { agentName, entryName, isApp, providerOf, seat, type AgentId, type Recipient } from "./roomTeam";
@@ -164,14 +165,15 @@ export function WorkspaceDock({
   const held = heldKey ? (drafts[heldKey] ?? "") : "";
   const text = drafts[draftKey] ?? "";
   const bytes = new TextEncoder().encode(text.trim()).length;
-  const issue =
+  const route = focus && to ? mention(focus.room, options, to, text) : undefined;
+  const issue = route?.error || (
     bytes > 1000
       ? (bytes - 1000).toLocaleString() + " bytes over the 1,000-byte limit"
       : /[\r\n]/.test(text.trim())
         ? "Use one line."
         : invalidTask(text.trim())
           ? "Check for credentials or hidden characters."
-          : "";
+          : "");
   const feed =
     side === "Chat" && focus && to
       ? panelThread(focus.room, to).map((entry) => ({ branch: focus, entry }))
@@ -370,20 +372,23 @@ export function WorkspaceDock({
             className="md-compose"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!writing || !focus || !to || busy || issue || !text.trim()) return;
+              if (!writing || !focus || !to || !route || busy || issue || !text.trim()) return;
               const sent = text;
               if (
-                (await post(focus.room, { action: "message", target: to, text: sent })) &&
+                (await post(focus.room, { action: "message", target: route.to, text: sent })) &&
                 memory.drafts[draftKey] === sent
-              )
+              ) {
                 edit({ ...memory.drafts, [draftKey]: "" });
+                if (route.to !== to && memory.targets[scope] === target)
+                  choose({ ...memory.targets, [scope]: { id: route.to, session: chatKey(focus.room, route.to) } });
+              }
             }}
           >
             {writing && focus && to ? (
               <textarea
                 key={draftKey}
                 aria-label="Message"
-                placeholder={to === "both" ? "Message the crew…" : "Message " + agentName(focus.room, to) + "…"}
+                placeholder={to === "both" ? "Message or @agent…" : "Message " + agentName(focus.room, to) + "…"}
                 disabled={busy}
                 value={text}
                 onChange={(e) => {
@@ -403,6 +408,7 @@ export function WorkspaceDock({
                 </small>
               )
             )}
+            {writing && !issue && route?.hint && <small role="status">{route.hint}</small>}
             {writing && issue && (
               <small role="alert" style={{ color: "var(--amber)" }}>
                 {issue}
@@ -445,7 +451,7 @@ export function WorkspaceDock({
               {writing && to && (
                 <>
                   <small className="md-privacy">
-                    {to === "both" || isApp(to) ? "Shared with crew" : "Private message"}
+                    {!route?.hint && (to === "both" || isApp(to) ? "Shared with crew" : "Private message")}
                   </small>
                   <button
                     type="submit"

@@ -1,3 +1,4 @@
+import { mention } from "./mention";
 import {AddAgent} from "./AddAgent";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { missionGoal, responsibility } from "./missionSummary";
@@ -139,6 +140,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
   const targetKey = room && chatKey(room,recipient);
   const draft = drafts.find(d=>d.room===room?.id && d.key===targetKey);
   const text = draft?.text ?? "";
+  const route = room && mention(room,recipients,recipient,text);
   const available = room && !offline && !room.paused;
   const canChat = !group && available && recipients.length > 1 && recipients.includes(recipient);
   const canStart = available && (!room.chat_only || linkedTargets(room).length > 0);
@@ -233,6 +235,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
       await send(action);
       if (action.action === "message") {
         edit(all=>all.filter(d=>d!==draft));
+        choose(action.target);
         screen("chat");
       } else {
         review(undefined);
@@ -242,7 +245,7 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
     finally { pending(false); lock.current=false; }
   }
   function message() {
-    if (canChat && text.trim()) void post({action:"message",target:recipient,text});
+    if (canChat && text.trim() && route && !route.error) void post({action:"message",target:route.to,text});
   }
   const empty = offline ? "Can’t reach crews" : !rooms ? "Checking crews…" : !room ?
     follow.following ? follow.selection.hint ?? "No crew for this chat" : rooms.length ? "Choose a crew" : "New crew" : !rows.length ? "Invite agents" : "";
@@ -366,11 +369,12 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
             onChange={e=>{choose(e.target.value as Recipient); screen("chat");}}>
             {recipients.map(t=><option key={t} value={t}>{chatLabel(room,t)}{drafts.some(d=>d.room===room.id && d.key===chatKey(room,t)) && t!==recipient ? " · Draft" : ""}</option>)}
           </select>
+          {(route?.error || route?.hint) && <small role="status" style={{gridColumn:"1/-1"}}>{route.error || route.hint}</small>}
           <textarea ref={input} aria-label="Message" rows={1} disabled={busy}
-            placeholder={recipient==="both"?"Message everyone…":isApp(recipient)?"Shared with crew…":"Private message…"}
+            placeholder={recipient==="both"?"Message or @agent…":isApp(recipient)?"Shared with crew…":"Private message…"}
             value={text} onChange={e=>change(e.target.value)}
             onKeyDown={e=>{if (e.key==="Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); message();}}}/>
-          <button disabled={busy || !text.trim()} aria-label="Send message" onClick={message}>↑</button>
+          <button disabled={busy || !!route?.error || !text.trim()} aria-label="Send message" onClick={message}>↑</button>
         </div>}
       </> : offline || room.setup || room.invitation ? <button onClick={dashboard}>Open dashboard ↗</button> :
         <button disabled={busy} onClick={()=>void post({action:room.members.some(m=>m.connected===false)?"reconnect":"resume"})}>

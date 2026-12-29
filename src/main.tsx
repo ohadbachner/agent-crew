@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import App from "./App";
 import Mini from "./Mini";
-import { usePreferences } from "./personal";
+import { usePreferences, useLocal, readLocal } from "./personal";
 import { Edge } from "./Reviews";
 import { startUpdates } from "./Updater";
 import { usage } from "./usage";
@@ -22,6 +22,19 @@ for (const type of ["dragover", "drop"]) window.addEventListener(type, e => e.pr
 
 function Root() {
   const { theme } = usePreferences();
+  const replay = useLocal("crew.replay.v1") === "true";
+  useLayoutEffect(() => {
+    if (!usage || isEdge || !replay || navigator.doNotTrack === "1" || Reflect.get(navigator,"globalPrivacyControl")) return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    const surface = isMini ? "panel" : "dashboard";
+    void import("./replay.mjs").then(({ setReplay }) => {
+      if (disposed || readLocal("crew.replay.v1") !== "true") return;
+      stop = () => setReplay(false, surface);
+      setReplay(true, surface);
+    }).catch(() => {});
+    return () => { disposed = true; stop?.(); };
+  }, [replay]);
   useLayoutEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && media.matches));

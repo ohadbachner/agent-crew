@@ -92,7 +92,7 @@ export function UpdateNotice({ status, request, failed }: {
     <div className="update-copy">
       <div role="status"><strong>{title}</strong> <span>v{next}</span></div>
       {warning ? <small role="alert">{warning}</small> :
-        action === "restart" && <small>Save private messages before restarting.</small>}
+        action === "restart" && <small>Save private messages and drafts before restarting.</small>}
     </div>
     {action && <button type="button" onClick={() => request(action)}>{label}</button>}
   </div>;
@@ -131,6 +131,13 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
       <div className="pref-group release-text">{status.notes}</div>
     </>}
     <h3>Version {version}</h3>
+    <div className="pref-group release-list">
+      <article><strong>Optional session replay</strong><p>Share masked interactions in Settings → Privacy. Replay is off by default and separate from usage sharing.</p></article>
+      <article><strong>Ask one agent</strong><p>Type @ and a name to ask one agent to reply. Check the audience before sending.</p></article>
+      <article><strong>Reconnect original chats</strong><p>If a chat is missing, open it and choose Reconnect agents. A verified Codex chat can receive notifications after moving into the crew’s project folder.</p></article>
+      <article><strong>Resume sharing</strong><p>If you paused the crew, choose Resume crew from chat once everyone is back. Your saved history and approval settings stay in place.</p></article>
+    </div>
+    <h3>In 0.4.4</h3>
     <div className="pref-group release-list">
       <article><strong>Update when you’re ready</strong><p>When a new version is available, the dashboard and panel show a reminder until you restart on the new version.</p></article>
       <article><strong>Keep working</strong><p>Follow the download from either window. Finish pending reviews and save drafts before restarting.</p></article>
