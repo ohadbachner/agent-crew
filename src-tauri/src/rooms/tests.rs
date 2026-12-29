@@ -917,6 +917,8 @@ fn private_chat_answers_are_hidden_from_the_peer_and_architect() {
             },
         )
         .unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].target, w);
     let n = notices[0].entry;
     let answer = || Action {
         reply_to: Some(n),

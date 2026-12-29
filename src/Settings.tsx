@@ -4,12 +4,23 @@ import { homepage } from "../package.json";
 import { usage } from "./usage";
 import { Button } from "./affect/button";
 import { IconButton } from "./affect/icon-button";
-import { aliasKey, changePreferences, displayName, intervals, preferences, saveName, usePreferences, writeLocal, type Preferences } from "./personal";
+import { aliasKey, changePreferences, displayName, intervals, preferences, saveName, usePreferences, useLocal, writeLocal, type Preferences } from "./personal";
 import { BREAK_KEY, QUICK_KEY } from "./Pace";
 import { ReviewSetup } from "./Reviews";
 import { LinearTracking } from "./LinearTracking";
 import { LinkedApps } from "./LinkedApps";
 import { UpdateControls } from "./Updater";
+
+function ReplayPreference() {
+  const enabled = useLocal("crew.replay.v1") === "true";
+  const [failed, setFailed] = useState(false);
+  const blocked = navigator.doNotTrack === "1" || Reflect.get(navigator,"globalPrivacyControl");
+  return <label><span>Share masked session replays
+    <small>{blocked ? "Blocked by your privacy settings." : "PostHog receives dashboard and panel interactions. Text and inputs are masked. Chat and approvals are excluded."}</small>
+    {failed && <small role="alert">Couldn’t save the replay setting.</small>}
+  </span><input type="checkbox" role="switch" checked={enabled && !blocked} disabled={blocked}
+    onChange={e => setFailed(!writeLocal("crew.replay.v1",e.target.checked))}/></label>;
+}
 
 export type Page = "rooms" | "settings" | "report" | "updates" | null;
 
@@ -108,6 +119,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
             if (enabled) void usage?.({ event: "mac_usage_enabled" });
           }} />
         </label>
+        {usage && <ReplayPreference />}
       </div>
     </>}
     <h3>Updates</h3>
@@ -121,7 +133,7 @@ export function Settings({ onClose, onUpdates, onLinear }: { onLinear?:()=>void;
       </div>
     </div>
     <div className="pref-foot">
-      <button className="personal-link" onClick={() => update({ ...preferences(null), aliases: p.aliases })}>Restore defaults</button>
+      <button className="personal-link" onClick={() => { writeLocal("crew.replay.v1", null); update({ ...preferences(null), aliases: p.aliases }); }}>Restore defaults</button>
       <small>Keeps custom names.</small>
     </div>
   </section>;

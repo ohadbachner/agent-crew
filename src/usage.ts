@@ -2,7 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { version } from "../package.json";
 import { preferences } from "./personal";
 
-// No browser SDK inside the app. Its windows display private local sessions.
+// Basic usage is independent of the separate, opt-in masked replay module.
 const views = ["board", "crew", "fleet", "lanes", "overlaps", "list", "graph"] as const;
 type View = typeof views[number];
 type Action = { event: "mac_app_launched" | "mac_usage_enabled" }

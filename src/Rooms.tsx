@@ -1,3 +1,4 @@
+import { mention } from "./mention";
 import { CrewTimeline } from "./CrewTimeline";
 import { CrewWorkspace } from "./CrewWorkspace";
 import { usePanelChat } from "./usePanelChat";
@@ -650,7 +651,9 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
     setSearch(null);
     showHistory(false);
   }
-  const canSend = (!noRecipient || !!plan) && !!selected && !disabled && !shot.loading && !problem && (!!draft.text.trim() || !!shot.image);
+  const route = plan ? undefined : mention(room, recipients, target, draft.text);
+  const addressError = route?.error || (route && isApp(route.to) && shot.image ? "Linked chats cannot receive images." : "");
+  const canSend = !addressError && (!noRecipient || !!plan) && !!selected && !disabled && !shot.loading && !problem && (!!draft.text.trim() || !!shot.image);
   async function submitChat() {
     if (!canSend || sending.current) return;
     sending.current = true;
@@ -658,7 +661,10 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
       if (plan) {
         if (!await post(startAction(plan.target,plan.linked ?? [],plan.text))) return;
         draft.clear();
-      } else if (!await post({ action:"message", target, text:draft.text, image:shot.image?.data })) return;
+      } else if (route) {
+        if (!await post({ action:"message", target:route.to, text:draft.text, image:shot.image?.data })) return;
+        if (route.to !== target) draft.choose(draftKey(room, route.to));
+      }
       closeSearch();
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) input.current?.focus({preventScroll:true});
@@ -816,7 +822,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           </select>
           {!!room.members.length && <AttachButton draft={shot} disabled={disabled || !!app}/>}
           <input ref={input} aria-label="Mission message" aria-describedby="rm-audience" onPaste={textOnly ? undefined : shot.paste} disabled={disabled || (noRecipient && !linked.length)}
-            placeholder={room.paused ? "Paused" : target === "both" && linked.length ? "Message or /work @"+linked[0][0]+" …" : target === "both" && room.chat_only ? "Message everyone…" : target === "both" ? "Message or type “start work”…" : app ? "Message " + agentName(room,app) + ". Everyone sees it…" : "Private message to " + agentName(room,target) + "…"} value={draft.text}
+            placeholder={room.paused ? "Paused" : target === "both" ? "Message, @agent or /work…" : app ? "Message " + agentName(room,app) + ". Everyone sees it…" : "Private message to " + agentName(room,target) + "…"} value={draft.text}
             onKeyDown={e=>{ if (plan && e.key === "Escape" && !e.nativeEvent.isComposing) chatOnly(); }}
             onChange={e=>{
               const text = e.target.value;
@@ -826,7 +832,7 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
         </form>
         <ComposerTask
           eligible={canStart && !!selected && (target === "both" || linked.some(([a])=>a===target))
-            && !plan && !shot.image && !shot.loading}
+            && !plan && !route?.hint && !addressError && !shot.image && !shot.loading}
           recipient={app ? agentName(room,app) : undefined}
           hasDraft={!!canUseDraft}
           disabled={disabled || !!missing.length}
@@ -836,12 +842,12 @@ export function Mission({ room, agents, send, onCreate, onDelete }: {onCreate?:(
           <button key={l.app} type="button" className="personal-link rm-task-link" disabled={disabled}
             title="It can read and answer new messages to everyone and see replies. Private messages and screenshots stay hidden."
             onClick={()=>post({action:"link_chat", target:l.app})}>Let {agentName(room,l.app)} read and answer this chat</button>)}
-        <small id="rm-audience" className="rm-audience" aria-live="polite">{plan && !problem
+        <small id="rm-audience" className="rm-audience" aria-live="polite">{addressError || route?.hint || (plan && !problem
           ? "Return starts " + who + " · Shared task" : target === "both"
           ? room.chat_only ? noRecipient ? linked.length ? "Use /work for tasks. Turn on chat to send regular messages." : "Turn on chat for a connected app to send messages." :
             "Visible to " + [...room.members.map(m=>agentName(room,seat(m))), ...chatLinks(room).map(l=>agentName(room,l.app))].join(", ")
           : ("Visible to paired chats" + (room.aliases && Object.keys(room.aliases).length ? " ("+room.members.map(m=>agentName(room,seat(m))).join(", ")+")" : "") + (room.architect ? " and Architect" : "") + chatAudience(room)) :
-          app ? "Visible to the crew · Only " + agentName(room,app) + " is asked to reply" : "Private to " + agentName(room,target)}</small>
+          app ? "Visible to the crew · Only " + agentName(room,app) + " is asked to reply" : "Private to " + agentName(room,target))}</small>
       </aside>
       </CrewSplit>
     </>}
