@@ -11,8 +11,8 @@ const { version } = require("./package.json");
 const app = "Agent Crew.app";
 const base = "https://github.com/ohadbachner/agent-crew/releases/download/v" + version;
 const hashes = {
-  aarch64: "3a3c417d46d983b42953c437a6b3c1fd71de1ab4ab8d7c7a31cc151a24ff0527",
-  x64: "b687d7f3efb16232c30000a1375f930e99faca6a6c56122825fe5b19c42e7fa5",
+  aarch64: "0fa8ad63b792b73052eff69391eef827b80741d0dbdb9b461f404414776bae78",
+  x64: "4814a5e3c30e5a12c495e8d2415dee3c59eae0a218b73b3a3dd47ead5d4ecc60",
 };
 
 function command(file, args) {
