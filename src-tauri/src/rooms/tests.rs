@@ -4053,3 +4053,191 @@ fn reconnect_recovers_unfetched_user_chat_once_and_never_replays_answered_entrie
     restored.human(&id, action("pause")).unwrap();
     assert!(restored.human(&id, action("resume")).unwrap().1.is_empty());
 }
+
+fn review_handoff() -> Action {
+    serde_json::from_value(json!({
+        "action":"update","text":"Compared totals","reviewer":"codex",
+        "next":"Do the reported totals agree?"
+    }))
+    .unwrap()
+}
+
+#[test]
+fn explicit_review_handoff_to_idle_codex_is_one_exchange_and_never_grants_work() {
+    let (mut rooms, codex, claude) = paired();
+    let mut quiet = review_handoff();
+    quiet.reviewer = None;
+    quiet.next = Some("Codex should review this".into());
+    let (before, signals) = rooms.process(&claude, "fyi".into(), quiet).unwrap();
+    assert!(signals.is_empty());
+    assert_eq!(before["openRequests"], json!([]));
+    let (sent, notices) = rooms
+        .process(&claude, "review".into(), review_handoff())
+        .unwrap();
+    assert_eq!(notices.len(), 1);
+    let n = &notices[0];
+    assert_eq!(n.target, codex);
+    assert!(n.text.contains("reviewsForYou") && !n.text.contains("totals"));
+    assert!(rooms.0[0].accepts_notice(n));
+    assert_eq!(sent["reviewsForYou"], json!([]));
+    assert_eq!(sent["pending"]["kind"], "review");
+    assert_eq!(sent["pending"]["reply_to"], n.entry - 1);
+    assert_eq!(sent["pending"]["fetched_by"], json!([]));
+    assert_eq!(sent["pending"]["text"], "Do the reported totals agree?");
+    assert!(rooms
+        .process(&claude, "review".into(), review_handoff())
+        .unwrap()
+        .1
+        .is_empty());
+    let mut duplicate = review_handoff();
+    duplicate.text = "Must not replace progress".into();
+    assert!(rooms.process(&claude, "again".into(), duplicate).is_err());
+    let other = rooms
+        .process(&claude, "other".into(), action("check"))
+        .unwrap()
+        .0;
+    assert_eq!(other["pending"]["fetched_by"], json!([]));
+    assert_eq!(other["members"], sent["members"]);
+    let reply = Action {
+        reply_to: Some(n.entry),
+        ..action("reply")
+    };
+    assert!(rooms
+        .process(&claude, "wrong".into(), reply.clone())
+        .is_err());
+    for _ in 0..2 {
+        let (view, wakes) = rooms
+            .process(&codex, "read".into(), action("check"))
+            .unwrap();
+        assert!(wakes.is_empty());
+        assert_eq!(view["reviewsForYou"], json!([n.entry]));
+        assert_eq!(view["awaitingYourReply"], json!([]));
+        assert_eq!(view["pending"]["fetched_by"], json!(["codex"]));
+        assert!(view.get("userTask").is_none() && view.get("queuedStart").is_none());
+        assert_eq!(view["members"][0]["task"], before["members"][0]["task"]);
+        assert!(!rooms.0[0].accepts_notice(n));
+    }
+    let (done, response) = rooms
+        .process(&codex, "answer".into(), reply.clone())
+        .unwrap();
+    assert_eq!(response.len(), 1);
+    assert_eq!(response[0].target, claude);
+    assert_eq!(done["reviewsForYou"], json!([]));
+    assert_eq!(done["openRequests"], json!([]));
+    assert!(rooms.process(&codex, "second".into(), reply).is_err());
+    assert!(rooms
+        .process(&claude, "assign".into(), action("assign"))
+        .is_err());
+}
+
+#[test]
+fn review_handoff_retries_only_failed_unread_notices_and_never_reopens() {
+    for (receipt, retry) in [
+        ("codex · queued", false),
+        ("sending", false),
+        ("codex · unconfirmed", true),
+        ("codex · room", true),
+    ] {
+        let (mut rooms, codex, claude) = paired();
+        let id = rooms.0[0].id.clone();
+        let (_, wake) = rooms
+            .process(&claude, "post".into(), review_handoff())
+            .unwrap();
+        rooms.0[0].entries.last_mut().unwrap().delivery = receipt.into();
+        let cycle = |rooms: &mut Rooms| {
+            rooms.human(&id, action("pause")).unwrap();
+            rooms.human(&id, action("resume")).unwrap().1
+        };
+        let after = cycle(&mut rooms);
+        assert_eq!(after.len(), usize::from(retry));
+        if retry {
+            assert_eq!(after[0].target, codex);
+            assert_eq!(after[0].entry, wake[0].entry);
+        }
+        assert!(cycle(&mut rooms).is_empty());
+        rooms
+            .process(&codex, "pickup".into(), action("check"))
+            .unwrap();
+        rooms.0[0].entries.last_mut().unwrap().delivery = "codex · unconfirmed".into();
+        assert!(cycle(&mut rooms).is_empty());
+        rooms
+            .human(
+                &id,
+                Action {
+                    reply_to: Some(wake[0].entry),
+                    ..action("cancel")
+                },
+            )
+            .unwrap();
+        assert!(cycle(&mut rooms).is_empty());
+        assert!(!rooms.0[0].accepts_notice(&wake[0]));
+    }
+}
+
+#[test]
+fn invalid_review_handoffs_are_atomic() {
+    let (mut rooms, _, claude) = paired();
+    let before = rooms
+        .process(&claude, "before".into(), action("check"))
+        .unwrap()
+        .0;
+    for (k, v) in [
+        ("reviewer", json!("")),
+        ("reviewer", json!("both")),
+        ("reviewer", json!("claude")),
+        ("reviewer", json!("codex-2")),
+        ("next", Value::Null),
+        ("next", json!(" ")),
+        ("target", json!("codex")),
+        ("action", json!("say")),
+        ("file", json!("picture:abc")),
+    ] {
+        let mut a = json!(review_handoff());
+        a[k] = v;
+        assert!(rooms
+            .process(&claude, "bad".into(), serde_json::from_value(a).unwrap())
+            .is_err());
+    }
+    let after = rooms
+        .process(&claude, "after".into(), action("check"))
+        .unwrap()
+        .0;
+    assert_eq!(after["members"], before["members"]);
+    assert_eq!(after["recent"], before["recent"]);
+    assert_eq!(after["openRequests"], json!([]));
+}
+
+#[test]
+fn unrelated_chat_cannot_pick_up_or_answer_review_and_private_messages_stay_private() {
+    let (mut rooms, codex, claude) = paired();
+    let (third, _) = helper(&mut rooms, "separate-chat");
+    let id = rooms.0[0].id.clone();
+    rooms
+        .human(
+            &id,
+            Action {
+                target: "claude".into(),
+                text: "Private note".into(),
+                ..action("message")
+            },
+        )
+        .unwrap();
+    let (_, wake) = rooms
+        .process(&claude, "post".into(), review_handoff())
+        .unwrap();
+    assert_eq!(wake.len(), 1);
+    assert_eq!(wake[0].target, codex);
+    let view = rooms
+        .process(&third, "check".into(), action("check"))
+        .unwrap()
+        .0;
+    assert!(!view.to_string().contains("Private note"));
+    assert_eq!(view["reviewsForYou"], json!([]));
+    assert_eq!(view["pending"]["fetched_by"], json!([]));
+    let reply = Action {
+        reply_to: Some(wake[0].entry),
+        ..action("reply")
+    };
+    assert!(rooms.process(&third, "reply".into(), reply).is_err());
+    assert!(rooms.0[0].accepts_notice(&wake[0]));
+}

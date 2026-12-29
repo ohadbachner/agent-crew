@@ -48,6 +48,16 @@ export function providerOf(name: Seat): Provider {
   return name.startsWith("codex") ? "codex" : "claude";
 }
 
+export function reviewStatus(room: Room, entry: Room["entries"][number]) {
+  if (entry.kind !== "review" || entry.to === "both" || entry.to === "you") return null;
+  if (room.entries.some(e => e.kind === "reply" && e.reply_to === entry.id && e.from === entry.to)) return "Answered";
+  if (!requestIds(room).includes(entry.id)) return "Closed";
+  if (entry.fetched_by?.includes(entry.to)) return "Picked up";
+  const state = entry.delivery?.split(" · ").pop();
+  if (state === "queued" || state === "inbox") return "Queued";
+  return state === "sending" ? "Sending…" : "Delivery unconfirmed";
+}
+
 export function requestIds(room: Room) {
   return room.requests ?? (room.pending == null ? [] : [room.pending]);
 }

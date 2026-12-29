@@ -117,12 +117,13 @@ test("a running connector refuses untrusted replacements and recovers on the sam
   assert.deepEqual(await once(child, "close"), [0, null]);
 });
 
-for (const { manager, codeMode = false, firstJoin, replace = false } of [
+for (const { manager, codeMode = false, firstJoin, replace = false, handoff = false } of [
+  { manager: "claude", handoff: true },
   { manager: "claude" }, { manager: "codex" }, { manager: "codex", codeMode: true },
   { manager: "codex", firstJoin: "claude" }, { manager: "codex", firstJoin: "codex", codeMode: true },
   { manager: "codex", firstJoin: "codex", codeMode: true, replace: true },
 ]) {
-  const scenario = replace ? "both live clients reconnect after replacing the Agent Crew executable and continue by themselves" : firstJoin
+  const scenario = handoff ? "Claude review handoff queues one notice in Codex and receives a single answer" : replace ? "both live clients reconnect after replacing the Agent Crew executable and continue by themselves" : firstJoin
     ? `App room with ${firstJoin} joining first keeps invitations private, delivers Start work and reconnects both chats`
     : manager + (codeMode ? " in code mode" : "") + " invites, asks, receives a reply and requests review in a verified room";
   test(scenario, { timeout: 45000 }, async (t) => {
@@ -283,6 +284,56 @@ for (const { manager, codeMode = false, firstJoin, replace = false } of [
             const text = Array.isArray(result) ? result.find(c => c.text?.startsWith("{"))?.text : result;
             assert.ok(text?.startsWith("{"), provider + " missing room response at step " + step);
             state = JSON.parse(text.split("\n")[0]);
+          }
+          if (handoff) {
+            // Local model fixtures drive the real CLIs. Only a notice in the
+            // isolated Codex queue may trigger a check. No Start work or user message.
+            if (provider === "claude") {
+              if (step === 1) return {action:"invite",text:"Review fixture"};
+              if (step === 2) {
+                invite.resolve(state.code);
+                await joined.promise;
+                return {action:"update",text:"Both totals are 42",reviewer:"codex",next:"Do they match?"};
+              }
+              if (step === 3) {
+                assert.equal(state.pending.kind,"review");
+                assert.deepEqual(state.pending.fetched_by,[]);
+                const answer = await done.promise;
+                assert.equal(state.pending.id,answer);
+                await waitForDelivery("reply");
+                return {action:"check"};
+              }
+              assert.deepEqual(state.openRequests,[]);
+              assert.equal(state.recent[0].text,"They match.");
+              assert.equal(state.recent[0].delivery,"claude · inbox");
+              assert.equal(state.recent[0].reply_to,await done.promise);
+              return;
+            }
+            if (step === 1) return {action:"join",code:await invite.promise};
+            if (step === 2) {
+              assert.deepEqual(await queued(),[]);
+              joined.resolve();
+              for (let i=0; i<24; i++) {
+                const notices = await queued();
+                if (notices.length) {
+                  assert.equal(notices.length,1);
+                  assert.ok(notices[0].startsWith("agent-crew.check."+state.room+"."));
+                  return {action:"check"};
+                }
+                await new Promise(resolve=>setTimeout(resolve,100));
+              }
+              throw Error("No review notice in the isolated queue");
+            }
+            if (step === 3) {
+              assert.deepEqual(state.reviewsForYou,[state.pending.id]);
+              assert.deepEqual(state.pending.fetched_by,["codex"]);
+              assert.equal(state.pending.text,"Do they match?");
+              assert.equal(state.userTask,undefined);
+              return {action:"reply",reply_to:state.pending.id,text:"They match."};
+            }
+            assert.deepEqual(state.openRequests,[]);
+            done.resolve(state.recent[0].reply_to);
+            return;
           }
           // Observe a real receipt for the notice, independently of reading
           // the content via MCP. A busy client may take several polls.
@@ -515,6 +566,12 @@ approval_mode = "approve"
     }
     try {
       await Promise.race([failure.promise, Promise.all([client("claude"), client("codex"), done.promise])]);
+      if (handoff) {
+        const history = JSON.parse(saved()).rooms[0].entries;
+        for (const kind of ["review","reply"]) assert.equal(history.filter(e=>e.kind===kind).length,1);
+        assert.ok(!history.some(e=>["work","assign","message"].includes(e.kind)));
+        return;
+      }
       for (const name of ["Claude Code", "Codex"]) assert.ok(saved().includes(name + " reconnected"));
       // The first chat back waits. The second one continues the crew without Resume.
       assert.equal(returned.length, 2);

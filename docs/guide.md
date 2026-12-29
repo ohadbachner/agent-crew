@@ -116,6 +116,18 @@ Unsent messages and assignments stay in memory, separately for each crew and rec
 
 You can also start from either chat. Say “Use the Agent Crew mission tool to invite the other chat to check discount expiry. Make Claude Code the manager. Show me the join code.” If you don't specify a manager, the inviter manages. Use **Copy invitation** in Crews or type **Join Agent Crew** followed by the code in the other chat.
 
+### Ask a teammate to review an update
+
+Use a connected chat’s member ID from `members` as `reviewer` and put the review question in `next`. For example, Claude can send this shared request to Codex.
+
+```json
+{"action":"update","text":"Both totals are 42.","reviewer":"codex","next":"Do the reported totals match?"}
+```
+
+Without `reviewer`, a next step stays quiet. A review is visible to the crew. Only the reviewer gets the request to reply. **Queued** means a notice reached the native queue. **Picked up** means the reviewer fetched it with `check`. **Answered** means a matching reply arrived. A review grants no new work or permissions.
+
+If the connector still lists the older arguments, reload it or use `action: "review"` with the teammate’s ID in `target`. During a reconnect, Agent Crew can retry an undelivered review while the app remains open. Finish pending reviews before quitting the app.
+
 ### Use the automatic mission handoff
 
 When the second chat joins, Agent Crew creates one `MISSION.md` for the crew. Open **Mission.md** below **Pipeline** to see the shared goal, manager, roadmap, assigned work, each chat’s latest report, tests and next steps. Both chats contribute through ordinary progress updates. Agent Crew also records reported pipeline status, planned files, overlaps and recent handoffs and merge decisions.

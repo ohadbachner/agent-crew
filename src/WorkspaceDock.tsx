@@ -1,7 +1,7 @@
 import { mention } from "./mention";
 import { useEffect, useRef, useState } from "react";
 import { chatKey, chatLabel, panelThread, type Row } from "./activityModel";
-import { agentName, entryName, isApp, providerOf, seat, type AgentId, type Recipient } from "./roomTeam";
+import { reviewStatus, agentName, entryName, isApp, providerOf, seat, type AgentId, type Recipient } from "./roomTeam";
 import type { Room, Send } from "./Rooms";
 import { harnessLogo } from "./logos";
 import { AppName } from "./LinkedApps";
@@ -42,6 +42,7 @@ export function Feed({ events, visit }: { events: ReturnType<typeof sharedFeed>;
                 {e.text}
                 {e.image && " · Image in crew"}
               </p>
+              {e.kind === "review" && <small>Review · {reviewStatus(b.room, e)}</small>}
             </div>
           </div>
         );
@@ -86,6 +87,7 @@ function Lines({
                 {e.text}
                 {e.image && " · Image in crew"}
               </p>
+              {e.kind === "review" && <small>Review · {reviewStatus(b.room, e)}</small>}
             </div>
           </div>
         );

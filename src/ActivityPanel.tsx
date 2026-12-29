@@ -11,7 +11,7 @@ import { harnessLogo } from "./logos";
 import { readLocal, useLocal, writeLocal } from "./personal";
 import { usePendingApprovals } from "./Reviews";
 import { StartWork } from "./RoomStart";
-import { agentName, chatLinks, entryName, isApp, providerOf, seat, type Recipient } from "./roomTeam";
+import { reviewStatus, agentName, chatLinks, entryName, isApp, providerOf, seat, type Recipient } from "./roomTeam";
 import { recentSteps } from "./roomWork";
 import { CreateCrew, CreatePlan, CrewWelcome } from "./PanelCreate";
 import { jobs, layoutFrom, layoutKey, tree, lineage } from "./crewWorkspaceModel";
@@ -102,7 +102,7 @@ function Conversation({room,recipient,back}: {room: Room; recipient: Recipient; 
             {to && <span>→ {entryName(room,to,e.id)}</span>}
             {e.at && <time>{new Date(e.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time>}
           </header>
-          <p dir="auto">{kinds[e.kind] && <small>{kinds[e.kind]} · </small>}{text || "Open attachment in dashboard"}</p>
+          <p dir="auto">{kinds[e.kind] && <small>{kinds[e.kind]}{e.kind === "review" && " · " + reviewStatus(room,e)} · </small>}{text || "Open attachment in dashboard"}</p>
         </article>;
       }) : <p>No recent messages</p>}
     </div>

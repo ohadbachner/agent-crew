@@ -38,7 +38,7 @@ import { InviteApps, chatState, latestLinkedReports, linkedReceipts, linkCardRev
 import { MissionBrief, type Brief, type PlanEdit } from "./MissionBrief";
 import { currentPipeline, type Pipeline } from "./pipelineView";
 
-import { audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target, type Recipient, chatLinks, isApp, recipientName } from "./roomTeam";
+import { reviewStatus, audience, draftKey, draftKeys, names, openRequests, providerOf, recipientSessions, requestIds, seat, type Provider, type Seat, type Target, type Recipient, chatLinks, isApp, recipientName } from "./roomTeam";
 import {agentName, entryName, managerChoice, coordinator, type Aliases, type Lead, type AgentId} from "./roomTeam";
 import {TeamSettings, type RosterEdit} from "./Roster";
 type Chat = { provider: Provider; id: string; cwd: string };
@@ -456,6 +456,8 @@ function receipt(room:Room,entry: Entry) {
 }
 
 function ChatStatus({ entry, room }: {entry: Entry; room: Room}) {
+  const review = reviewStatus(room,entry);
+  if (review) return <small>{review === "Queued" && entry.delivery.endsWith(" · queued") ? receipts.queued : review}</small>;
   if (entry.kind==="linked_work")
     return <small>{[workLabel(entry.delivery), deliveryTiming(entry)].filter(Boolean).join(" · ")}</small>;
   if (entry.kind === "work" && entry.from === "you") {
