@@ -132,3 +132,14 @@ test("the tour explains subcrews, connected apps and opting in to Linear",()=>{
   assert.match(html,/data-view="rooms"[^>]*>Crews</);
   assert.match(html,/With tracking enabled for a crew/);
 });
+
+test("update guidance names the temporary data, original chats and separate replay opt-in",()=>{
+  assert.match(html,/copy private messages and unsent drafts before restarting/);
+  assert.match(html,/approval settings stay in place/);
+  assert.match(html,/Reconnect agents/);
+  assert.match(html,/Resume crew/);
+  assert.match(html,/@claude Any blockers/);
+  assert.match(html,/id="replay-option" hidden/);
+  assert.doesNotMatch(html,/id="share-replay"[^>]* checked/);
+  assert.match(html,/Recording is off by default/);
+});
