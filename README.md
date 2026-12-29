@@ -143,7 +143,7 @@ Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Direct mess
 
 ## Updates and removal
 
-Agent Crew checks GitHub Releases at launch and every six hours. A blue dot on the edge tab signals an update. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish pending reviews and send or clear drafts before restarting. Mission crews continue once every original chat reconnects. A crew you paused stays paused. Saved crews, sub-crews and recent shared history stay on this Mac until you delete the crew. Copy anything you need from private messages before restarting.
+Agent Crew checks GitHub Releases at launch and every six hours. An update banner stays in the dashboard and panel until the new version is running. Select **Install**, then **Restart** when ready. A collapsed panel shows an arrow and the edge tab shows a blue dot. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish pending reviews and send or clear drafts before restarting. Mission crews continue once every original chat reconnects. A crew you paused stays paused. Saved crews, sub-crews and recent shared history stay on this Mac until you delete the crew. Copy anything you need from private messages before restarting.
 
 **Already on v0.2 through v0.4.2?** Open **Settings → Updates → Check for updates**. Choose **Install 0.4.3**, then restart when you’re ready.
 

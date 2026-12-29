@@ -24,7 +24,7 @@ import { HARNESS, harnessLogo, linearLogo, toolLogo } from "./logos";
 import type { Agent, Project, Source, Status } from "./types";
 import { FILTER_KEY, FILTER_NAMES, filterAgents, flatten, groupByStatus, HOURS_KEY, isOpenAgent, selectedHours, selectedFilter, type Filter } from "./status";
 import { Reviews } from "./Reviews";
-import { UpdateButton, WhatsNew } from "./Updater";
+import { UpdateBanner, UpdateButton, WhatsNew } from "./Updater";
 import { redact } from "./privacy";
 import { BoardView, CrewView, FleetView, LanesView, OverlapView, contextLimit, findOverlaps, plain, shortModel } from "./views";
 
@@ -194,6 +194,7 @@ export default function App() {
             <PageButtons page={page} onPage={next => { setSelected(null); setPage(next ?? home); }} />
           </div>
         </header>
+        <UpdateBanner />
 
         {!page && <div className="ac-filters">
           {overview && <button type="button" className="ac-switch" aria-pressed={diagram}

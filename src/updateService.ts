@@ -20,11 +20,22 @@ type Dependencies = {
   publish: (status: Status) => void;
 };
 
+export function pendingVersion(saved: unknown, running: string): string | undefined {
+  // Only restore a label. The native updater must reacquire the release before installation.
+  if (typeof saved !== "string" || !/^\d+\.\d+\.\d+$/.test(saved)) return;
+  const current = running.split(".").map(Number);
+  const parts = saved.split(".").map(Number);
+  if (!parts.every(Number.isSafeInteger)) return;
+  for (const [i, part] of parts.entries()) {
+    if (part !== current[i]) return part > current[i] ? saved : undefined;
+  }
+}
+
 // The dashboard owns the native handle. The other windows can request an action,
 // but cannot supply a download URL or turn a saved status into an install.
-export function updateService(deps: Dependencies) {
+export function updateService(deps: Dependencies, lastVersion?: string) {
   let release: Release | null = null;
-  let status: Status = { phase: "idle" };
+  let status: Status = { phase: "idle", version: lastVersion };
   let busy = false;
   function send(next: Status) {
     status = next;

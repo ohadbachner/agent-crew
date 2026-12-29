@@ -6,7 +6,7 @@ import { version } from "../package.json";
 import { Button } from "./affect/button";
 import { call, isLive, isMock } from "./api";
 import { parse, preferences, readLocal, useLocal, writeLocal } from "./personal";
-import { updateService, type Action, type Status } from "./updateService";
+import { pendingVersion, updateService, type Action, type Status } from "./updateService";
 
 const EVERY = 6 * 60 * 60_000;
 const STATUS = "agentCrew.update";
@@ -27,7 +27,7 @@ export function startUpdates() {
       if (readLocal(DRAFTS) === "true" || readLocal(ACTIVITY_DRAFTS) === "true") return "Send or clear your side panel drafts before restarting.";
       return call<string | null>("mission_restart_block");
     },
-  });
+  }, pendingVersion(parse(readLocal(STATUS)).version, version));
   void listen<Action>(COMMAND, e => void run(e.payload));
   void run("check");
   window.setInterval(() => void run("check"), EVERY);
@@ -35,16 +35,15 @@ export function startUpdates() {
 
 export function useUpdateStatus(): Status {
   const status = parse(useLocal(STATUS));
-  return status?.phase ? status : { phase: "idle" };
+  if (!status?.phase || (status.version && !pendingVersion(status.version, version))) return { phase: "idle" };
+  return status;
 }
 
-export function UpdateButton({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+export function UpdateButton({ onOpen }: { onOpen: () => void }) {
   const status = useUpdateStatus();
   const read = useLocal(READ);
-  if (!status.version && (isMock || read === JSON.stringify(version))) return null;
-  const label = status.phase === "installed" ? "Restart to update" : status.version ?
-    (compact ? "Update available" : "Update to " + status.version) : "What’s new";
-  return <button className="update-link" onClick={onOpen}>{label}</button>;
+  if (status.version || isMock || read === JSON.stringify(version)) return null;
+  return <button className="update-link" onClick={onOpen}>What’s new</button>;
 }
 
 function message(s: Status) {
@@ -59,16 +58,51 @@ function message(s: Status) {
   }
 }
 
-export function UpdateControls() {
-  const status = useUpdateStatus();
+function useUpdateRequest() {
   const [error, setError] = useState(false);
-  const ready = status.phase === "installed";
-  const busy = ["checking", "downloading", "installing"].includes(status.phase);
   const request = async (action: Action) => {
     setError(false);
     try { await emitTo("main", COMMAND, action); }
     catch { setError(true); }
   };
+  return { request, error };
+}
+
+export function UpdateBanner({ expand }: { expand?: () => void }) {
+  const status = useUpdateStatus();
+  const { request, error } = useUpdateRequest();
+  if (!status.version) return null;
+  if (expand) return <button className="update-dot" title="Expand for update" aria-label="Expand for update" onClick={expand}>↑</button>;
+  return <UpdateNotice status={status} request={request} failed={error} />;
+}
+
+export function UpdateNotice({ status, request, failed }: {
+  status: Status; request: (action: Action) => void; failed?: boolean;
+}) {
+  const { phase, version: next } = status;
+  if (!next || phase === "current") return null;
+  const action = phase === "installed" ? "restart" : phase === "available" ? "install" : phase === "idle" ? "check" : null;
+  const label = action === "restart" ? "Restart" : action === "check" || status.error || failed ? "Retry" : "Install";
+  const title = action === "restart" ? "Restart to finish" : action ? "Update available" : message(status);
+  const warning = failed ? "Couldn’t reach the updater. Reopen Agent Crew." : status.error;
+  return <div className="update-banner" role="region" aria-label="Agent Crew update" data-tauri-drag-region>
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 3v10M6 9l4 4 4-4M3 13v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/>
+    </svg>
+    <div className="update-copy">
+      <div role="status"><strong>{title}</strong> <span>v{next}</span></div>
+      {warning ? <small role="alert">{warning}</small> :
+        action === "restart" && <small>Save private messages before restarting.</small>}
+    </div>
+    {action && <button type="button" onClick={() => request(action)}>{label}</button>}
+  </div>;
+}
+
+export function UpdateControls() {
+  const status = useUpdateStatus();
+  const { request, error } = useUpdateRequest();
+  const ready = status.phase === "installed";
+  const busy = ["checking", "downloading", "installing"].includes(status.phase);
   return <div className="update-controls">
     <div>
       <strong>Agent Crew {version}</strong>

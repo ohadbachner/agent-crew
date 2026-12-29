@@ -525,3 +525,37 @@ a { color: var(--accent); cursor: pointer; }
 .tracking-room .tracking-choice { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; }
 .tracking-room input:not([type=checkbox]) { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; width: 135px; background: var(--panel); color: var(--ink); font: inherit; }
 .tracking-room [role=alert] { color: var(--warn); }
+
+/* Shared across the dashboard and both panel layouts, outside scrolling content. */
+.update-banner {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  flex: none; padding: 7px 12px; min-height: 42px; font-size: 13px; line-height: 1.35;
+  color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+}
+.update-banner svg { color: var(--accent); flex: none; }
+.update-copy { min-width: 0; overflow-wrap: anywhere; }
+.update-copy strong { font-weight: 600; }
+.update-copy span { color: var(--body); font-variant-numeric: tabular-nums; }
+.update-copy small { display: block; max-width: 54ch; font-size: 12px; margin-top: 3px; }
+.update-banner button, .activity-panel .update-banner button, .activity-panel .update-dot {
+  flex: none; border: 0; border-radius: 7px; background: var(--accent);
+  color: var(--panel); font: inherit; font-weight: 600; cursor: pointer; padding: 6px 12px;
+}
+.update-banner button:hover, .activity-panel .update-banner button:hover:not(:disabled),
+.activity-panel .update-dot:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 90%, var(--ink)); }
+.main:has(.workspace-host:not([hidden])) > .update-banner { padding-inline: 84px; }
+:is(.mini,.activity-panel) .update-banner { gap: 8px; font-size: 12px; padding: 7px 10px; justify-content: space-between; }
+:is(.mini,.activity-panel) .update-copy { flex: 1; }
+.activity-panel .update-dot { align-self: center; width: 26px; height: 26px; padding: 0; margin: 3px; }
+.activity-panel[data-top=true] .update-banner {
+  width: 120px; padding: 4px 6px; flex-direction: column; gap: 6px; text-align: center; justify-content: center;
+  border-right: 1px solid var(--line); border-bottom: none;
+}
+.activity-panel[data-top=true] .update-copy { flex: 0 1 auto; overflow: auto; }
+.activity-panel[data-top=true] .update-banner svg { display: none; }
+@media (max-width: 290px) {
+  .update-banner svg { display: none; }
+  :is(.mini,.activity-panel) .update-banner { flex-wrap: wrap; }
+  :is(.mini,.activity-panel) .update-copy { flex-basis: 96px; }
+}
