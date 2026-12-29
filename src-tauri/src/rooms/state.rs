@@ -704,9 +704,8 @@ impl Rooms {
                 return Err("This chat already belongs to a crew. Open a fresh chat in the same project and paste the invitation there. Leave the existing crew intact.");
             }
             let room = &mut self.0[i];
-            if !room.members.iter().any(|m| &m.chat == caller)
-                && !room.reconnect(caller, &a)
-            {
+            let was_paused = room.paused;
+            if !room.members.iter().any(|m| &m.chat == caller) && !room.reconnect(caller, &a) {
                 return Err(
                     "This chat restarted or changed project. Disconnect the old crew in Agent Crew and pair again.",
                 );
@@ -809,7 +808,12 @@ impl Rooms {
                     });
                     response["pickupGuidance"] = json!("A Start work notice is waiting in this chat’s queue. Retrieve it now with one literal mission call using queuedStart. Only a matching userTask authorizes work.");
                 }
-                return Ok((response, vec![]));
+                let notices = if was_paused && !room.paused {
+                    room.recover_messages()
+                } else {
+                    vec![]
+                };
+                return Ok((response, notices));
             }
             if a.action == "view" {
                 if room.paused {
@@ -1261,8 +1265,12 @@ impl Rooms {
             }
             "resume" if room.members.iter().any(|m| !m.connected) => return Err(WAITING),
             "resume" => {
+                let was_paused = room.paused;
                 room.paused = false;
                 room.user_paused = false;
+                if was_paused {
+                    return Ok((Value::Null, room.recover_messages()));
+                }
             }
             "roadmap" if !room.paused => room.set_roadmap(&a)?,
             // Also while paused, or after a chat has disconnected.
@@ -1328,6 +1336,25 @@ impl Rooms {
 impl Room {
     pub(super) fn ready(&self) -> bool {
         matches!(self.invite, Invitation::Closed)
+    }
+
+    // A mapped secondary chat can move back to the original crew project.
+    // A new folder claimed by the caller is never a source of authority.
+    pub(super) fn notice_project(&self, s: &Session) -> Option<std::path::PathBuf> {
+        let first = &self.members.first()?.chat.session;
+        if !self.ready()
+            || s.provider != "codex"
+            || first == s
+            || !self.members.iter().any(|m| m.chat.session == *s)
+        {
+            return None;
+        }
+        let root = std::path::PathBuf::from(&first.cwd);
+        if self.project.as_ref().is_some_and(|p| p != &root) || root == std::path::Path::new(&s.cwd)
+        {
+            return None;
+        }
+        Some(root)
     }
 
     fn next_invite(&mut self) {
@@ -2002,6 +2029,38 @@ impl Room {
                 .map(|s| work_mark(&self.id, s.entry))
                 .collect(),
         )
+    }
+
+    // One wake per recipient when sharing actually reopens. Never issue
+    // another work token, repeat a fetched message or notify a new seat.
+    fn recover_messages(&mut self) -> Vec<Notice> {
+        let mut out = Vec::new();
+        for i in 0..self.members.len() {
+            let m = &self.members[i];
+            if !m.connected {
+                continue;
+            }
+            let pending = self
+                .entries
+                .iter()
+                .rev()
+                .find(|e| {
+                    self.addressed(e, &m.name)
+                        && !e.fetched_by.contains(&m.name)
+                        && !self.answered(&m.name, e.id)
+                        && (matches!(e.delivery.as_str(), "unconfirmed" | "sending" | "room")
+                            || e.delivery.split(", ").any(|part| {
+                                part.split_once(" · ").is_some_and(|(name, state)| {
+                                    name == m.name && matches!(state, "unconfirmed" | "room")
+                                })
+                            }))
+                })
+                .map(|e| e.id);
+            if let Some(id) = pending {
+                out.push(self.signal(i, id, "message", "you"));
+            }
+        }
+        out
     }
 
     fn check(&mut self, who: &str) -> Value {

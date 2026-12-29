@@ -462,7 +462,7 @@ export function CrewWorkspace({
               edit={() => edit(focus, focus.group ? "groups" : "plan")}
               manage={() => manage(focus)}
               assign={(row) => assign(focus, row.id)}
-              toggle={() => void post(focus.room, { action: focus.room.paused ? "resume" : "pause" })}
+              toggle={() => void post(focus.room, { action: focus.room.members.some(m => m.connected === false) ? "reconnect" : focus.room.paused ? "resume" : "pause" })}
             />
             {!!kids(key).length && (
               <section>

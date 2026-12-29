@@ -395,6 +395,11 @@ export function WorkspaceDock({
               focus && (
                 <small className="md-note" role="status">
                   {note}
+                  {focus.room.paused && !focus.room.setup && !focus.room.invitation && (
+                    <button type="button" className="textlink" disabled={busy} onClick={() => void post(focus.room, {action: focus.room.members.some(m => m.connected === false) ? "reconnect" : "resume"})}>
+                      {focus.room.members.some(m => m.connected === false) ? "Reconnect agents" : "Resume crew"}
+                    </button>
+                  )}
                 </small>
               )
             )}

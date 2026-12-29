@@ -154,9 +154,9 @@ export function MissionHome({
           {!waiting && !group && (
             <button
               className="ico"
-              disabled={busy || reconnect}
+              disabled={busy}
               onClick={toggle}
-              aria-label={room.paused ? "Resume crew" : "Pause crew"}
+              aria-label={reconnect ? "Reconnect original chats" : room.paused ? "Resume crew" : "Pause crew"}
             >
               <Icon name={room.paused ? "play" : "pause"} />
             </button>
@@ -170,7 +170,7 @@ export function MissionHome({
         <h1>{missionGoal(room, group)}</h1>
       </div>
       {(waiting || reconnect) && (
-        <button className="act" onClick={manage}>
+        <button className="act" disabled={busy} onClick={waiting ? manage : toggle}>
           {waiting ? "Finish connecting" : "Reconnect agents"} <Icon name="next" />
         </button>
       )}

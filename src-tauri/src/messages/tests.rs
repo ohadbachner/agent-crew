@@ -15,16 +15,16 @@ fn existing_chat_picker_is_shared_but_conversations_stay_in_the_mini_panel() {
 
 const ID: &str = "11223344-1111-4444-abcd-112233445566";
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(PathBuf);
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir =
             std::env::temp_dir().join(format!("crew-message-{:032x}", rand::random::<u128>()));
         fs::create_dir(&dir).unwrap();
         Self(dir)
     }
 
-    fn session(&self, provider: &str) -> Session {
+    pub(super) fn session(&self, provider: &str) -> Session {
         Session {
             provider: provider.into(),
             id: ID.into(),
@@ -32,7 +32,7 @@ impl Fixture {
         }
     }
 
-    fn log(&self, provider: &str, project: &str) -> PathBuf {
+    pub(super) fn log(&self, provider: &str, project: &str) -> PathBuf {
         let path = if provider == "codex" {
             self.0.join(format!(
                 ".codex/sessions/2020/01/01/rollout-test-{ID}.jsonl"
@@ -210,4 +210,44 @@ fn desktop_inbox_allows_explicitly_empty_folder_only_with_matching_identity() {
         invalid[key] = value;
         assert!(!matches_inbox(&invalid, &s, 5));
     }
+}
+
+#[test]
+fn moved_thread_requires_original_header_unique_log_latest_turn_and_crew_project() {
+    let f = Fixture::new();
+    let home = f.0.canonicalize().unwrap();
+    let project = home.join("shared");
+    fs::create_dir(&project).unwrap();
+    let s = f.session("codex");
+    let path = f.log("codex", "");
+    let file = path
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .unwrap()
+        .join(path.file_name().unwrap());
+    let header = json!({"type":"session_meta","payload":{"id":ID,"cwd":s.cwd,"source":"cli"}});
+    let turn = json!({"type":"turn_context","payload":{"cwd":project}});
+    let info = json!({"id":ID,"path":file,"cwd":project});
+    let check = |t: &Value| history::verified_move(&home, &s, &project, t);
+    fs::write(&path, format!("{header}\n")).unwrap();
+    assert!(!check(&info));
+    fs::write(&path, format!("{header}\n{turn}\n")).unwrap();
+    assert!(check(&info));
+    for k in ["id", "cwd", "path"] {
+        let mut wrong = info.clone();
+        wrong[k] = json!("different");
+        assert!(!check(&wrong));
+    }
+    assert!(!history::verified_move(&home, &s, &home, &info));
+    let other = json!({"type":"turn_context","payload":{"cwd":home}});
+    fs::write(&path, format!("{header}\n{turn}\n{other}\n")).unwrap();
+    assert!(!check(&info));
+    fs::write(&path, format!("{header}\n{turn}\n")).unwrap();
+    fs::copy(
+        &path,
+        path.with_file_name(format!("rollout-copy-{ID}.jsonl")),
+    )
+    .unwrap();
+    assert!(!check(&info));
 }

@@ -3983,3 +3983,71 @@ fn a_restarted_codex_cannot_revive_unrelated_or_invalid_starts() {
 }
 
 mod coordination_flow;
+
+#[test]
+fn reconnect_only_anchors_a_secondary_codex_in_the_existing_crew_folder() {
+    let (mut rooms, _, _) = paired();
+    let r = &mut rooms.0[0];
+    r.members.swap(0, 1);
+    r.members[1].chat.session.cwd = "/old".into();
+    let s = r.members[1].chat.session.clone();
+    assert_eq!(r.notice_project(&s), Some(PathBuf::from("/tmp")));
+    let mut other = s.clone();
+    other.id.push('x');
+    assert!(r.notice_project(&other).is_none());
+    r.project = Some("/different".into());
+    assert!(r.notice_project(&s).is_none());
+    r.project = None;
+    r.members.swap(0, 1);
+    assert!(r.notice_project(&s).is_none());
+    assert_eq!(r.members[0].chat.session, s);
+}
+
+#[test]
+fn reconnect_recovers_unfetched_user_chat_once_and_never_replays_answered_entries() {
+    let (mut rooms, c, w) = paired();
+    let id = rooms.0[0].id.clone();
+    let message = || Action {
+        target: "both".into(),
+        ..action("message")
+    };
+    let first = rooms.human(&id, message()).unwrap().1[0].entry;
+    rooms
+        .process(
+            &c,
+            "answered".into(),
+            Action {
+                reply_to: Some(first),
+                ..action("reply")
+            },
+        )
+        .unwrap();
+    let latest = rooms.human(&id, message()).unwrap().1[0].entry;
+    rooms.0[0].entries.last_mut().unwrap().delivery = "claude · inbox, codex · unconfirmed".into();
+    let saved = rooms.0[0].saved().unwrap();
+    let mut restored = Rooms::default();
+    restored.add_restored(state::Room::restore(saved).unwrap());
+    assert!(restored
+        .process(&c, "c".into(), action("check"))
+        .unwrap()
+        .1
+        .is_empty());
+    assert!(restored.human(&id, action("resume")).is_err());
+    let signals = restored.process(&w, "w".into(), action("check")).unwrap().1;
+    assert_eq!(signals.len(), 1);
+    assert_eq!(signals[0].entry, latest);
+    assert_eq!(signals[0].target, c);
+    assert!(restored
+        .process(&w, "w2".into(), action("check"))
+        .unwrap()
+        .1
+        .is_empty());
+    assert!(restored.human(&id, action("resume")).unwrap().1.is_empty());
+    let read = restored
+        .process(&c, "read".into(), action("check"))
+        .unwrap()
+        .0;
+    assert_eq!(read["awaitingYourReply"].as_array().unwrap().len(), 1);
+    restored.human(&id, action("pause")).unwrap();
+    assert!(restored.human(&id, action("resume")).unwrap().1.is_empty());
+}

@@ -166,6 +166,60 @@ pub(super) fn scan(home: &Path, target: Option<&Session>) -> Vec<Candidate> {
     rows
 }
 
+// The header identifies the original seat. Only a live room notification
+// may follow a move, and only into its existing project. Never rewrite the
+// saved session, invite binding, task folder or direct-message destination.
+pub(crate) fn latest_codex_folder(path: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Record {
+        r#type: String,
+        payload: Location,
+    }
+    #[derive(Deserialize)]
+    struct Location {
+        cwd: String,
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let start = size.saturating_sub(8 * 1024 * 1024);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    file.take(size - start).read_to_end(&mut buf).ok()?;
+    let mut lines = buf.split(|b| *b == b'\n');
+    if start != 0 {
+        lines.next();
+    }
+    lines.rev().find_map(|line| {
+        let event = serde_json::from_slice::<Record>(line).ok()?;
+        (event.r#type == "turn_context").then_some(event.payload.cwd)
+    })
+}
+
+pub(super) fn verified_move(home: &Path, s: &Session, project: &Path, thread: &Value) -> bool {
+    if s.provider != "codex"
+        || thread["id"] != s.id
+        || !project.is_absolute()
+        || !project.is_dir()
+        || project.canonicalize().as_deref().ok() != Some(project)
+        || thread["cwd"].as_str() != project.to_str()
+    {
+        return false;
+    }
+    let mut paths = Vec::new();
+    crate::session_files::visit(home, "codex", |path, id| {
+        if id == s.id {
+            paths.push(path.to_owned());
+        }
+    });
+    let [path] = paths.as_slice() else {
+        return false;
+    };
+    thread["path"].as_str() == path.to_str()
+        && path.canonicalize().as_ref().ok() == Some(path)
+        && candidate(path, "codex", &s.id).is_some_and(|row| row.session == *s)
+        && latest_codex_folder(path).as_deref() == project.to_str()
+}
+
 pub(super) fn verify(home: &Path, session: &Session) -> Result<()> {
     if scan(home, Some(session)).first().map(|c| &c.session) != Some(session) {
         return Err(STALE);
