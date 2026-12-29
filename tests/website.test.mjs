@@ -26,6 +26,12 @@ test("the app, README, site and installers agree on the public domain", () => {
   assert.match(html, /Drag Agent Crew to Applications/);
 });
 
+test("website explains ownership of saved crews and how to update", () => {
+  assert.match(html, /Saved crews and sub-crews stay on your Mac until you delete them/);
+  assert.ok(html.includes("Install " + version));
+  assert.doesNotMatch(html, /expire after (seven|7) days/i);
+});
+
 test("website offers both Mac downloads and the verified README commands", () => {
   const release = "https://github.com/ohadbachner/agent-crew/releases/";
   const links = matches(html, /href="([^"]+)"/g);
