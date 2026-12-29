@@ -29,6 +29,7 @@ test("the app, README, site and installers agree on the public domain", () => {
 test("website explains ownership of saved crews and how to update", () => {
   assert.match(html, /Saved crews and sub-crews stay on your Mac until you delete them/);
   assert.ok(html.includes("Install " + version));
+  assert.match(html, /update banner stays in your dashboard and panel until you restart on the new version/);
   assert.doesNotMatch(html, /expire after (seven|7) days/i);
 });
 

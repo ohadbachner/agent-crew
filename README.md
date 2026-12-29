@@ -12,7 +12,7 @@ Build a crew with any combination of the nine supported apps. Devin and Antigrav
 
 [agentcrew.space](https://agentcrew.space/) · [How it works](https://agentcrew.space/#together) · [Product tour](https://agentcrew.space/#tour) · [Install options](https://agentcrew.space/#install) · [FAQ](https://agentcrew.space/#faq)
 
-[Download for Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/Agent.Crew_0.4.3_aarch64.dmg) · [Download for Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/Agent.Crew_0.4.3_x64.dmg) · [Homebrew](#homebrew) · [npm or pnpm](#npm-or-pnpm) · [User guide](docs/guide.md)
+[Download for Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/Agent.Crew_0.4.4_aarch64.dmg) · [Download for Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/Agent.Crew_0.4.4_x64.dmg) · [Homebrew](#homebrew) · [npm or pnpm](#npm-or-pnpm) · [User guide](docs/guide.md)
 
 Open **Missions** to see who owns each task. Expand a linked assignment to compare pickup and work times for each correction. Select an agent to inspect the evidence. [How the manager splits work](docs/coordinated-missions.md#mission-assignments)
 
@@ -25,14 +25,14 @@ Home shows totals across all crews. Pick a crew or sub-crew in the left sidebar 
 
 ## Install on macOS
 
-Choose **one** method. Each installs [Agent Crew v0.4.3](https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.3) with the Pro views included. You don't need an affectUI account, API key, or Rust toolchain to install it.
+Choose **one** method. Each installs [Agent Crew v0.4.4](https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.4) with the Pro views included. You don't need an affectUI account, API key, or Rust toolchain to install it.
 
 > [!IMPORTANT]
 > **First launch on macOS** — Apple has not notarized this release. If macOS says **“Agent Crew” Not Opened** because Apple could not verify it, choose **Done**. Only if you trust the source and have verified your copy, use **System Settings → Privacy & Security → Open Anyway**. Stop if macOS reports malware or a damaged app. [Read Apple’s guidance](https://support.apple.com/en-us/102445).
 
 ### Download the app
 
-1. Open **Apple menu → About This Mac**. Choose [Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/Agent.Crew_0.4.3_aarch64.dmg) for an Apple M-series chip or [Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/Agent.Crew_0.4.3_x64.dmg) for an Intel processor.
+1. Open **Apple menu → About This Mac**. Choose [Apple silicon](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/Agent.Crew_0.4.4_aarch64.dmg) for an Apple M-series chip or [Intel](https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/Agent.Crew_0.4.4_x64.dmg) for an Intel processor.
 2. Double-click the downloaded `.dmg`. In the Finder window, drag **Agent Crew** onto the **Applications** folder. Wait for the copy to finish.
 3. Eject the disk image. Open **Finder → Applications → Agent Crew** to start the installed copy.
 
@@ -52,13 +52,13 @@ With Node.js 20 or newer, run one of these commands. The installer selects your 
 **npm** (using npx)
 
 ```sh
-npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/agent-crew-mac-0.4.3.tgz
+npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/agent-crew-mac-0.4.4.tgz
 ```
 
 **pnpm**
 
 ```sh
-pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/agent-crew-mac-0.4.3.tgz
+pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/agent-crew-mac-0.4.4.tgz
 ```
 
 <details>
@@ -67,19 +67,19 @@ pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/agen
 **npm exec**
 
 ```sh
-npm exec --yes --package=https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/agent-crew-mac-0.4.3.tgz -- agent-crew-install
+npm exec --yes --package=https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/agent-crew-mac-0.4.4.tgz -- agent-crew-install
 ```
 
 **Yarn 4**
 
 ```sh
-yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/agent-crew-mac-0.4.3.tgz agent-crew-install
+yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/agent-crew-mac-0.4.4.tgz agent-crew-install
 ```
 
 **Bun**
 
 ```sh
-bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.3/agent-crew-mac-0.4.3.tgz
+bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.4/agent-crew-mac-0.4.4.tgz
 ```
 
 </details>
@@ -145,9 +145,9 @@ Agent Crew also shows models loaded in **Ollama** and **LM Studio**. Direct mess
 
 Agent Crew checks GitHub Releases at launch and every six hours. An update banner stays in the dashboard and panel until the new version is running. Select **Install**, then **Restart** when ready. A collapsed panel shows an arrow and the edge tab shows a blue dot. Open **Settings → Updates** to check manually, read **What’s new**, or turn on automatic installation. Automatic installation is off by default. Finish pending reviews and send or clear drafts before restarting. Mission crews continue once every original chat reconnects. A crew you paused stays paused. Saved crews, sub-crews and recent shared history stay on this Mac until you delete the crew. Copy anything you need from private messages before restarting.
 
-**Already on v0.2 through v0.4.2?** Open **Settings → Updates → Check for updates**. Choose **Install 0.4.3**, then restart when you’re ready.
+**Already on v0.2 through v0.4.3?** Open **Settings → Updates → Check for updates**. Choose **Install 0.4.4**, then restart when you’re ready.
 
-**Already on v0.1.0?** Use **Update to 0.4.3** in the main window. The older app restarts immediately after installation.
+**Already on v0.1.0?** Use **Update to 0.4.4** in the main window. The older app restarts immediately after installation.
 
 To uninstall, remove any Agent Crew hooks and [mission tools](docs/guide.md#mission-crews) you added, then quit from the menu bar. Move **Agent Crew.app** to the Trash, or run `brew uninstall --cask ohadbachner/agent-crew/agent-crew` for a Homebrew install. The one-time installer does not install a global npm package.
 
