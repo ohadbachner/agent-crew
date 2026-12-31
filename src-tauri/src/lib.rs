@@ -221,6 +221,7 @@ pub fn run() {
             approvals::answer_approval,
             approvals::review_count,
             rooms::panel_chat::panel_chat,
+            rooms::panel_chat::panel_codex_link,
             rooms::mission_rooms,
             rooms::connections::mission_connections,
             rooms::launch::mission_open_agent,

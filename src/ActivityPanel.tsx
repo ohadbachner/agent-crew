@@ -110,6 +110,43 @@ function Conversation({room,recipient,back}: {room: Room; recipient: Recipient; 
   </section>;
 }
 
+// Only the panel can attach a display shortcut. No pairing or message action.
+function CodexShortcut({rooms}: {rooms: Room[]}) {
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setToken("");
+    setError("");
+    call<string>("panel_codex_link").then(t => { if(active) setToken(t); })
+      .catch(() => { if(active) setError("Open the Codex chat again."); });
+    return () => { active = false; };
+  }, [retry]);
+  async function remember(room: Room, name: string) {
+    setSaving(true);
+    try {
+      await call("panel_codex_link", { token, room:room.id, seat:name });
+    } catch {
+      setError("Chat changed. Check the selected chat.");
+      setSaving(false);
+    }
+  }
+  const choices = rooms.flatMap(room => room.members.filter(m=>m.provider==="codex")
+    .map(m=>({room,name:seat(m)})));
+  return <section className="ap-menu" aria-label="Codex sidebar shortcuts">
+    <strong>Follow this Codex chat</strong>
+    <small>Choose its crew for this session. This only changes the sidebar.</small>
+    {error ? <><small role="alert">{error}</small><button onClick={()=>setRetry(n=>n+1)}>Try again</button></> :
+      choices.map(({room,name})=><button key={room.id+name} disabled={!token||saving}
+        onClick={()=>void remember(room,name)}>
+        {room.goal} · {agentName(room,name)}
+      </button>)}
+    {!choices.length && <small>Join a crew in Codex first.</small>}
+  </section>;
+}
+
 export function ActivityPanel({ create, follow, rooms, room, agents, offline, warning, open, send, classic, hide }: Props) {
   const [{top,folded}, resize] = useState(measure);
   const [view, show] = useState<View>("activity");
@@ -312,6 +349,8 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
       <label>Follow active chat<input type="checkbox" checked={follow.following} disabled={busy}
         onChange={e=>{if(!e.target.checked&&room)open(room.id);follow.toggle(e.target.checked)}}/></label>
       <small>Uses macOS Accessibility to match the open chat to its crew on this Mac.</small>
+      {follow.following && <button disabled={busy} onClick={()=>void call("panel_codex_link",{clear:true})
+        .then(()=>screen("activity")).catch(()=>fail("Couldn’t clear shortcuts."))}>Forget Codex sidebar shortcuts</button>}
       {room && <button onClick={()=>void begin("welcome")}>Crew overview</button>}
       {available && <button onClick={()=>void begin("group")}>＋ New sub-crew</button>}
       {canStart && (!group || (!group.done && group.parts.length>0)) && <button onClick={()=>{fail("");review(taskScope);}}>Quick task</button>}
@@ -330,7 +369,8 @@ export function ActivityPanel({ create, follow, rooms, room, agents, offline, wa
       {recentSteps(room,agents).filter(s=>s.provider===selected.id).slice(0,3).map((s,i)=><p key={i}>{s.label}</p>)}
       {canChat && recipients.includes(selected.id) && <button disabled={busy} onClick={()=>{choose(selected.id); screen("chat"); input.current?.focus();}}>Message</button>}
       <button onClick={dashboard}>Open crew ↗</button>
-    </section> : empty ? <button className="ap-empty" disabled={!rooms} onClick={folded?fold:follow.following ? ()=>screen("menu") : room?.setup||room?.invitation ? ()=>void begin("welcome") : !rooms?.length?()=>void begin("crew"):dashboard}>{folded?"…":empty}</button> :
+    </section> : !folded && !offline && !room && rooms && follow.following && follow.selection.hint==="Link this Codex chat" ?
+      <CodexShortcut rooms={rooms}/> : empty ? <button className="ap-empty" disabled={!rooms} onClick={folded?fold:follow.following ? ()=>screen("menu") : room?.setup||room?.invitation ? ()=>void begin("welcome") : !rooms?.length?()=>void begin("crew"):dashboard}>{folded?"…":empty}</button> :
     <div className="ap-tree" data-led={rows[0]?.lead}>
       {!folded&&!top&&<div className="ap-summary">
         <small>{group?"Sub-crew":"Crew"} · {rows.length} {rows.length===1?"agent":"agents"}</small>
