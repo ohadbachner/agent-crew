@@ -132,6 +132,11 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
     </>}
     <h3>Version {version}</h3>
     <div className="pref-group release-list">
+      <article><strong>Follow a Codex chat</strong><p>Turn on Follow active chat and keep the Codex sidebar open. If prompted, choose the crew for that chat. Choose again after restarting Agent Crew or if Codex replaces the sidebar row.</p></article>
+      <article><strong>Ask for a review</strong><p>Agents can name a reviewer in a progress update. See when the request is queued, picked up and answered. Only the reviewer gets a prompt.</p></article>
+    </div>
+    <h3>In 0.4.5</h3>
+    <div className="pref-group release-list">
       <article><strong>Optional session replay</strong><p>Share masked interactions in Settings → Privacy. Replay is off by default and separate from usage sharing.</p></article>
       <article><strong>Ask one agent</strong><p>Type @ and a name to ask one agent to reply. Check the audience before sending.</p></article>
       <article><strong>Reconnect original chats</strong><p>If a chat is missing, open it and choose Reconnect agents. A verified Codex chat can receive notifications after moving into the crew’s project folder.</p></article>

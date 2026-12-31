@@ -2,7 +2,7 @@
   "name": "agent-crew",
   "homepage": "https://agentcrew.space/",
   "private": true,
-  "version": "0.4.5",
+  "version": "0.4.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
