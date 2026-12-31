@@ -143,3 +143,13 @@ test("update guidance names the temporary data, original chats and separate repl
   assert.doesNotMatch(html,/id="share-replay"[^>]* checked/);
   assert.match(html,/Recording is off by default/);
 });
+
+test("the release explains session shortcuts and review delivery without implying approval", () => {
+  for (const page of [html, readme]) {
+    assert.match(page, /Follow active chat/);
+    assert.match(page, /Forget Codex sidebar shortcuts/);
+    assert.match(page, /until Agent Crew restarts or Codex replaces the sidebar row/);
+    assert.match(page, /Queued.*Picked up.*Answered/);
+    assert.match(page, /Temporary delegation ends at restart/);
+  }
+});
