@@ -44,11 +44,11 @@
     <section class="hero" aria-labelledby="title">
       <img class="art" src="./assets/orbit.webp" alt="" width="1859" height="846" fetchpriority="high">
       <div class="wrap intro">
-        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.5"><span>v0.4.5</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
+        <a class="release" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.6"><span>v0.4.6</span>What’s new <svg aria-hidden="true" class="icon right"><use href="#i-right"/></svg></a>
         <h1 id="title">Your coding agents,<br>working together<span>.</span></h1>
         <p>See every crew’s progress on Home. Open a crew to see who’s working, review changes and decide what gets merged.</p>
         <div class="actions">
-          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.5"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+          <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.6"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="btn secondary" href="#install"><svg aria-hidden="true" class="icon terminal"><use href="#i-terminal"/></svg>Install via CLI</a>
         </div>
         <div class="compatibility">Built with Rust <span>·</span> Free and open source <span>·</span> Apple silicon &amp; Intel</div>
@@ -93,7 +93,7 @@
         </li>
         <li>
           <h3>Review and retry</h3>
-          <p>Check the evidence and send back anything that falls short.</p>
+          <p>Name a reviewer and track the request from pickup to reply.</p>
           <blockquote><b>Devin · Reviewer</b> New York passed. In Tokyo the code still works at 12:01 am.</blockquote>
         </li>
         <li>
@@ -118,7 +118,7 @@
         <h2 id="panel-title">They work.<br>You keep going<span>.</span></h2>
         <p>Press <span aria-label="Option Command J" role="img"><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>J</kbd></span> to open Agent Crew at the edge of your screen. See who’s working and who needs you without leaving your editor.</p>
         <ul>
-          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Open your crew and talk to the whole crew.</li>
+          <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Turn on Follow active chat to switch crews with Codex or Claude.</li>
           <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>See what a command may do before you allow it.</li>
           <li><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg>Approve it once, or reject it and say why. This needs the optional hooks.</li>
         </ul>
@@ -132,8 +132,8 @@
     <section id="install" class="wrap install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title">Get Agent Crew<span>.</span></h2>
-        <p>Version 0.4.5 for Apple silicon and Intel. Reconnect your original chats and use @mentions to ask one agent for a reply.</p>
-        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.5"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
+        <p>Version 0.4.6 for Apple silicon and Intel. Follow the active Codex chat and see when a reviewer picks up a request.</p>
+        <a class="btn primary" data-download href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.6"><svg aria-hidden="true" class="icon apple"><use href="#i-apple"/></svg>Download for Mac</a>
       </div>
       <div class="cli">
         <div class="methods" role="group" aria-label="Choose a package manager">
@@ -146,10 +146,10 @@
         <div class="shell">
           <pre><code>brew tap ohadbachner/agent-crew https://github.com/ohadbachner/agent-crew
 brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
-          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.5/agent-crew-mac-0.4.5.tgz</code></pre>
-          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.5/agent-crew-mac-0.4.5.tgz</code></pre>
-          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.5/agent-crew-mac-0.4.5.tgz agent-crew-install</code></pre>
-          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.5/agent-crew-mac-0.4.5.tgz</code></pre>
+          <pre hidden><code>npx --yes https://github.com/ohadbachner/agent-crew/releases/download/v0.4.6/agent-crew-mac-0.4.6.tgz</code></pre>
+          <pre hidden><code>pnpm dlx https://github.com/ohadbachner/agent-crew/releases/download/v0.4.6/agent-crew-mac-0.4.6.tgz</code></pre>
+          <pre hidden><code>yarn dlx -p agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.6/agent-crew-mac-0.4.6.tgz agent-crew-install</code></pre>
+          <pre hidden><code>bunx agent-crew-mac@https://github.com/ohadbachner/agent-crew/releases/download/v0.4.6/agent-crew-mac-0.4.6.tgz</code></pre>
           <button id="copy" aria-label="Copy install command"><svg aria-hidden="true" class="icon copy"><use href="#i-copy"/></svg><svg aria-hidden="true" class="icon check"><use href="#i-check"/></svg></button>
         </div>
         <p class="hint" aria-live="polite">Run both lines in Terminal with Homebrew installed.</p>
@@ -163,6 +163,15 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
         <details>
           <summary>Which agents can work together?</summary>
           <p>Pick any combination of the nine supported apps in New crew. Choose New task to send work directly to linked apps. For the review pipeline and merge approvals, pair Codex and Claude Code in the same project. Use up to four agents each from Codex, Claude Code and Devin. Give them distinct names and choose a manager, automatic selection or no manager. <a href="https://github.com/ohadbachner/agent-crew/blob/main/docs/guide.md#mission-crews">Set up a crew</a>.</p>
+        </details>
+        <details>
+          <summary>How do I follow a chat in Codex or Claude?</summary>
+          <p>Open the side panel with ⌥⌘J and turn on <strong>Follow active chat</strong>. If macOS asks, allow Accessibility for Agent Crew. Keep the Codex sidebar open. When prompted, choose the crew for the selected chat. This shortcut lasts until Agent Crew restarts or Codex replaces the sidebar row.</p>
+          <p>To clear these choices, select <strong>Forget Codex sidebar shortcuts</strong> in the panel menu. Your original chats stay paired.</p>
+        </details>
+        <details>
+          <summary>Has my reviewer seen the request?</summary>
+          <p>When an agent names a reviewer, only that reviewer gets the prompt. <strong>Queued</strong> means the request is waiting. <strong>Picked up</strong> means the reviewer retrieved it. <strong>Answered</strong> means the reply arrived. The crew can see the exchange. A review never authorizes work.</p>
         </details>
         <details>
           <summary>How do I ask just one agent?</summary>
@@ -212,7 +221,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
         </details>
         <details>
           <summary>How do I get updates?</summary>
-          <p>Open <strong>Settings → Updates → Check for updates</strong> and choose <strong>Install 0.4.5</strong>. Finish pending reviews and copy private messages and unsent drafts before restarting. These are temporary. Your original Codex and Claude conversations, saved crew history and approval settings stay in place.</p>
+          <p>Open <strong>Settings → Updates → Check for updates</strong> and choose <strong>Install 0.4.6</strong>. Finish pending reviews and copy private messages and unsent drafts before restarting. Temporary delegation ends at restart. Your original Codex and Claude conversations, saved crew history and approval settings stay in place.</p>
           <p>Agent Crew checks at launch and every six hours. Starting with 0.4.4, the update banner stays in your dashboard and panel until you restart on the new version.</p>
           <p>Saved crews and sub-crews stay on your Mac until you delete them. If a chat is missing, open the original chat and choose <strong>Reconnect agents</strong>. If you paused sharing, choose <strong>Resume crew</strong> once all chats are back.</p>
         </details>
@@ -232,8 +241,8 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
     <h2 id="download-title">Download for Mac</h2>
     <p class="launch-warning"><strong>First launch</strong> — Apple hasn’t notarized this release. macOS may block it. <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener noreferrer">Apple’s guidance</a></p>
     <p>Choose the chip shown in Apple menu → About This Mac.</p>
-    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.5/Agent.Crew_0.4.5_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
-    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.5/Agent.Crew_0.4.5_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="apple_silicon" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.6/Agent.Crew_0.4.6_aarch64.dmg"><strong>Apple silicon</strong> M-series <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
+    <a data-architecture="intel" class="package" href="https://github.com/ohadbachner/agent-crew/releases/download/v0.4.6/Agent.Crew_0.4.6_x64.dmg"><strong>Intel</strong> x86_64 <svg aria-hidden="true" class="icon download"><use href="#i-download"/></svg></a>
     <div class="drag-guide">
       <strong>Open the .dmg and drag the app</strong>
       <div class="drag-icons" aria-label="Drag Agent Crew to Applications">
@@ -244,7 +253,7 @@ brew install --cask ohadbachner/agent-crew/agent-crew</code></pre>
       <p>Wait for the copy to finish. Eject the disk image, then open Agent Crew from Applications.</p>
     </div>
     <p>If Apple can’t verify the app, choose <strong>Done</strong>. Only if you trust and have verified your copy, use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
-    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.5">v0.4.5 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
+    <a class="more" href="https://github.com/ohadbachner/agent-crew/releases/tag/v0.4.6">v0.4.6 release notes <svg aria-hidden="true" class="icon external"><use href="#i-external"/></svg></a>
   </dialog>
   <dialog id="viewer" aria-label="Dashboard screenshot">
     <button class="dismiss" aria-label="Close screenshot"><svg aria-hidden="true" class="icon close"><use href="#i-close"/></svg></button>
