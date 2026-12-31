@@ -23,6 +23,7 @@ const VERSION: u32 = 1;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 const TEMP_MARK: &str = "user.com.sizo.agentcrew.room-save-v1";
 const LOAD_FAILED: &str = "Agent Crew couldn’t read saved crews. New crews are temporary. The original file is unchanged. To start fresh, quit Agent Crew and move rooms.json out of ~/Library/Application Support/com.sizo.agentcrew/rooms/ in Finder.";
+const NEWER_ARCHIVE: &str = "These crews use a newer message archive. Reopen the build that created it to access your crews. This version won’t save changes.";
 const SAVE_FAILED: &str = "Agent Crew couldn’t save crew changes. Keep the app open and check rooms.json and available disk space. Agent Crew will retry.";
 
 #[derive(Serialize, Deserialize)]
@@ -273,9 +274,20 @@ fn images_dir(path: &Path) -> PathBuf {
     path.with_file_name("images")
 }
 
+// Development builds commit the snapshot and message archive together.
+// Rewriting just rooms.json would invalidate their recovery checks.
+fn needs_archive_reader(dir: &Path) -> bool {
+    !matches!(dir.join("messages.redb").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
+}
+
 impl Rooms {
     pub(super) fn open(path: PathBuf) -> Self {
         if let Some(dir) = path.parent() {
+            if needs_archive_reader(dir) {
+                let mut rooms = Self::default();
+                rooms.1.warning = Some(NEWER_ARCHIVE);
+                return rooms;
+            }
             clean_abandoned_saves(dir);
         }
         Self::load(path).unwrap_or_else(|_| {
@@ -344,6 +356,11 @@ impl Rooms {
         let Some(path) = self.1.path.as_deref() else {
             return;
         };
+        if path.parent().is_some_and(needs_archive_reader) {
+            self.1.path = None;
+            self.1.warning = Some(NEWER_ARCHIVE);
+            return;
+        }
         for room in &mut self.0 {
             super::tracking::capture(room);
         }
@@ -452,6 +469,28 @@ mod tests {
 
     fn mission_path(dir: &Folder, id: &str) -> PathBuf {
         dir.0.join("missions").join(id).join("MISSION.md")
+    }
+
+    #[test]
+    fn newer_message_archive_protects_the_pair_at_open_and_before_restart() {
+        let dir = Folder::new();
+        let mut rooms = Rooms::open(dir.file());
+        rooms.0.push(paired());
+        rooms.save();
+        let snapshot = fs::read(dir.file()).unwrap();
+        let archive = dir.0.join("messages.redb");
+        fs::write(&archive, b"newer archive").unwrap();
+        rooms.0.clear();
+        rooms.save_before_restart();
+        assert_eq!(rooms.storage_warning(), Some(NEWER_ARCHIVE));
+
+        let mut reopened = Rooms::open(dir.file());
+        assert_eq!(reopened.storage_warning(), Some(NEWER_ARCHIVE));
+        assert!(reopened.1.root().is_none());
+        reopened.0.push(paired());
+        reopened.save();
+        assert_eq!(fs::read(dir.file()).unwrap(), snapshot);
+        assert_eq!(fs::read(archive).unwrap(), b"newer archive");
     }
 
     #[test]
