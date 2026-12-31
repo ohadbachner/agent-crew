@@ -296,7 +296,7 @@ fn windows() -> (Vec<Window>, bool) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ChatHost {
     pub pid: i32,
-    id: i64,
+    pub(crate) id: i64,
     rect: Rect,
 }
 

@@ -34,12 +34,8 @@ fn route(provider: &str, url: &str) -> Option<String> {
     uuid(id).then(|| id.to_ascii_lowercase())
 }
 
-fn is_current(current: Option<&str>, selected: bool) -> bool {
-    match current {
-        Some("page" | "true" | "location") => true,
-        None => selected,
-        _ => false,
-    }
+fn is_current(current: Option<&str>) -> bool {
+    matches!(current, Some("page" | "true" | "location"))
 }
 
 fn shell(url: &str) -> bool {
@@ -138,6 +134,146 @@ fn matching_room<'a>(rooms: &'a Rooms, provider: &str, id: &str) -> Option<&'a s
     hits.next().is_none().then_some(&room.id)
 }
 
+const LINK: &str = "Link this Codex chat";
+const CHANGED: &str = "Chat is changing";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Row {
+    pid: i32,
+    window: i64,
+    navigation: i64,
+    button: i64,
+}
+
+// A local display preference only. No re-pairing, persistence or new authority.
+// Scope it to the lifetime of this app, host window and native sidebar tree.
+#[derive(Default)]
+struct Links {
+    pending: Option<(Row, String)>,
+    saved: Vec<(Row, String, String)>,
+}
+
+impl Links {
+    fn begin(&mut self, row: Row) -> String {
+        if let Some((last, token)) = &self.pending {
+            if *last == row {
+                return token.clone();
+            }
+        }
+        let token = format!("{:032x}", rand::random::<u128>());
+        self.pending = Some((row, token.clone()));
+        token
+    }
+
+    fn remember(
+        &mut self,
+        row: Row,
+        token: &str,
+        room: String,
+        id: String,
+    ) -> Result<(), &'static str> {
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|(r, t)| *r == row && t == token)
+        {
+            return Err(CHANGED);
+        }
+        self.pending = None;
+        self.saved.retain(|(r, _, s)| *r != row && s != &id);
+        if self.saved.len() >= 128 {
+            self.saved.remove(0);
+        }
+        self.saved.push((row, room, id));
+        Ok(())
+    }
+
+    fn resolve(&self, row: Row, rooms: &Rooms) -> Result<String, &'static str> {
+        let (_, room, id) = self.saved.iter().find(|(r, _, _)| *r == row).ok_or(LINK)?;
+        if matching_room(rooms, "codex", id) != Some(room.as_str()) {
+            return Err(LINK);
+        }
+        Ok(id.clone())
+    }
+}
+
+enum Source {
+    Direct(&'static str, String),
+    Button(Row),
+}
+
+static LINKS: std::sync::LazyLock<std::sync::Mutex<Links>> =
+    std::sync::LazyLock::new(Default::default);
+
+impl Source {
+    fn resolve(self, rooms: &Rooms) -> Result<(&'static str, String), &'static str> {
+        match self {
+            Self::Direct(provider, id) => Ok((provider, id)),
+            Self::Button(row) => Ok((
+                "codex",
+                LINKS.lock().map_err(|_| UNKNOWN)?.resolve(row, rooms)?,
+            )),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn panel_codex_link(
+    window: WebviewWindow,
+    hub: State<'_, Hub>,
+    token: Option<String>,
+    room: Option<String>,
+    seat: Option<String>,
+    clear: Option<bool>,
+) -> Result<String, &'static str> {
+    if window.label() != "mini" || !crate::windows::panel_open() {
+        return Err(UNKNOWN);
+    }
+    if clear == Some(true) {
+        *LINKS.lock().map_err(|_| UNKNOWN)? = Links::default();
+        return Ok(String::new());
+    }
+    #[cfg(not(target_os = "macos"))]
+    return Err(UNKNOWN);
+    #[cfg(target_os = "macos")]
+    {
+        let Source::Button(row) = tauri::async_runtime::spawn_blocking(mac::selection)
+            .await
+            .map_err(|_| UNKNOWN)??
+        else {
+            return Err(CHANGED);
+        };
+        let rooms = hub.0.lock().map_err(|_| UNKNOWN)?;
+        let mut links = LINKS.lock().map_err(|_| UNKNOWN)?;
+        if links.resolve(row, &rooms).is_ok() {
+            return Err(CHANGED);
+        }
+        let Some(token) = token else {
+            return Ok(links.begin(row));
+        };
+        let room = room.ok_or(UNKNOWN)?;
+        let seat = seat.ok_or(UNKNOWN)?;
+        let id = &rooms
+            .0
+            .iter()
+            .find(|r| r.id == room)
+            .and_then(|r| {
+                r.members
+                    .iter()
+                    .find(|m| m.name == seat && m.chat.session.provider == "codex")
+            })
+            .ok_or(UNKNOWN)?
+            .chat
+            .session
+            .id;
+        if matching_room(&rooms, "codex", id) != Some(room.as_str()) {
+            return Err(UNKNOWN);
+        }
+        links.remember(row, &token, room, id.clone())?;
+        Ok(String::new())
+    }
+}
+
 // Re-read the focused window inside the mutating command. A UI poll is
 // advisory and cannot authorize sending an old draft into another crew.
 pub(super) async fn verify(
@@ -163,10 +299,11 @@ pub async fn panel_chat(
     return Err(UNKNOWN);
     #[cfg(target_os = "macos")]
     {
-        let (provider, id) = tauri::async_runtime::spawn_blocking(mac::selection)
+        let source = tauri::async_runtime::spawn_blocking(mac::selection)
             .await
             .map_err(|_| UNKNOWN)??;
         let rooms = hub.0.lock().map_err(|_| UNKNOWN)?;
+        let (provider, id) = source.resolve(&rooms)?;
         matching_room(&rooms, provider, &id)
             .map(str::to_owned)
             .ok_or(UNLINKED)
@@ -188,6 +325,12 @@ mod mac {
 
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
+        fn AXUIElementCopyParameterizedAttributeValue(
+            el: CFTypeRef,
+            name: CFStringRef,
+            params: CFTypeRef,
+            out: *mut CFTypeRef,
+        ) -> i32;
         fn AXIsProcessTrusted() -> bool;
         fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
         fn AXUIElementCopyAttributeValue(
@@ -321,71 +464,147 @@ mod mac {
         None
     }
 
-    // A link in the conversation or an embedded browser cannot identify a
-    // chat. Only use an explicit current item in the app's own navigation.
-    fn selected_routes(area: &CFType) -> Result<Vec<String>, &'static str> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
-        let mut stack = vec![(area.clone(), 0, false)];
-        let mut selected = Vec::new();
-        let mut budget = 320;
-        while let Some((node, depth, nav)) = stack.pop() {
-            if budget == 0 || depth > 20 || std::time::Instant::now() > deadline {
+    // Ask Chromium for structural navigation controls. Never read an AXTitle,
+    // AXValue, message, input or arbitrary link from the conversation.
+    fn search(node: &CFType, key: &str) -> Result<Vec<CFType>, &'static str> {
+        use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+        let params = CFDictionary::from_CFType_pairs(&[
+            (CFString::new("AXSearchKey"), CFString::new(key).as_CFType()),
+            (
+                CFString::new("AXDirection"),
+                CFString::new("AXDirectionNext").as_CFType(),
+            ),
+            (
+                CFString::new("AXResultsLimit"),
+                CFNumber::from(2048i32).as_CFType(),
+            ),
+        ]);
+        let mut out = std::ptr::null();
+        let name = CFString::new("AXUIElementsForSearchPredicate");
+        unsafe {
+            if AXUIElementCopyParameterizedAttributeValue(
+                node.as_CFTypeRef(),
+                name.as_concrete_TypeRef(),
+                params.as_CFTypeRef(),
+                &mut out,
+            ) != 0
+                || out.is_null()
+            {
                 return Err("Codex chat unavailable");
             }
-            budget -= 1;
-            let role = string(&node, "AXRole").ok_or("Chat is changing")?;
-            if depth > 0 && role == "AXWebArea" {
-                continue;
+            let children = CFType::wrap_under_create_rule(out)
+                .downcast::<CFArray>()
+                .ok_or(UNKNOWN)?;
+            if children.len() >= 2048 {
+                return Err("Codex chat unavailable");
             }
-            if nav && role == "AXLink" {
-                let current = string(&node, "AXARIACurrent");
-                let active = attr(&node, "AXSelected")
-                    .and_then(|value| value.downcast::<CFBoolean>())
-                    .is_some_and(|b| b == CFBoolean::true_value());
-                if is_current(current.as_deref(), active) {
-                    let url = string(&node, "AXURL").ok_or("Codex chat unavailable")?;
-                    selected.push(url);
-                    if selected.len() > 1 {
-                        break;
-                    }
-                }
-                continue;
+            Ok(children
+                .iter()
+                .map(|child| CFType::wrap_under_get_rule(*child))
+                .collect())
+        }
+    }
+    fn belongs(node: &CFType, parent: &CFType) -> bool {
+        let mut current = node.clone();
+        for _ in 0..32 {
+            let Some(next) = attr(&current, "AXParent") else {
+                return false;
+            };
+            if &next == parent {
+                return true;
             }
             if !matches!(
-                role.as_str(),
-                "AXWebArea"
-                    | "AXGroup"
-                    | "AXList"
-                    | "AXScrollArea"
-                    | "AXSplitGroup"
-                    | "AXRow"
-                    | "AXOutline"
-                    | "AXTabGroup"
+                string(&next, "AXRole").as_deref(),
+                Some(
+                    "AXGroup"
+                        | "AXList"
+                        | "AXScrollArea"
+                        | "AXSplitGroup"
+                        | "AXRow"
+                        | "AXOutline"
+                        | "AXTabGroup"
+                )
+            ) || matches!(
+                string(&next, "AXSubrole").as_deref(),
+                Some(
+                    "AXLandmarkMain"
+                        | "AXDocumentArticle"
+                        | "AXApplicationLog"
+                        | "AXLandmarkNavigation"
+                )
             ) {
+                return false;
+            }
+            current = next;
+        }
+        false
+    }
+    fn node_id(node: &CFType) -> Result<i64, &'static str> {
+        string(node, "ChromeAXNodeId")
+            .and_then(|n| n.parse::<i64>().ok())
+            .filter(|n| *n > 0)
+            .ok_or("Codex chat unavailable")
+    }
+    fn selected(
+        area: &CFType,
+        host: crate::follow::ChatHost,
+        window: Option<&str>,
+    ) -> Result<Source, &'static str> {
+        let mut hit = None;
+        for nav in search(area, "AXLandmarkSearchKey")? {
+            if string(&nav, "AXSubrole").as_deref() != Some("AXLandmarkNavigation")
+                || !belongs(&nav, area)
+            {
                 continue;
             }
-            let subrole = string(&node, "AXSubrole");
-            let in_nav = match subrole.as_deref() {
-                Some("AXLandmarkNavigation") => true,
-                None
-                | Some("AXUnknown")
-                | Some("AXLandmarkComplementary")
-                | Some("AXApplicationGroup") => nav,
-                _ => continue,
-            };
-            let Some(children) = attr(&node, "AXChildren").and_then(|c| c.downcast::<CFArray>())
-            else {
-                continue;
-            };
-            if children.len() as usize + stack.len() > budget {
-                return Err("Codex chat unavailable");
-            }
-            for child in children.iter() {
-                let el = unsafe { CFType::wrap_under_get_rule(*child) };
-                stack.push((el, depth + 1, in_nav));
+            for key in ["AXButtonSearchKey", "AXLinkSearchKey"] {
+                for node in search(&nav, key)? {
+                    let current = string(&node, "AXARIACurrent");
+                    if !is_current(current.as_deref()) {
+                        continue;
+                    }
+                    if !belongs(&node, &nav) || hit.is_some() {
+                        return Err(CHANGED);
+                    }
+                    let src = match string(&node, "AXRole").as_deref() {
+                        Some("AXLink") => {
+                            let url = string(&node, "AXURL").ok_or(UNKNOWN)?;
+                            Source::Direct("codex", codex_navigation(&[url], window)?)
+                        }
+                        Some("AXButton")
+                            if current.as_deref() == Some("page")
+                                && window.is_none_or(|v| v.is_empty() || shell(v)) =>
+                        {
+                            let classes = attr(&node, "AXDOMClassList")
+                                .and_then(|x| x.downcast::<CFArray>())
+                                .ok_or(UNKNOWN)?;
+                            if !classes.iter().any(|v| {
+                                unsafe { CFType::wrap_under_get_rule(*v) }
+                                    .downcast::<CFString>()
+                                    .is_some_and(|s| s.to_string() == "sidebar-item")
+                            }) {
+                                return Err(UNKNOWN);
+                            }
+                            Source::Button(Row {
+                                pid: host.pid,
+                                window: host.id,
+                                navigation: node_id(&nav)?,
+                                button: node_id(&node)?,
+                            })
+                        }
+                        _ => return Err("Codex chat unavailable"),
+                    };
+                    hit = Some((node, src));
+                }
             }
         }
-        Ok(selected)
+        let (node, src) = hit.ok_or("Codex chat unavailable")?;
+        if !is_current(string(&node, "AXARIACurrent").as_deref())
+            || crate::follow::chat_host() != Some(host)
+        {
+            return Err(CHANGED);
+        }
+        Ok(src)
     }
 
     fn window(app: &CFType, host: crate::follow::ChatHost) -> Result<CFType, &'static str> {
@@ -401,7 +620,7 @@ mod mac {
         Ok(win)
     }
 
-    pub(super) fn selection() -> Result<(&'static str, String), &'static str> {
+    pub(super) fn selection() -> Result<Source, &'static str> {
         let host = crate::follow::chat_host().ok_or(UNKNOWN)?;
         let pid = host.pid;
         let exe = crate::approvals::peer::executable(pid).ok_or(UNKNOWN)?;
@@ -449,8 +668,7 @@ mod mac {
                 let [area] = areas.as_slice() else {
                     return Err(UNKNOWN);
                 };
-                let selected = selected_routes(area)?;
-                codex_navigation(&selected, string(&win, "AXDocument").as_deref())?
+                return selected(area, host, string(&win, "AXDocument").as_deref());
             }
             Err("No chat address") if urls.is_empty() => {
                 if crate::follow::chat_host() != Some(host) {
@@ -476,7 +694,7 @@ mod mac {
         if crate::follow::chat_host() != Some(host) {
             return Err("Chat is changing");
         }
-        Ok((provider, id))
+        Ok(Source::Direct(provider, id))
     }
 }
 
@@ -485,6 +703,49 @@ mod tests {
     use super::*;
     const ID: &str = "01234567-abcd-4567-8901-abcdefabcdef";
     const CLI: &str = "11111111-abcd-4567-8901-abcdefabcdef";
+
+    #[test]
+    fn display_links_expire_on_changed_selection_window_or_crew() {
+        let (mut rooms, codex, _) = super::super::tests::paired();
+        let mut links = Links::default();
+        let row = Row {
+            pid: 10,
+            window: 20,
+            navigation: 30,
+            button: 40,
+        };
+        let other = Row { button: 50, ..row };
+        let id = codex.session.id;
+        let room = rooms.0[0].id.clone();
+        let token = links.begin(row);
+        assert!(links
+            .remember(other, &token, room.clone(), id.clone())
+            .is_err());
+        links
+            .remember(row, &token, room.clone(), id.clone())
+            .unwrap();
+        assert!(links
+            .remember(row, &token, room.clone(), id.clone())
+            .is_err());
+        assert_eq!(links.resolve(row, &rooms), Ok(id.clone()));
+        for changed in [
+            other,
+            Row { pid: 12, ..row },
+            Row { window: 22, ..row },
+            Row {
+                navigation: 32,
+                ..row
+            },
+        ] {
+            assert_eq!(links.resolve(changed, &rooms), Err(LINK));
+        }
+        let token = links.begin(other);
+        links.remember(other, &token, room, id.clone()).unwrap();
+        assert_eq!(links.resolve(row, &rooms), Err(LINK));
+        assert_eq!(links.resolve(other, &rooms), Ok(id));
+        rooms.0[0].id.push('1');
+        assert_eq!(links.resolve(other, &rooms), Err(LINK));
+    }
 
     #[test]
     fn only_exact_host_routes_are_accepted() {
@@ -537,11 +798,11 @@ mod tests {
     fn codex_shell_follows_only_an_explicit_current_conversation() {
         let first = format!("app://-/local/{ID}");
         let second = format!("app://-/threads/{CLI}");
-        assert!(is_current(Some("page"), false));
-        assert!(is_current(None, true));
-        assert!(!is_current(Some("false"), true));
-        assert!(!is_current(None, false));
-        assert!(!is_current(Some("step"), false));
+        assert!(is_current(Some("page")));
+
+        assert!(!is_current(Some("false")));
+        assert!(!is_current(None));
+        assert!(!is_current(Some("step")));
         for base in ["app://-/", "app://-/index.html"] {
             assert!(shell(base));
             let select = |url: &String| codex_navigation(std::slice::from_ref(url), Some(base));
@@ -607,4 +868,16 @@ mod tests {
         rooms.0[1].members[0].chat = codex.clone();
         assert_eq!(matching_room(&rooms, "codex", &codex.session.id), None);
     }
+}
+
+#[cfg(all(test,target_os="macos"))]
+#[test]
+#[ignore="Requires a visible desktop chat and existing macOS Accessibility permission"]
+fn live_navigation_metadata() {
+    let now=std::time::Instant::now();
+    match mac::selection().expect("Open a conversation first") {
+        Source::Direct(provider,_)=>println!("Direct {provider}"),
+        Source::Button(_)=>println!("Codex sidebar selection"),
+    }
+    println!("Navigation took {:?}",now.elapsed());
 }
