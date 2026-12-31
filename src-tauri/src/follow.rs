@@ -291,14 +291,36 @@ fn windows() -> (Vec<Window>, bool) {
     (windows, panel)
 }
 
-/// Do not infer focus from a session's last message. Only inspect the same
-/// host window that geometry chose, and reject ambiguous overlapping windows.
-#[cfg(target_os = "macos")]
-pub(crate) fn chat_host() -> Option<(i32, Rect)> {
-    let (list, _) = windows();
-    let Front::Host(id, rect) = front(&list) else { return None };
+// Accessibility can report fractional points while WindowServer rounds to
+// the display grid. Use the same process and a stable window number as well.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChatHost {
+    pub pid: i32,
+    id: i64,
+    rect: Rect,
+}
+
+impl ChatHost {
+    pub(crate) fn matches(self, other: Rect) -> bool {
+        let r = self.rect;
+        [(r.x, other.x), (r.y, other.y), (r.w, other.w), (r.h, other.h)]
+            .iter().all(|(a, b)| (a - b).abs() <= 0.5)
+    }
+}
+
+fn unique_chat_host(list: &[Window]) -> Option<ChatHost> {
+    let Front::Host(id, rect) = front(list) else { return None };
     let host = list.iter().find(|w| w.id == id && w.rect == rect && HOSTS.contains(&w.owner.as_str()))?;
-    Some((host.pid, rect))
+    let candidate = ChatHost { pid: host.pid, id, rect };
+    if list.iter().any(|w| w.pid == host.pid && w.id != id && candidate.matches(w.rect)) {
+        return None;
+    }
+    Some(candidate)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn chat_host() -> Option<ChatHost> {
+    unique_chat_host(&windows().0)
 }
 
 /// The agent window to attach to right now, for a panel that is just opening.
@@ -362,6 +384,17 @@ mod tests {
     }
     fn window(owner: &str, rect: Rect) -> Window {
         Window { pid: 1, id: owner.len() as i64, owner: owner.into(), own: owner == "Agent Crew", rect }
+    }
+
+    #[test]
+    fn chat_window_allows_rounding_but_rejects_ambiguous_or_replaced_windows() {
+        let a = window("Claude", AREA);
+        let host = unique_chat_host(&[a.clone()]).unwrap();
+        assert!(host.matches(Rect { x: 0.5, h: 1049.5, ..AREA }));
+        assert!(!host.matches(Rect { x: 4., ..AREA }));
+        let other = Window { id: 42, ..a.clone() };
+        assert_ne!(Some(host), unique_chat_host(&[other.clone()]));
+        assert!(unique_chat_host(&[a, other]).is_none());
     }
 
     #[test]

@@ -22,6 +22,9 @@ fn route(provider: &str, url: &str) -> Option<String> {
             "app://-/local/",
             "app://-/threads/",
             "app://-/index.html#/local/",
+            "app://-/index.html#/threads/",
+            "app://-/#/local/",
+            "app://-/#/threads/",
             "codex://threads/",
         ],
         _ => return None,
@@ -29,6 +32,52 @@ fn route(provider: &str, url: &str) -> Option<String> {
     let path = prefixes.iter().find_map(|s| url.strip_prefix(s))?;
     let id = path.split(['?', '#']).next()?.trim_end_matches('/');
     uuid(id).then(|| id.to_ascii_lowercase())
+}
+
+fn is_current(current: Option<&str>, selected: bool) -> bool {
+    match current {
+        Some("page" | "true" | "location") => true,
+        None => selected,
+        _ => false,
+    }
+}
+
+fn shell(url: &str) -> bool {
+    matches!(url, "app://-/" | "app://-/index.html")
+}
+
+// Only consider the host document. An embedded browser or an old window URL
+// must never override a different top-level conversation.
+fn chat_id(provider: &str, urls: &[String]) -> Result<String, &'static str> {
+    let mut found = None;
+    for url in urls.iter().filter(|url| !url.is_empty()) {
+        if provider == "codex" && shell(url) {
+            continue;
+        }
+        let id = route(provider, url).ok_or("Unrecognized chat address")?;
+        if found.as_ref().is_some_and(|first| first != &id) {
+            return Err("Chat is changing");
+        }
+        found = Some(id);
+    }
+    found.ok_or("No chat address")
+}
+
+// A landing page can stay fixed as the user switches threads. Require one
+// current navigation link, and reject disagreement with a window route.
+fn codex_navigation(selected: &[String], window: Option<&str>) -> Result<String, &'static str> {
+    let url = match selected {
+        [] => return Err("Codex chat unavailable"),
+        [url] => url,
+        _ => return Err("Chat is changing"),
+    };
+    let id = route("codex", url).ok_or("Codex chat unavailable")?;
+    if let Some(address) = window.filter(|s| !s.is_empty() && !shell(s)) {
+        if route("codex", address).as_ref() != Some(&id) {
+            return Err("Chat is changing");
+        }
+    }
+    Ok(id)
 }
 
 // Claude Desktop's local_ identifier is different from its Claude Code session.
@@ -130,6 +179,7 @@ mod mac {
     use core_foundation::{
         array::CFArray,
         base::{CFType, CFTypeRef, TCFType},
+        boolean::CFBoolean,
         string::{CFString, CFStringRef},
         url::CFURL,
     };
@@ -145,6 +195,7 @@ mod mac {
             key: CFStringRef,
             out: *mut CFTypeRef,
         ) -> i32;
+        fn AXUIElementSetAttributeValue(el: CFTypeRef, key: CFStringRef, value: CFTypeRef) -> i32;
         fn AXUIElementSetMessagingTimeout(el: CFTypeRef, seconds: f32) -> i32;
         fn AXValueGetTypeID() -> usize;
         fn AXValueGetValue(el: CFTypeRef, kind: u32, value: *mut c_void) -> bool;
@@ -195,28 +246,164 @@ mod mac {
             h: size.height,
         })
     }
-    fn document(el: &CFType, depth: u8, budget: &mut usize) -> Option<String> {
+    // Electron exposes a native window before its Chromium tree exists.
+    // Only ask the matching, trusted host process once, and wait for a new
+    // poll. Never toggle it off under another assistive client.
+    // https://www.electronjs.org/docs/latest/tutorial/accessibility/
+    fn request_tree(app: &CFType, pid: i32, provider: &str) -> bool {
+        static CLAUDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+        static CODEX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+        let last = match provider {
+            "claude" => &CLAUDE,
+            "codex" => &CODEX,
+            _ => return false,
+        };
+        if last.swap(pid, std::sync::atomic::Ordering::Relaxed) == pid {
+            return false;
+        }
+        let key = CFString::new("AXManualAccessibility");
+        // The value enables Electron's document tree for this process. It
+        // cannot grant macOS access. AXIsProcessTrusted was checked above.
+        unsafe {
+            AXUIElementSetAttributeValue(
+                app.as_CFTypeRef(),
+                key.as_concrete_TypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            ) == 0
+        }
+    }
+
+    fn documents(el: &CFType, depth: u8, budget: &mut usize, areas: &mut Vec<CFType>) {
         if depth == 0 || *budget == 0 {
-            return None;
+            return;
         }
         *budget -= 1;
-        match string(el, "AXRole")?.as_str() {
-            "AXWebArea" => return string(el, "AXURL").or_else(|| string(el, "AXDocument")),
-            "AXWindow" | "AXGroup" | "AXScrollArea" | "AXSplitGroup" => {}
-            _ => return None,
-        }
-        let children = attr(el, "AXChildren")?.downcast::<CFArray>()?;
-        for child in children.iter().take(16) {
-            // AXChildren contains AXUIElements retained by the array.
-            let item = unsafe { CFType::wrap_under_get_rule(*child) };
-            if let Some(url) = document(&item, depth - 1, budget) {
-                return Some(url);
+        let Some(role) = string(el, "AXRole") else {
+            return;
+        };
+        match role.as_str() {
+            "AXWebArea" => {
+                // Stop at the outer web area. Do not traverse conversation
+                // contents, even when the client has its own browser panel.
+                areas.push(el.clone());
+                return;
             }
+            "AXWindow" | "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXLayoutArea"
+            | "AXTabGroup" | "AXUnknown" => {}
+            _ => return,
+        }
+        let Some(children) = attr(el, "AXChildren").and_then(|v| v.downcast::<CFArray>()) else {
+            return;
+        };
+        for child in children.iter().take(24) {
+            let item = unsafe { CFType::wrap_under_get_rule(*child) };
+            documents(&item, depth - 1, budget, areas);
+        }
+    }
+
+    // Some clients expose the active document only through the focused
+    // element. Walk upwards using roles and parent pointers, never AXValue or
+    // AXTitle. A nested browser is not a chat. Require the same host window.
+    fn focused_document(app: &CFType, win: &CFType) -> Option<CFType> {
+        let mut node = attr(app, "AXFocusedUIElement")?;
+        let mut outer = None;
+        for _ in 0..40 {
+            if &node == win {
+                return outer;
+            }
+            match string(&node, "AXRole")?.as_str() {
+                "AXWindow" | "AXApplication" => return None,
+                "AXWebArea" => outer = Some(node.clone()),
+                _ => {}
+            }
+            node = attr(&node, "AXParent")?;
         }
         None
     }
+
+    // A link in the conversation or an embedded browser cannot identify a
+    // chat. Only use an explicit current item in the app's own navigation.
+    fn selected_routes(area: &CFType) -> Result<Vec<String>, &'static str> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        let mut stack = vec![(area.clone(), 0, false)];
+        let mut selected = Vec::new();
+        let mut budget = 320;
+        while let Some((node, depth, nav)) = stack.pop() {
+            if budget == 0 || depth > 20 || std::time::Instant::now() > deadline {
+                return Err("Codex chat unavailable");
+            }
+            budget -= 1;
+            let role = string(&node, "AXRole").ok_or("Chat is changing")?;
+            if depth > 0 && role == "AXWebArea" {
+                continue;
+            }
+            if nav && role == "AXLink" {
+                let current = string(&node, "AXARIACurrent");
+                let active = attr(&node, "AXSelected")
+                    .and_then(|value| value.downcast::<CFBoolean>())
+                    .is_some_and(|b| b == CFBoolean::true_value());
+                if is_current(current.as_deref(), active) {
+                    let url = string(&node, "AXURL").ok_or("Codex chat unavailable")?;
+                    selected.push(url);
+                    if selected.len() > 1 {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if !matches!(
+                role.as_str(),
+                "AXWebArea"
+                    | "AXGroup"
+                    | "AXList"
+                    | "AXScrollArea"
+                    | "AXSplitGroup"
+                    | "AXRow"
+                    | "AXOutline"
+                    | "AXTabGroup"
+            ) {
+                continue;
+            }
+            let subrole = string(&node, "AXSubrole");
+            let in_nav = match subrole.as_deref() {
+                Some("AXLandmarkNavigation") => true,
+                None
+                | Some("AXUnknown")
+                | Some("AXLandmarkComplementary")
+                | Some("AXApplicationGroup") => nav,
+                _ => continue,
+            };
+            let Some(children) = attr(&node, "AXChildren").and_then(|c| c.downcast::<CFArray>())
+            else {
+                continue;
+            };
+            if children.len() as usize + stack.len() > budget {
+                return Err("Codex chat unavailable");
+            }
+            for child in children.iter() {
+                let el = unsafe { CFType::wrap_under_get_rule(*child) };
+                stack.push((el, depth + 1, in_nav));
+            }
+        }
+        Ok(selected)
+    }
+
+    fn window(app: &CFType, host: crate::follow::ChatHost) -> Result<CFType, &'static str> {
+        // The panel itself can have focus. In that case AppKit may expose
+        // only the main window. Both paths require the same unique geometry.
+        let win = attr(app, "AXFocusedWindow")
+            .or_else(|| attr(app, "AXMainWindow"))
+            .ok_or("No focused window")?;
+        let frame = bounds(&win).ok_or("Window size unavailable")?;
+        if !host.matches(frame) {
+            return Err("Window mismatch");
+        }
+        Ok(win)
+    }
+
     pub(super) fn selection() -> Result<(&'static str, String), &'static str> {
-        let (pid, rect) = crate::follow::chat_host().ok_or(UNKNOWN)?;
+        let host = crate::follow::chat_host().ok_or(UNKNOWN)?;
+        let pid = host.pid;
         let exe = crate::approvals::peer::executable(pid).ok_or(UNKNOWN)?;
         let provider = if exe.ends_with("Claude.app/Contents/MacOS/Claude") {
             "claude"
@@ -238,25 +425,56 @@ mod mac {
             if v.is_null() {
                 return Err(UNKNOWN);
             }
-            AXUIElementSetMessagingTimeout(v, 0.12);
+            AXUIElementSetMessagingTimeout(v, 0.5);
             CFType::wrap_under_create_rule(v)
         };
-        let win = attr(&app, "AXFocusedWindow").ok_or(UNKNOWN)?;
-        if bounds(&win) != Some(rect) {
-            return Err(UNKNOWN);
+        let win = window(&app, host)?;
+        let mut areas = Vec::new();
+        documents(&win, 12, &mut 64, &mut areas);
+        if areas.is_empty() {
+            areas.extend(focused_document(&app, &win));
         }
-        let url = document(&win, 8, &mut 32)
-            .or_else(|| string(&win, "AXDocument"))
-            .ok_or(UNKNOWN)?;
-        let mut id = route(provider, &url).ok_or(UNKNOWN)?;
+        let mut urls = Vec::new();
+        for area in &areas {
+            for key in ["AXURL", "AXDocument"] {
+                urls.extend(string(area, key).filter(|s| !s.is_empty()));
+            }
+        }
+        if urls.is_empty() {
+            urls.extend(string(&win, "AXDocument").filter(|s| !s.is_empty()));
+        }
+        let mut id = match chat_id(provider, &urls) {
+            Ok(id) => id,
+            Err("No chat address") if provider == "codex" && !urls.is_empty() => {
+                let [area] = areas.as_slice() else {
+                    return Err(UNKNOWN);
+                };
+                let selected = selected_routes(area)?;
+                codex_navigation(&selected, string(&win, "AXDocument").as_deref())?
+            }
+            Err("No chat address") if urls.is_empty() => {
+                if crate::follow::chat_host() != Some(host) {
+                    return Err("Chat is changing");
+                }
+                if request_tree(&app, pid, provider) {
+                    return Err("Checking chat address");
+                }
+                return Err(if provider == "claude" {
+                    "Claude chat unavailable"
+                } else {
+                    "Codex chat unavailable"
+                });
+            }
+            Err(error) => return Err(error),
+        };
         if provider == "claude" {
             let root = dirs::home_dir()
                 .ok_or(UNKNOWN)?
                 .join("Library/Application Support/Claude/claude-code-sessions");
-            id = claude_session(&root, &id).ok_or(UNKNOWN)?;
+            id = claude_session(&root, &id).ok_or("Claude session unavailable")?;
         }
-        if crate::follow::chat_host() != Some((pid, rect)) {
-            return Err(UNKNOWN);
+        if crate::follow::chat_host() != Some(host) {
+            return Err("Chat is changing");
         }
         Ok((provider, id))
     }
@@ -286,6 +504,57 @@ mod tests {
         }
         assert!(route("codex", &format!("app://-/local/{ID}/other")).is_none());
         assert!(route("claude", &format!("https://example.com/?{claude}")).is_none());
+    }
+
+    #[test]
+    fn host_documents_require_consistent_chat_ids_and_exact_origins() {
+        let current = format!("app://-/local/{ID}");
+        let other = format!("app://-/local/{CLI}");
+        for url in [
+            format!("app://-/#/local/{ID}"),
+            format!("app://-/index.html#/threads/{ID}"),
+        ] {
+            assert_eq!(
+                chat_id("codex", &[String::new(), url, current.clone()]).unwrap(),
+                ID
+            );
+        }
+        assert!(chat_id("codex", &[current.clone(), other]).is_err());
+        assert!(chat_id(
+            "codex",
+            &[current.clone(), format!("https://other.invalid/{ID}")]
+        )
+        .is_err());
+        assert!(chat_id("codex", &["app://-/index.html".into()]).is_err());
+        assert!(chat_id("claude", &[current]).is_err());
+        assert_eq!(
+            chat_id("claude", &[format!("https://claude.ai/epitaxy/local_{ID}")]).unwrap(),
+            ID
+        );
+    }
+
+    #[test]
+    fn codex_shell_follows_only_an_explicit_current_conversation() {
+        let first = format!("app://-/local/{ID}");
+        let second = format!("app://-/threads/{CLI}");
+        assert!(is_current(Some("page"), false));
+        assert!(is_current(None, true));
+        assert!(!is_current(Some("false"), true));
+        assert!(!is_current(None, false));
+        assert!(!is_current(Some("step"), false));
+        for base in ["app://-/", "app://-/index.html"] {
+            assert!(shell(base));
+            let select = |url: &String| codex_navigation(std::slice::from_ref(url), Some(base));
+            assert_eq!(select(&first).unwrap(), ID);
+            assert_eq!(select(&second).unwrap(), CLI);
+            assert!(codex_navigation(&[], Some(base)).is_err());
+            assert!(codex_navigation(&[first.clone(), second.clone()], Some(base)).is_err());
+            assert!(select(&format!("https://example.invalid/local/{ID}")).is_err());
+            assert!(select(&format!("app://-/threads/{ID}/extra")).is_err());
+            assert_eq!(select(&first).unwrap(), ID);
+        }
+        assert!(codex_navigation(&[], Some(&first)).is_err());
+        assert!(codex_navigation(&[first], Some(&second)).is_err());
     }
 
     #[test]
